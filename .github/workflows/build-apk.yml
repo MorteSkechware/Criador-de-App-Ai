@@ -12,6 +12,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -19,11 +20,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+
+      # O runner de repositório privado tem só ~7 GB de RAM; o -Xmx8G do
+      # android/gradle.properties faz o Gradle usar swap e o build fica lento.
+      - name: Limitar memória do Gradle no runner
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.jvmargs=-Xmx4G -XX:MaxMetaspaceSize=1G -XX:+HeapDumpOnOutOfMemoryError" >> ~/.gradle/gradle.properties
 
       - run: flutter pub get
       - run: flutter test
