@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Criador de Apps IA</title>
+<link rel="icon" href="icon.png">
+<style>
+  :root { --bg:#0f1220; --card:#181c2e; --text:#e8eaf3; --muted:#9aa1bd; --accent:#4f8cff; --accent2:#7c5cff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+  .wrap { max-width:960px; margin:0 auto; padding:0 20px; }
+  header { padding:64px 0 40px; text-align:center; }
+  header img { width:96px; height:96px; border-radius:22px; box-shadow:0 8px 30px rgba(79,140,255,.35); }
+  h1 { font-size:2.4rem; margin:18px 0 8px; }
+  .sub { color:var(--muted); font-size:1.15rem; max-width:620px; margin:0 auto 28px; }
+  .btn { display:inline-block; padding:14px 28px; border-radius:12px; font-weight:600; text-decoration:none; color:#fff;
+         background:linear-gradient(135deg,var(--accent),var(--accent2)); margin:6px; }
+  .btn.alt { background:transparent; border:1px solid #2d3350; color:var(--text); }
+  .note { color:var(--muted); font-size:.9rem; margin-top:10px; }
+  section { padding:32px 0; }
+  h2 { font-size:1.6rem; margin:0 0 18px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
+  .card { background:var(--card); border:1px solid #23284a; border-radius:14px; padding:20px; }
+  .card h3 { margin:0 0 6px; font-size:1.1rem; }
+  .card p { margin:0; color:var(--muted); }
+  ol li { margin-bottom:8px; }
+  footer { padding:32px 0 48px; text-align:center; color:var(--muted); font-size:.9rem; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header class="wrap">
+  <img src="icon.png" alt="Ícone do Criador de Apps IA">
+  <h1>Criador de Apps IA</h1>
+  <p class="sub">Crie apps Android direto no celular, com telas visuais e blocos no estilo do Sketchware, e um assistente de IA para ajudar.</p>
+  <a class="btn" href="https://github.com/MorteSkechware/Criador-de-App-Ai/releases/latest/download/CriadorDeAppsIA.apk">Baixar APK</a>
+  <a class="btn alt" href="https://github.com/MorteSkechware/Criador-de-App-Ai">Ver código no GitHub</a>
+  <p class="note">Versão mais nova, gerada automaticamente a cada atualização. Para Android em celulares ARM.</p>
+</header>
+
+<section class="wrap">
+  <h2>Recursos</h2>
+  <div class="grid">
+    <div class="card"><h3>Editor visual de telas</h3><p>Arraste componentes e veja a prévia num celular desenhado na tela, incluindo RecyclerView, ViewPager e menus.</p></div>
+    <div class="card"><h3>Blocos tipo quebra-cabeça</h3><p>Monte eventos e ações com blocos, como no Sketchware Pro, e crie seus próprios em "Meus blocos".</p></div>
+    <div class="card"><h3>Gera APK no aparelho</h3><p>Compila e assina o app no próprio celular: aapt2, ECJ, D8 e apksig. Sem precisar de PC.</p></div>
+    <div class="card"><h3>Compatível com Sketchware</h3><p>Importa e exporta projetos do Sketchware e Sketchware Pro (.swb e pastas), além de imagens, sons e layouts XML.</p></div>
+    <div class="card"><h3>Assistente de IA</h3><p>Claude, ChatGPT, Gemini, DeepSeek, Groq, OpenRouter ou Ollama/LM Studio com a sua chave. Cria telas, corrige erros e monta blocos. Nada muda sem você revisar.</p></div>
+    <div class="card"><h3>Modelos prontos</h3><p>Comece de um modelo e personalize do seu jeito.</p></div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>Como instalar</h2>
+  <ol>
+    <li>Toque em <b>Baixar APK</b> no seu celular Android.</li>
+    <li>Abra o arquivo baixado. Se o Android pedir, permita "instalar apps desconhecidos" para o navegador.</li>
+    <li>Toque em <b>Instalar</b> e abra o Criador de Apps IA.</li>
+  </ol>
+  <p class="note">Faça backup da chave de assinatura dos seus apps pela tela de assinatura (exportar .p12). Sem ela não dá para atualizar apps já instalados.</p>
+</section>
+
+<footer class="wrap">Criador de Apps IA · <a href="https://github.com/MorteSkechware/Criador-de-App-Ai">GitHub</a></footer>
+</body>
+</html>

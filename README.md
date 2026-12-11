@@ -25,7 +25,7 @@ O APK sai em `build/app/outputs/flutter-apk/app-release.apk`.
 
 ### Pelo GitHub
 
-O workflow `.github/workflows/build-apk.yml` roda os testes e gera o APK a cada push na `main` (ou manualmente em **Actions → Build APK → Run workflow**). O APK fica em **Artifacts** no resumo da execução.
+O workflow `.github/workflows/build-apk.yml` roda os testes e gera o APK a cada push na `main` (ou manualmente em **Actions → Build APK → Run workflow**). O APK fica em **Artifacts** no resumo da execução e também é publicado na release **ultima-versao** (link fixo: `releases/latest/download/CriadorDeAppsIA.apk`). A página do app fica em `docs/` (GitHub Pages).
 
 ## Observações
 

@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,3 +33,15 @@ jobs:
         with:
           name: criador-apps-ia-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publicar APK na release "ultima-versao"
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk CriadorDeAppsIA.apk
+          gh release delete ultima-versao --cleanup-tag --yes || true
+          gh release create ultima-versao CriadorDeAppsIA.apk \
+            --title "Versão mais nova" \
+            --notes "APK gerado automaticamente a partir do commit ${GITHUB_SHA::7}." \
+            --target "$GITHUB_SHA" --latest
