@@ -1,3 +1,4 @@
+import 'team_screen.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
@@ -243,6 +244,7 @@ class _HomeScreenState extends State<HomeScreen> {
           item(Icons.key_outlined, 'Chave de assinatura dos APKs',
               () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SigningScreen()))),
           item(Icons.settings_outlined, 'Configurações', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
+          item(Icons.groups_outlined, 'Equipe e novidades', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeamScreen()))),
           item(Icons.info_outline, 'Sobre', _about),
           const Divider(indent: 16, endIndent: 16),
           Padding(

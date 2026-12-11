@@ -1,5 +1,9 @@
 // Gera fotos das telas: SHOTS=/pasta flutter test test/screenshots_test.dart
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:image/image.dart' as img;
 import 'dart:ui' as ui;
@@ -24,6 +28,8 @@ import 'package:criador_apps_ia/screens/project_screen.dart';
 import 'package:criador_apps_ia/screens/build_screen.dart';
 import 'package:criador_apps_ia/screens/ai_create_screen.dart';
 import 'package:criador_apps_ia/screens/sketchware_screen.dart';
+import 'package:criador_apps_ia/screens/team_screen.dart';
+import 'package:criador_apps_ia/services/github_service.dart';
 
 const fonts = '/opt/flutter/bin/cache/artifacts/material_fonts';
 
@@ -145,5 +151,35 @@ void main() {
     nav.pop();
     await settle();
     await page('7_sketchware', const SketchwareScreen());
+    final demo = MockClient((r) async {
+      final p = r.url.path;
+      Object body;
+      if (p.endsWith('/contributors')) {
+        body = [
+          {'login': 'MorteSkechware', 'avatar_url': '', 'contributions': 128, 'html_url': '', 'type': 'User'},
+          {'login': 'github-actions[bot]', 'avatar_url': '', 'contributions': 4, 'html_url': '', 'type': 'Bot'},
+        ];
+      } else if (p.endsWith('/commits')) {
+        Map<String, Object> c(String sha, String msg, String date) => {
+              'sha': sha, 'html_url': '', 'author': {'login': 'MorteSkechware', 'avatar_url': ''},
+              'commit': {'message': msg, 'author': {'name': 'Daniel', 'date': date}},
+            };
+        body = [
+          c('e443158aa', 'README: como funciona e como testar a assinatura dos APKs', '2026-12-11T23:25:00Z'),
+          c('ff21ef3aa', 'README: descrição do app com fotos das telas', '2026-12-11T23:19:00Z'),
+          c('061c4c7aa', 'Licença: código aberto sob GNU GPL v3.0', '2026-12-11T23:11:00Z'),
+          c('1a7734baa', 'v10: área de blocos livre, include, diagnóstico e licença', '2026-12-11T21:50:00Z'),
+        ];
+      } else {
+        body = {'workflow_runs': []};
+      }
+      return http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+    });
+    nav.push(MaterialPageRoute<void>(builder: (_) => TeamScreen(service: GithubService(client: demo))));
+    await shot('8_equipe');
+    await t.tap(find.text('Changelog'));
+    await shot('9_changelog');
+    nav.pop();
+    await settle();
   });
 }
