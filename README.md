@@ -28,6 +28,20 @@
 - **Recursos do projeto:** fontes, assets, imagens, sons, classes Java extras, permissões e AndroidManifest.
 - Modelos prontos e testes automáticos.
 
+## Assinatura dos APKs
+
+São duas assinaturas diferentes:
+
+- **Apps que você cria no Criador:** quem assina é o próprio Criador, no celular, com uma chave só sua criada no aparelho (apksig). O Flutter não participa disso.
+- **O APK do Criador:** é feito pelo Flutter no GitHub Actions e, por enquanto, sai assinado com a chave de debug.
+
+### Como testar a assinatura no Criador
+
+1. **Veja a chave:** menu (☰) → Configurações → **Chave de assinatura**. Lá aparecem o dono, a validade e o SHA-256 do certificado. Se ainda não houver chave, ela é criada no primeiro APK.
+2. **Gere e instale:** abra um projeto (ex.: Contador de Água) → **Gerar APK** → instale.
+3. **Teste a atualização:** mude um texto, aumente a versão nas configurações do projeto (ex.: 1.0 (1) → 1.1 (2)), gere de novo e instale. O app deve **atualizar por cima**, sem pedir para desinstalar, o que mostra que a assinatura é a mesma.
+4. **Faça backup:** na mesma tela, toque em **Fazer backup (.p12)**. Sem essa chave você não consegue atualizar os apps já instalados.
+
 ## Como compilar
 
 Requisitos: Flutter (canal stable, Dart 3.14 ou mais novo), Android SDK e JDK 17.
