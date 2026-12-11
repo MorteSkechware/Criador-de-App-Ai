@@ -36,4 +36,6 @@ O workflow `.github/workflows/build-apk.yml` roda os testes e gera o APK a cada 
 
 ## Licença
 
-© 2026 Daniel (MorteSkechware). **Todos os direitos reservados.** O código pode ser visto, mas não pode ser copiado, modificado nem distribuído sem autorização do autor. Os apps que você cria com o Criador pertencem a você. Veja o arquivo [LICENSE](LICENSE).
+© 2026 Daniel (MorteSkechware). Código aberto sob a licença **GNU GPL v3.0**. Você pode usar, estudar, modificar e distribuir o código, desde que versões modificadas continuem abertas sob a mesma licença e mantenham os créditos. Os apps que você cria com o Criador pertencem a você e podem ter a licença que você quiser. Veja o arquivo [LICENSE](LICENSE).
+
+Quer contribuir? Faça um fork, mexa à vontade e abra um Pull Request. Só o autor envia código para este repositório.

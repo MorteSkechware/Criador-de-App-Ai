@@ -140,7 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => showLicensePage(
               context: ctx,
               applicationName: 'Criador de Apps IA',
-              applicationLegalese: '© 2026 Daniel (MorteSkechware). Todos os direitos reservados.\nOs apps que você cria pertencem a você.',
+              applicationLegalese: '© 2026 Daniel (MorteSkechware). Licença GNU GPL v3.0.\nOs apps que você cria pertencem a você.',
             ),
             child: const Text('Licenças'),
           ),
