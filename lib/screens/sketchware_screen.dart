@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/app_project.dart';
 import '../services/apk_builder.dart';
+import '../core/compiler/compiler_modules.dart';
 import '../services/sketchware_import.dart';
 import '../services/storage.dart';
 import '../widgets/phone_preview.dart';
@@ -85,7 +86,10 @@ class _SketchwareScreenState extends State<SketchwareScreen> with WidgetsBinding
     setState(() => _busyPath = key);
     try {
       final src = await load();
-      final r = SketchwareImport.convert(src);
+      final diag = const CompilerFacade().sketchware.diagnose(src);
+      if (!diag.isSuccess) throw diag.error!;
+      final d = diag.value!;
+      final r = (project: d.project, notes: d.notes);
       if (!mounted) return;
       final ok = await showDialog<bool>(
         context: context,
@@ -99,11 +103,18 @@ class _SketchwareScreenState extends State<SketchwareScreen> with WidgetsBinding
                     '${r.project.screens.fold<int>(0, (n, s) => n + s.all.length)} componente(s)'),
                 const SizedBox(height: 12),
                 Center(child: SizedBox(width: 200, child: PhonePreview(project: r.project, screen: r.project.screens.first))),
-                if (r.notes.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  const Text('O que não veio (ainda não existe no Criador):', style: TextStyle(fontWeight: FontWeight.bold)),
-                  for (final n in r.notes) Text('• $n', style: const TextStyle(fontSize: 12)),
-                ],
+                const SizedBox(height: 12),
+                _DiagnosisView(d),
+                if (r.notes.isNotEmpty)
+                  ExpansionTile(
+                    key: const ValueKey('importNotes'),
+                    tilePadding: EdgeInsets.zero,
+                    title: Text('Detalhes da importação (${r.notes.length})', style: const TextStyle(fontSize: 13)),
+                    children: [
+                      for (final n in r.notes)
+                        Align(alignment: Alignment.centerLeft, child: Text('• $n', style: const TextStyle(fontSize: 12))),
+                    ],
+                  ),
                 const SizedBox(height: 8),
                 const Text('O projeto original do Sketchware não é alterado: o Criador faz uma cópia.',
                     style: TextStyle(fontSize: 12)),
@@ -201,5 +212,44 @@ class _SketchwareScreenState extends State<SketchwareScreen> with WidgetsBinding
         ],
       ]),
     );
+  }
+}
+
+/// Diagnóstico antes de restaurar: o que impede compilar, o que muda e o que é só aviso.
+class _DiagnosisView extends StatelessWidget {
+  const _DiagnosisView(this.d);
+  final SketchwareDiagnosis d;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    (IconData, Color) look(CompatLevel l) => switch (l) {
+          CompatLevel.blocker => (Icons.error_outline, cs.error),
+          CompatLevel.warning => (Icons.warning_amber_rounded, Colors.orange.shade800),
+          CompatLevel.info => (Icons.info_outline, cs.onSurfaceVariant),
+        };
+    final ok = d.canCompile;
+    return Column(key: const ValueKey('diagnosis'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Row(children: [
+        Icon(ok ? Icons.check_circle_outline : Icons.build_circle_outlined, color: ok ? Colors.green.shade700 : cs.error),
+        const SizedBox(width: 8),
+        Expanded(child: Text(d.summary, style: const TextStyle(fontWeight: FontWeight.bold))),
+      ]),
+      for (final i in d.issues)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(look(i.level).$1, size: 18, color: look(i.level).$2),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text.rich(TextSpan(children: [
+                TextSpan(text: i.title, style: const TextStyle(fontSize: 12.5)),
+                if (i.details.isNotEmpty)
+                  TextSpan(text: '\n${i.details.join(' · ')}', style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
+              ])),
+            ),
+          ]),
+        ),
+    ]);
   }
 }

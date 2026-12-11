@@ -738,12 +738,14 @@ void main() {
     await settle(t);
     // segura e arrasta um bloco da paleta até o fim da pilha
     final from = find.descendant(of: find.byType(BlockPalette), matching: find.byType(BlockView)).first;
-    final to = find.byType(DragTarget<Block>).last;
+    // encaixe por proximidade (como no Sketchware Pro): solta com o canto da peça logo abaixo da última da pilha
+    final last = find.descendant(of: find.byType(ActionListEditor).first, matching: find.byType(BlockView)).last;
+    final to = t.getBottomLeft(last) + const Offset(25, 24);
     final g = await t.startGesture(t.getCenter(from));
     await t.pump(const Duration(milliseconds: 300));
-    await g.moveTo(t.getCenter(to) + const Offset(0, 4));
+    await g.moveTo(to + const Offset(0, 4));
     await t.pump();
-    await g.moveTo(t.getCenter(to));
+    await g.moveTo(to);
     await t.pump();
     await g.up();
     await settle(t);

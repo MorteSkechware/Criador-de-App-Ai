@@ -33,3 +33,7 @@ O workflow `.github/workflows/build-apk.yml` roda os testes e gera o APK a cada 
 - **Chave dos apps criados:** a chave que assina os apps gerados (`lvl_key.pk8`) é criada dentro do aparelho e não faz parte do código. Faça backup pela tela de assinatura (exportar `.p12`); sem ela você não consegue atualizar os apps já instalados.
 - **HTTP sem HTTPS** fica liberado porque o Ollama/LM Studio roda na rede local, num IP que você escolhe, e o Android não permite liberar uma faixa de IPs.
 - **aapt2 só para ARM:** gerar APK num emulador x86 de PC não funciona; use um celular de verdade.
+
+## Licença
+
+© 2026 Daniel (MorteSkechware). **Todos os direitos reservados.** O código pode ser visto, mas não pode ser copiado, modificado nem distribuído sem autorização do autor. Os apps que você cria com o Criador pertencem a você. Veja o arquivo [LICENSE](LICENSE).

@@ -39,7 +39,9 @@ enum CompType {
   bottomNav('Navegação inferior', 'BottomNavigationView'),
   swipeRefresh('Puxar para atualizar', 'SwipeRefreshLayout'),
   recycler('Lista Recycler', 'RecyclerView'),
-  viewPager('Páginas (ViewPager)', 'ViewPager');
+  viewPager('Páginas (ViewPager)', 'ViewPager'),
+  // Reaproveita uma Custom View dentro da tela (<include>): cada cópia tem os seus próprios widgets nos blocos
+  include('Incluir layout (include)', 'View');
 
   const CompType(this.label, this.androidClass);
   final String label;
@@ -48,53 +50,63 @@ enum CompType {
   static CompType from(Object? v) => CompType.values.firstWhere((t) => t.name == v, orElse: () => CompType.text);
 
   /// Precisa das bibliotecas AndroidX/Material no app gerado.
-  bool get needsAndroidx =>
-      const {CompType.textInput, CompType.tabLayout, CompType.bottomNav, CompType.swipeRefresh, CompType.recycler, CompType.viewPager}.contains(this);
+  bool get needsAndroidx => const {
+    CompType.textInput,
+    CompType.tabLayout,
+    CompType.bottomNav,
+    CompType.swipeRefresh,
+    CompType.recycler,
+    CompType.viewPager,
+  }.contains(this);
 
   /// Classe Java do campo na Activity (o Campo Material é o EditText de dentro).
   String get javaClass => switch (this) {
-        CompType.textInput => 'EditText',
-        CompType.tabLayout => 'com.google.android.material.tabs.TabLayout',
-        CompType.bottomNav => 'com.google.android.material.bottomnavigation.BottomNavigationView',
-        CompType.swipeRefresh => 'androidx.swiperefreshlayout.widget.SwipeRefreshLayout',
-        CompType.recycler => 'androidx.recyclerview.widget.RecyclerView',
-        CompType.viewPager => 'androidx.viewpager.widget.ViewPager',
-        _ => androidClass,
-      };
+    CompType.textInput => 'EditText',
+    CompType.tabLayout => 'com.google.android.material.tabs.TabLayout',
+    CompType.bottomNav => 'com.google.android.material.bottomnavigation.BottomNavigationView',
+    CompType.swipeRefresh => 'androidx.swiperefreshlayout.widget.SwipeRefreshLayout',
+    CompType.recycler => 'androidx.recyclerview.widget.RecyclerView',
+    CompType.viewPager => 'androidx.viewpager.widget.ViewPager',
+    _ => androidClass,
+  };
 
   /// Eventos que o componente aceita.
   List<EventType> get events => switch (this) {
-        CompType.button || CompType.text || CompType.image || CompType.materialButton || CompType.circleImage => [EventType.click, EventType.longClick],
-        // layouts também recebem toque (muito usado no Sketchware para "botões" feitos de LinearLayout)
-        CompType.linearH || CompType.linearV || CompType.card || CompType.relative => [EventType.click, EventType.longClick],
-        CompType.input || CompType.textInput || CompType.autoComplete || CompType.multiAutoComplete => [EventType.textChange],
-        CompType.search => [EventType.querySubmit, EventType.queryChange],
-        CompType.video => [EventType.videoEnd],
-        CompType.tabLayout => [EventType.tabSelected],
-        CompType.bottomNav => [EventType.navSelected],
-        CompType.swipeRefresh => [EventType.refresh],
-        CompType.checkbox || CompType.toggle || CompType.radio => [EventType.change],
-        CompType.list || CompType.grid => [EventType.itemClick, EventType.bindItem],
-        CompType.recycler => [EventType.bindItem],
-        CompType.viewPager => [EventType.bindItem, EventType.pageSelected],
-        CompType.rating => [EventType.progress],
-        CompType.seek => [EventType.progress],
-        CompType.spinner => [EventType.itemSelect],
-        _ => const [],
-      };
+    CompType.button ||
+    CompType.text ||
+    CompType.image ||
+    CompType.materialButton ||
+    CompType.circleImage => [EventType.click, EventType.longClick],
+    // layouts também recebem toque (muito usado no Sketchware para "botões" feitos de LinearLayout)
+    CompType.linearH || CompType.linearV || CompType.card || CompType.relative || CompType.include => [EventType.click, EventType.longClick],
+    CompType.input || CompType.textInput || CompType.autoComplete || CompType.multiAutoComplete => [EventType.textChange],
+    CompType.search => [EventType.querySubmit, EventType.queryChange],
+    CompType.video => [EventType.videoEnd],
+    CompType.tabLayout => [EventType.tabSelected],
+    CompType.bottomNav => [EventType.navSelected],
+    CompType.swipeRefresh => [EventType.refresh],
+    CompType.checkbox || CompType.toggle || CompType.radio => [EventType.change],
+    CompType.list || CompType.grid => [EventType.itemClick, EventType.bindItem],
+    CompType.recycler => [EventType.bindItem],
+    CompType.viewPager => [EventType.bindItem, EventType.pageSelected],
+    CompType.rating => [EventType.progress],
+    CompType.seek => [EventType.progress],
+    CompType.spinner => [EventType.itemSelect],
+    _ => const [],
+  };
 
   bool get hasText => const {
-        CompType.text,
-        CompType.button,
-        CompType.input,
-        CompType.checkbox,
-        CompType.toggle,
-        CompType.radio,
-        CompType.autoComplete,
-        CompType.multiAutoComplete,
-        CompType.materialButton,
-        CompType.textInput,
-      }.contains(this);
+    CompType.text,
+    CompType.button,
+    CompType.input,
+    CompType.checkbox,
+    CompType.toggle,
+    CompType.radio,
+    CompType.autoComplete,
+    CompType.multiAutoComplete,
+    CompType.materialButton,
+    CompType.textInput,
+  }.contains(this);
 
   /// Campo de digitar (EditText e os com sugestões).
   bool get isInput =>
@@ -207,8 +219,8 @@ class AppAction {
     List<AppAction>? then,
     List<AppAction>? otherwise,
     this.block,
-  })  : then = then ?? [],
-        otherwise = otherwise ?? [];
+  }) : then = then ?? [],
+       otherwise = otherwise ?? [];
 
   /// Só para type == block.
   Block? block;
@@ -228,34 +240,34 @@ class AppAction {
   List<AppAction> otherwise;
 
   factory AppAction.fromJson(Map<String, dynamic> j) => AppAction(
-        type: ActionType.from(j['type']),
-        target: '${j['target'] ?? ''}',
-        screen: '${j['screen'] ?? ''}',
-        text: '${j['text'] ?? ''}',
-        text2: '${j['text2'] ?? ''}',
-        key: '${j['key'] ?? ''}',
-        number: (j['number'] as num?)?.toDouble() ?? 0,
-        cond: '${j['cond'] ?? 'nao_vazio'}',
-        code: '${j['code'] ?? ''}',
-        then: _actions(j['then']),
-        otherwise: _actions(j['otherwise'] ?? j['else']),
-        block: j['block'] is Map ? Block.fromJson(Map<String, dynamic>.from(j['block'] as Map)) : null,
-      );
+    type: ActionType.from(j['type']),
+    target: '${j['target'] ?? ''}',
+    screen: '${j['screen'] ?? ''}',
+    text: '${j['text'] ?? ''}',
+    text2: '${j['text2'] ?? ''}',
+    key: '${j['key'] ?? ''}',
+    number: (j['number'] as num?)?.toDouble() ?? 0,
+    cond: '${j['cond'] ?? 'nao_vazio'}',
+    code: '${j['code'] ?? ''}',
+    then: _actions(j['then']),
+    otherwise: _actions(j['otherwise'] ?? j['else']),
+    block: j['block'] is Map ? Block.fromJson(Map<String, dynamic>.from(j['block'] as Map)) : null,
+  );
 
   Map<String, dynamic> toJson() => {
-        'type': type.name,
-        if (target.isNotEmpty) 'target': target,
-        if (screen.isNotEmpty) 'screen': screen,
-        if (text.isNotEmpty) 'text': text,
-        if (text2.isNotEmpty) 'text2': text2,
-        if (key.isNotEmpty) 'key': key,
-        if (number != 0) 'number': number,
-        if (type == ActionType.ifCond) 'cond': cond,
-        if (code.isNotEmpty) 'code': code,
-        if (then.isNotEmpty) 'then': then.map((a) => a.toJson()).toList(),
-        if (otherwise.isNotEmpty) 'otherwise': otherwise.map((a) => a.toJson()).toList(),
-        if (block != null) 'block': block!.toJson(),
-      };
+    'type': type.name,
+    if (target.isNotEmpty) 'target': target,
+    if (screen.isNotEmpty) 'screen': screen,
+    if (text.isNotEmpty) 'text': text,
+    if (text2.isNotEmpty) 'text2': text2,
+    if (key.isNotEmpty) 'key': key,
+    if (number != 0) 'number': number,
+    if (type == ActionType.ifCond) 'cond': cond,
+    if (code.isNotEmpty) 'code': code,
+    if (then.isNotEmpty) 'then': then.map((a) => a.toJson()).toList(),
+    if (otherwise.isNotEmpty) 'otherwise': otherwise.map((a) => a.toJson()).toList(),
+    if (block != null) 'block': block!.toJson(),
+  };
 
   AppAction copy() => AppAction.fromJson(toJson());
 
@@ -281,7 +293,8 @@ class AppAction {
       ActionType.listRemoveItem => 'Remover item de $target',
       ActionType.listClear => 'Limpar $target',
       ActionType.webLoad => '$target abre $text',
-      ActionType.ifCond => 'Se "$text" ${conditions[cond] ?? cond}${const {'vazio', 'nao_vazio', 'marcado'}.contains(cond) ? '' : ' "$text2"'}',
+      ActionType.ifCond =>
+        'Se "$text" ${conditions[cond] ?? cond}${const {'vazio', 'nao_vazio', 'marcado'}.contains(cond) ? '' : ' "$text2"'}',
       ActionType.java => 'Java: ${code.split('\n').first}',
       ActionType.block => block?.render() ?? 'Bloco',
     };
@@ -328,9 +341,9 @@ class AppComponent {
     Map<String, String>? customAttrs,
     Map<EventType, List<AppAction>>? events,
     List<AppComponent>? children,
-  })  : customAttrs = customAttrs ?? {},
-        events = events ?? {},
-        children = children ?? [];
+  }) : customAttrs = customAttrs ?? {},
+       events = events ?? {},
+       children = children ?? [];
 
   String id;
   CompType type;
@@ -358,6 +371,7 @@ class AppComponent {
   bool italic;
   String bgImage; // imagem do projeto usada como fundo ('' = nenhuma)
   double rotation, alpha, translationX, translationY, scaleX, scaleY;
+
   /// Padding/margem diferentes em cada lado: [esquerda, cima, direita, baixo] em dp (null = igual em todos).
   List<int>? paddingSides, marginSides;
 
@@ -383,9 +397,17 @@ class AppComponent {
 
   /// Padding efetivo de cada lado (esquerda, cima, direita, baixo).
   List<int> get pads => paddingSides ?? [padding, padding, padding, padding];
+
   /// Atributos XML extras (ex.: android:letterSpacing → 0.1).
   Map<String, String> customAttrs;
   Map<EventType, List<AppAction>> events;
+
+  /// Include: eventos dos widgets da Custom View incluída, por id de dentro (ex.: "titulo" -> Ao tocar...).
+  Map<String, Map<EventType, List<AppAction>>> includeEvents = {};
+
+  /// Widget de dentro de um include (não é salvo): id do include e id original na Custom View.
+  String includeOf = '', innerId = '';
+  bool get isIncluded => includeOf.isNotEmpty;
 
   /// Nome de atributo aceito em "Atributos personalizados".
   static final validAttr = RegExp(r'^(?:(?:android|app):[A-Za-z][A-Za-z0-9_]{0,60}|style)$');
@@ -447,48 +469,56 @@ class AppComponent {
           .whereType<Map>()
           .map((m) => AppComponent.fromJson(Map<String, dynamic>.from(m)))
           .toList(),
-    );
+    )..includeEvents = {
+        for (final e in ((j['includeEvents'] as Map?) ?? const {}).entries)
+          if (e.value is Map) '${e.key}': {for (final x in (e.value as Map).entries) EventType.from(x.key): _actions(x.value)},
+      };
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'type': type.name,
-        'text': text,
-        if (hint.isNotEmpty) 'hint': hint,
-        'textSize': textSize,
-        if (bold) 'bold': true,
-        'color': color,
-        if (background != 0) 'background': background,
-        'align': align,
-        if (items.isNotEmpty) 'items': items,
-        if (saveItems) 'saveItems': true,
-        if (height != 0) 'height': height,
-        if (type.isContainer) 'padding': padding,
-        if (weight != 0) 'weight': weight,
-        if (type.hasValue) 'value': value,
-        if (type.hasValue) 'max': max,
-        if (itemLayout.isNotEmpty) 'itemLayout': itemLayout,
-        if (type == CompType.grid) 'columns': columns,
-        if (width.isNotEmpty) 'width': width,
-        if (margin >= 0) 'margin': margin,
-        if (!type.isContainer && padding != 8) 'padding': padding,
-        if (layoutGravity.isNotEmpty) 'layoutGravity': layoutGravity,
-        if (lines > 0) 'lines': lines,
-        if (italic) 'italic': true,
-        if (bgImage.isNotEmpty) 'bgImage': bgImage,
-        if (rotation != 0) 'rotation': rotation,
-        if (alpha != 1) 'alpha': alpha,
-        if (translationX != 0) 'translationX': translationX,
-        if (translationY != 0) 'translationY': translationY,
-        if (scaleX != 1) 'scaleX': scaleX,
-        if (scaleY != 1) 'scaleY': scaleY,
-        if (paddingSides != null) 'paddingSides': paddingSides,
-        if (marginSides != null) 'marginSides': marginSides,
-        if (customAttrs.isNotEmpty) 'customAttrs': customAttrs,
-        if (children.isNotEmpty) 'children': children.map((c) => c.toJson()).toList(),
-        if (events.isNotEmpty)
-          'events': {for (final e in events.entries) e.key.name: e.value.map((a) => a.toJson()).toList()},
-      };
+    'id': id,
+    'type': type.name,
+    'text': text,
+    if (hint.isNotEmpty) 'hint': hint,
+    'textSize': textSize,
+    if (bold) 'bold': true,
+    'color': color,
+    if (background != 0) 'background': background,
+    'align': align,
+    if (items.isNotEmpty) 'items': items,
+    if (saveItems) 'saveItems': true,
+    if (height != 0) 'height': height,
+    if (type.isContainer) 'padding': padding,
+    if (weight != 0) 'weight': weight,
+    if (type.hasValue) 'value': value,
+    if (type.hasValue) 'max': max,
+    if (itemLayout.isNotEmpty) 'itemLayout': itemLayout,
+    if (type == CompType.grid) 'columns': columns,
+    if (width.isNotEmpty) 'width': width,
+    if (margin >= 0) 'margin': margin,
+    if (!type.isContainer && padding != 8) 'padding': padding,
+    if (layoutGravity.isNotEmpty) 'layoutGravity': layoutGravity,
+    if (lines > 0) 'lines': lines,
+    if (italic) 'italic': true,
+    if (bgImage.isNotEmpty) 'bgImage': bgImage,
+    if (rotation != 0) 'rotation': rotation,
+    if (alpha != 1) 'alpha': alpha,
+    if (translationX != 0) 'translationX': translationX,
+    if (translationY != 0) 'translationY': translationY,
+    if (scaleX != 1) 'scaleX': scaleX,
+    if (scaleY != 1) 'scaleY': scaleY,
+    if (paddingSides != null) 'paddingSides': paddingSides,
+    if (marginSides != null) 'marginSides': marginSides,
+    if (customAttrs.isNotEmpty) 'customAttrs': customAttrs,
+    if (children.isNotEmpty) 'children': children.map((c) => c.toJson()).toList(),
+    if (events.isNotEmpty) 'events': {for (final e in events.entries) e.key.name: e.value.map((a) => a.toJson()).toList()},
+    if (includeEvents.values.any((m) => m.values.any((l) => l.isNotEmpty)))
+      'includeEvents': {
+        for (final e in includeEvents.entries)
+          if (e.value.values.any((l) => l.isNotEmpty))
+            e.key: {for (final x in e.value.entries) if (x.value.isNotEmpty) x.key.name: x.value.map((a) => a.toJson()).toList()},
+      },
+  };
 
   AppComponent copy() => AppComponent.fromJson(toJson());
 }
@@ -516,8 +546,7 @@ int parseColor(Object? v, int fallback) => _color(v, fallback);
 /// "More Block" (como no Sketchware): um bloco criado na tela, com parâmetros.
 /// spec ex.: "mostrar %s.texto vezes %d.n" -> método `_mostrar(final String _texto, final double _n)`.
 class ScreenFunc {
-  ScreenFunc({required this.name, required this.spec, List<AppAction>? actions, this.returns = ''})
-      : actions = actions ?? [];
+  ScreenFunc({required this.name, required this.spec, List<AppAction>? actions, this.returns = ''}) : actions = actions ?? [];
 
   String name;
   String spec;
@@ -530,10 +559,20 @@ class ScreenFunc {
   static const returnTypes = {'': 'Nada (executa ações)', 'b': 'Boolean (verdadeiro/falso)', 'd': 'Número', 's': 'Texto (String)'};
 
   /// Tipo Java do retorno.
-  String get javaReturn => switch (returns) { 'b' => 'boolean', 'd' => 'double', 's' => 'String', _ => 'void' };
+  String get javaReturn => switch (returns) {
+    'b' => 'boolean',
+    'd' => 'double',
+    's' => 'String',
+    _ => 'void',
+  };
 
   /// Valor devolvido se o corpo terminar sem "devolver".
-  String get defaultReturn => switch (returns) { 'b' => 'false', 'd' => '0', 's' => '""', _ => '' };
+  String get defaultReturn => switch (returns) {
+    'b' => 'false',
+    'd' => '0',
+    's' => '""',
+    _ => '',
+  };
 
   static final validName = RegExp(r'^[A-Za-z][A-Za-z0-9_]{0,40}$');
 
@@ -553,52 +592,66 @@ class ScreenFunc {
 
   /// Tipo Java de um parâmetro.
   static String? javaParamType(String k) => switch (k) {
-        's' => 'String',
-        'd' => 'double',
-        'b' => 'boolean',
-        'm.view' => 'View',
-        'm.textview' => 'TextView',
-        'm.edittext' => 'EditText',
-        'm.imageview' => 'ImageView',
-        'm.listview' => 'AbsListView',
-        'm.spinner' => 'Spinner',
-        'm.checkbox' || 'm.compoundButton' => 'CompoundButton',
-        'm.switch' => 'Switch',
-        'm.seekbar' => 'SeekBar',
-        'm.progressbar' => 'ProgressBar',
-        'm.webview' => 'WebView',
-        'm.varStr' => 'String',
-        'm.varInt' => 'double',
-        'm.varBool' => 'boolean',
-        'm.varMap' => 'HashMap<String, Object>',
-        'm.listStr' => 'ArrayList<String>',
-        'm.listInt' => 'ArrayList<Double>',
-        'm.listMap' => 'ArrayList<HashMap<String, Object>>',
-        _ => null,
-      };
+    's' => 'String',
+    'd' => 'double',
+    'b' => 'boolean',
+    'm.view' => 'View',
+    'm.textview' => 'TextView',
+    'm.edittext' => 'EditText',
+    'm.imageview' => 'ImageView',
+    'm.listview' => 'AbsListView',
+    'm.spinner' => 'Spinner',
+    'm.checkbox' || 'm.compoundButton' => 'CompoundButton',
+    'm.switch' => 'Switch',
+    'm.seekbar' => 'SeekBar',
+    'm.progressbar' => 'ProgressBar',
+    'm.webview' => 'WebView',
+    'm.varStr' => 'String',
+    'm.varInt' => 'double',
+    'm.varBool' => 'boolean',
+    'm.varMap' => 'HashMap<String, Object>',
+    'm.listStr' => 'ArrayList<String>',
+    'm.listInt' => 'ArrayList<Double>',
+    'm.listMap' => 'ArrayList<HashMap<String, Object>>',
+    _ => null,
+  };
 
   /// Tipo do valor ao ler o parâmetro (s, d, b ou '' para objetos).
   static String argType(String k) => switch (k) {
-        's' || 'm.varStr' => 's',
-        'd' || 'm.varInt' => 'd',
-        'b' || 'm.varBool' => 'b',
-        _ => '',
-      };
+    's' || 'm.varStr' => 's',
+    'd' || 'm.varInt' => 'd',
+    'b' || 'm.varBool' => 'b',
+    _ => '',
+  };
 
-  factory ScreenFunc.fromJson(Map<String, dynamic> j) =>
-      ScreenFunc(
-        name: '${j['name'] ?? 'bloco'}',
-        spec: '${j['spec'] ?? j['name'] ?? ''}',
-        actions: _actions(j['actions']),
-        returns: const {'b', 'd', 's'}.contains(j['returns']) ? '${j['returns']}' : '',
-      );
+  factory ScreenFunc.fromJson(Map<String, dynamic> j) => ScreenFunc(
+    name: '${j['name'] ?? 'bloco'}',
+    spec: '${j['spec'] ?? j['name'] ?? ''}',
+    actions: _actions(j['actions']),
+    returns: const {'b', 'd', 's'}.contains(j['returns']) ? '${j['returns']}' : '',
+  );
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'spec': spec,
-        if (returns.isNotEmpty) 'returns': returns,
-        if (actions.isNotEmpty) 'actions': actions.map((a) => a.toJson()).toList(),
-      };
+    'name': name,
+    'spec': spec,
+    if (returns.isNotEmpty) 'returns': returns,
+    if (actions.isNotEmpty) 'actions': actions.map((a) => a.toJson()).toList(),
+  };
+}
+
+/// Pilha de blocos solta na área de blocos (posição em pixels da área).
+class LooseStack {
+  LooseStack({this.x = 0, this.y = 0, List<AppAction>? actions}) : actions = actions ?? [];
+  double x, y;
+  List<AppAction> actions;
+
+  factory LooseStack.fromJson(Map<String, dynamic> j) => LooseStack(
+    x: ((j['x'] as num?)?.toDouble() ?? 0).clamp(0, 20000).toDouble(),
+    y: ((j['y'] as num?)?.toDouble() ?? 0).clamp(0, 20000).toDouble(),
+    actions: _actions(j['actions']),
+  );
+
+  Map<String, dynamic> toJson() => {'x': x.roundToDouble(), 'y': y.roundToDouble(), 'actions': actions.map((a) => a.toJson()).toList()};
 }
 
 class AppScreen {
@@ -616,13 +669,15 @@ class AppScreen {
     List<AppAction>? onFab,
     List<String>? imports,
     Map<String, List<AppAction>>? activityEvents,
-  })  : onFab = onFab ?? [],
-        activityEvents = activityEvents ?? {},
-        imports = imports ?? [],
-        components = components ?? [],
-        onOpen = onOpen ?? [],
-        vars = vars ?? [],
-        funcs = funcs ?? [];
+    Map<String, List<LooseStack>>? looseBlocks,
+  }) : onFab = onFab ?? [],
+       looseBlocks = looseBlocks ?? {},
+       activityEvents = activityEvents ?? {},
+       imports = imports ?? [],
+       components = components ?? [],
+       onOpen = onOpen ?? [],
+       vars = vars ?? [],
+       funcs = funcs ?? [];
 
   String name; // main, cadastro...
   String title;
@@ -666,10 +721,14 @@ class AppScreen {
 
   /// Argumentos dos eventos da tela (nome -> variável Java). Os com "@" não viram bloco, só liberam blocos (ex.: menu).
   static Map<String, String> activityEventArgs(String n) => switch (n) {
-        'onCreateOptionsMenu' => const {'@menu': 'menu'},
-        'onOptionsItemSelected' => const {'id': '_id', 'title': '_title'},
-        _ => const {},
-      };
+    'onCreateOptionsMenu' => const {'@menu': 'menu'},
+    'onOptionsItemSelected' => const {'id': '_id', 'title': '_title'},
+    _ => const {},
+  };
+
+  /// Blocos soltos no editor de cada evento (chave = título do evento), como no Sketchware Pro:
+  /// ficam parados na área de blocos e não entram no app até serem encaixados.
+  Map<String, List<LooseStack>> looseBlocks;
 
   /// Linhas "import" extras no Java da tela (o evento "Import" do Sketchware Pro), ex.: com.google.android.material.dialog.MaterialAlertDialogBuilder.
   List<String> imports;
@@ -678,68 +737,110 @@ class AppScreen {
   ScreenFunc? func(String name) => funcs.where((f) => f.name == name).firstOrNull;
 
   static final validName = RegExp(r'^[a-z][a-z0-9_]{0,30}$');
-  String get activity =>
-      '${name.split('_').map((s) => s.isEmpty ? '' : '${s[0].toUpperCase()}${s.substring(1)}').join()}Activity';
+  String get activity => '${name.split('_').map((s) => s.isEmpty ? '' : '${s[0].toUpperCase()}${s.substring(1)}').join()}Activity';
 
   factory AppScreen.fromJson(Map<String, dynamic> j) => AppScreen(
-        name: '${j['name'] ?? 'main'}',
-        title: '${j['title'] ?? ''}',
-        components: (j['components'] as List? ?? const [])
-            .whereType<Map>()
-            .map((m) => AppComponent.fromJson(Map<String, dynamic>.from(m)))
-            .toList(),
-        onOpen: _actions(j['onOpen']),
-        vars: (j['vars'] as List? ?? const [])
-            .whereType<Map>()
-            .map((m) => ScreenVar.fromJson(Map<String, dynamic>.from(m)))
-            .toList(),
-        funcs: (j['funcs'] as List? ?? const [])
-            .whereType<Map>()
-            .map((m) => ScreenFunc.fromJson(Map<String, dynamic>.from(m)))
-            .toList(),
-        fab: j['fab'] == true,
-        rootScroll: j['rootScroll'] == true,
-        background: (j['background'] as num?)?.toInt() ?? 0,
-        rootId: RegExp(r'^[A-Za-z_]\w{0,60}$').hasMatch('${j['rootId'] ?? ''}') ? '${j['rootId']}' : '',
-        onFab: _actions(j['onFab']),
-        imports: [for (final x in (j['imports'] as List? ?? const [])) if (validImport.hasMatch('$x'.trim())) '$x'.trim()],
-        activityEvents: {
-          for (final e in ((j['activityEvents'] as Map?) ?? const {}).entries)
-            if (activityEventNames.containsKey('${e.key}')) '${e.key}': _actions(e.value),
-        },
-      );
+    name: '${j['name'] ?? 'main'}',
+    title: '${j['title'] ?? ''}',
+    components: (j['components'] as List? ?? const [])
+        .whereType<Map>()
+        .map((m) => AppComponent.fromJson(Map<String, dynamic>.from(m)))
+        .toList(),
+    onOpen: _actions(j['onOpen']),
+    vars: (j['vars'] as List? ?? const []).whereType<Map>().map((m) => ScreenVar.fromJson(Map<String, dynamic>.from(m))).toList(),
+    funcs: (j['funcs'] as List? ?? const []).whereType<Map>().map((m) => ScreenFunc.fromJson(Map<String, dynamic>.from(m))).toList(),
+    fab: j['fab'] == true,
+    rootScroll: j['rootScroll'] == true,
+    background: (j['background'] as num?)?.toInt() ?? 0,
+    rootId: RegExp(r'^[A-Za-z_]\w{0,60}$').hasMatch('${j['rootId'] ?? ''}') ? '${j['rootId']}' : '',
+    onFab: _actions(j['onFab']),
+    imports: [
+      for (final x in (j['imports'] as List? ?? const []))
+        if (validImport.hasMatch('$x'.trim())) '$x'.trim(),
+    ],
+    activityEvents: {
+      for (final e in ((j['activityEvents'] as Map?) ?? const {}).entries)
+        if (activityEventNames.containsKey('${e.key}')) '${e.key}': _actions(e.value),
+    },
+    looseBlocks: {
+      for (final e in ((j['looseBlocks'] as Map?) ?? const {}).entries)
+        '${e.key}': [for (final m in (e.value as List? ?? const []).whereType<Map>()) LooseStack.fromJson(Map<String, dynamic>.from(m))]
+          ..removeWhere((l) => l.actions.isEmpty),
+    }..removeWhere((k, v) => v.isEmpty),
+  );
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'title': title,
-        'components': components.map((c) => c.toJson()).toList(),
-        if (onOpen.isNotEmpty) 'onOpen': onOpen.map((a) => a.toJson()).toList(),
-        if (vars.isNotEmpty) 'vars': vars.map((v) => v.toJson()).toList(),
-        if (funcs.isNotEmpty) 'funcs': funcs.map((f) => f.toJson()).toList(),
-        if (fab) 'fab': true,
-        if (rootScroll) 'rootScroll': true,
-        if (background != 0) 'background': background,
-        if (rootId.isNotEmpty) 'rootId': rootId,
-        if (onFab.isNotEmpty) 'onFab': onFab.map((a) => a.toJson()).toList(),
-        if (imports.isNotEmpty) 'imports': imports,
-        if (activityEvents.values.any((l) => l.isNotEmpty))
-          'activityEvents': {
-            for (final e in activityEvents.entries)
-              if (e.value.isNotEmpty) e.key: e.value.map((a) => a.toJson()).toList(),
-          },
-      };
+    'name': name,
+    'title': title,
+    'components': components.map((c) => c.toJson()).toList(),
+    if (onOpen.isNotEmpty) 'onOpen': onOpen.map((a) => a.toJson()).toList(),
+    if (vars.isNotEmpty) 'vars': vars.map((v) => v.toJson()).toList(),
+    if (funcs.isNotEmpty) 'funcs': funcs.map((f) => f.toJson()).toList(),
+    if (fab) 'fab': true,
+    if (rootScroll) 'rootScroll': true,
+    if (background != 0) 'background': background,
+    if (rootId.isNotEmpty) 'rootId': rootId,
+    if (onFab.isNotEmpty) 'onFab': onFab.map((a) => a.toJson()).toList(),
+    if (imports.isNotEmpty) 'imports': imports,
+    if (activityEvents.values.any((l) => l.isNotEmpty))
+      'activityEvents': {
+        for (final e in activityEvents.entries)
+          if (e.value.isNotEmpty) e.key: e.value.map((a) => a.toJson()).toList(),
+      },
+    if (looseBlocks.values.any((l) => l.isNotEmpty))
+      'looseBlocks': {
+        for (final e in looseBlocks.entries)
+          if (e.value.isNotEmpty) e.key: e.value.map((l) => l.toJson()).toList(),
+      },
+  };
 
   /// Todos os componentes, inclusive os de dentro dos layouts (ordem da tela).
+  /// Projeto dono da tela (não é salvo): usado para achar a Custom View de um include.
+  AppProject? owner;
+
+  /// Todos os componentes, inclusive os de dentro dos layouts e os widgets de cada include
+  /// (com id "include_widget", como no Sketchware-IA: cada cópia tem os seus).
   List<AppComponent> get all {
     final out = <AppComponent>[];
     void walk(List<AppComponent> l) {
       for (final c in l) {
         out.add(c);
         walk(c.children);
+        if (c.type == CompType.include) out.addAll(includedOf(c));
       }
     }
 
     walk(components);
+    return out;
+  }
+
+  /// Widgets de um include (cópias com id prefixado; os eventos ficam guardados no próprio include).
+  List<AppComponent> includedOf(AppComponent inc, [int depth = 0]) {
+    final v = owner?.customView(inc.itemLayout);
+    if (v == null || identical(v, this) || depth > 3) return const [];
+    final out = <AppComponent>[];
+    void walk(List<AppComponent> l) {
+      for (final c in l) {
+        final x = c.copy()
+          ..children = []
+          ..id = '${inc.id}_${c.id}'
+          ..includeOf = inc.id
+          ..innerId = c.id;
+        x.events = inc.includeEvents.putIfAbsent(c.id, () => {});
+        out.add(x);
+        walk(c.children);
+        if (c.type == CompType.include) {
+          for (final y in v.includedOf(c, depth + 1)) {
+            out.add(y
+              ..id = '${inc.id}_${y.id}'
+              ..includeOf = inc.id);
+          }
+        }
+      }
+    }
+
+    v.owner ??= owner;
+    walk(v.components);
     return out;
   }
 
@@ -793,18 +894,27 @@ class AppProject {
     List<String>? permissions,
     this.manifestTop = '',
     this.manifestApp = '',
-  })  : customBlocks = customBlocks ?? [],
-        fonts = fonts ?? {},
-        assets = assets ?? {},
-        javaFiles = javaFiles ?? {},
-        resFiles = resFiles ?? {},
-        permissions = permissions ?? [],
-        sounds = sounds ?? {},
-        customViews = customViews ?? [],
-        images = images ?? {},
-        packageName = packageName ?? defaultPackage(name),
-        screens = screens ?? [AppScreen(name: 'main', title: name)],
-        updatedAt = updatedAt ?? DateTime.now();
+  }) : customBlocks = customBlocks ?? [],
+       fonts = fonts ?? {},
+       assets = assets ?? {},
+       javaFiles = javaFiles ?? {},
+       resFiles = resFiles ?? {},
+       permissions = permissions ?? [],
+       sounds = sounds ?? {},
+       customViews = customViews ?? [],
+       images = images ?? {},
+       packageName = packageName ?? defaultPackage(name),
+       screens = screens ?? [AppScreen(name: 'main', title: name)],
+       updatedAt = updatedAt ?? DateTime.now() {
+    link();
+  }
+
+  /// Liga cada tela/Custom View ao projeto (para os includes acharem o layout incluído).
+  void link() {
+    for (final s in [...screens, ...customViews]) {
+      s.owner = this;
+    }
+  }
 
   String id;
   String name;
@@ -865,12 +975,15 @@ class AppProject {
 
   static final validFont = RegExp(r'^[a-z][a-z0-9_]{0,40}$');
   static final validAsset = RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.\-]*(/[A-Za-z0-9_][A-Za-z0-9_.\-]*)*$');
-  static final validResFile = RegExp(r'^(drawable|anim|animator|color|xml|menu|values|font|layout|mipmap|interpolator|transition)(-[a-z0-9]+)*/[a-z][a-z0-9_]{0,60}\.xml$');
+  static final validResFile = RegExp(
+    r'^(drawable|anim|animator|color|xml|menu|values|font|layout|mipmap|interpolator|transition)(-[a-z0-9]+)*/[a-z][a-z0-9_]{0,60}\.xml$',
+  );
+
   /// Nomes de "drawable" vindos de [resFiles] (para @drawable/nome).
   Set<String> get xmlDrawables => {
-        for (final k in resFiles.keys)
-          if (k.startsWith('drawable') && validResFile.hasMatch(k)) k.substring(k.indexOf('/') + 1, k.length - 4),
-      };
+    for (final k in resFiles.keys)
+      if (k.startsWith('drawable') && validResFile.hasMatch(k)) k.substring(k.indexOf('/') + 1, k.length - 4),
+  };
   static final validJavaFile = RegExp(r'^[A-Z][A-Za-z0-9_]{0,60}\.java$');
   static final validPermission = RegExp(r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$');
 
@@ -883,7 +996,15 @@ class AppProject {
   AppScreen bindScreen(AppScreen s, AppComponent list) {
     final v = customView(list.itemLayout);
     if (v == null) return s;
-    return AppScreen(name: s.name, title: s.title, components: [...v.components, ...s.components], onOpen: s.onOpen, vars: s.vars, funcs: s.funcs, fab: s.fab);
+    return AppScreen(
+      name: s.name,
+      title: s.title,
+      components: [...v.components, ...s.components],
+      onOpen: s.onOpen,
+      vars: s.vars,
+      funcs: s.funcs,
+      fab: s.fab,
+    );
   }
 
   /// Nome livre para uma tela ou Custom View nova.
@@ -915,8 +1036,7 @@ class AppProject {
 
   static String defaultPackage(String name) => 'com.meusapps.${slug(name)}';
 
-  static String newId() =>
-      'a${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${Random().nextInt(999)}';
+  static String newId() => 'a${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${Random().nextInt(999)}';
 
   AppScreen? screen(String name) => screens.where((s) => s.name == name).firstOrNull;
 
@@ -931,10 +1051,7 @@ class AppProject {
       darkTheme: j['darkTheme'] == true,
       freeLayout: j['freeLayout'] == true,
       useAndroidx: j['useAndroidx'] == true,
-      screens: (j['screens'] as List? ?? const [])
-          .whereType<Map>()
-          .map((m) => AppScreen.fromJson(Map<String, dynamic>.from(m)))
-          .toList(),
+      screens: (j['screens'] as List? ?? const []).whereType<Map>().map((m) => AppScreen.fromJson(Map<String, dynamic>.from(m))).toList(),
       updatedAt: DateTime.tryParse('${j['updatedAt']}'),
       icon: '${j['icon'] ?? ''}',
       images: {
@@ -984,31 +1101,30 @@ class AppProject {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'packageName': packageName,
-        'versionName': versionName,
-        'versionCode': versionCode,
-        'color': color,
-        'darkTheme': darkTheme,
-        if (freeLayout) 'freeLayout': true,
-        if (useAndroidx) 'useAndroidx': true,
-        'screens': screens.map((s) => s.toJson()).toList(),
-        'updatedAt': updatedAt.toIso8601String(),
-        if (icon.isNotEmpty) 'icon': icon,
-        if (images.isNotEmpty) 'images': images,
-        if (sounds.isNotEmpty) 'sounds': sounds,
-        if (customViews.isNotEmpty) 'customViews': customViews.map((s) => s.toJson()).toList(),
-        if (customBlocks.isNotEmpty) 'customBlocks': customBlocks.map((c) => c.toJson()).toList(),
-        if (fonts.isNotEmpty) 'fonts': fonts,
-        if (assets.isNotEmpty) 'assets': assets,
-        if (javaFiles.isNotEmpty) 'javaFiles': javaFiles,
-        if (resFiles.isNotEmpty) 'resFiles': resFiles,
-        if (permissions.isNotEmpty) 'permissions': permissions,
-        if (manifestTop.trim().isNotEmpty) 'manifestTop': manifestTop,
-        if (manifestApp.trim().isNotEmpty) 'manifestApp': manifestApp,
-      };
+    'id': id,
+    'name': name,
+    'packageName': packageName,
+    'versionName': versionName,
+    'versionCode': versionCode,
+    'color': color,
+    'darkTheme': darkTheme,
+    if (freeLayout) 'freeLayout': true,
+    if (useAndroidx) 'useAndroidx': true,
+    'screens': screens.map((s) => s.toJson()).toList(),
+    'updatedAt': updatedAt.toIso8601String(),
+    if (icon.isNotEmpty) 'icon': icon,
+    if (images.isNotEmpty) 'images': images,
+    if (sounds.isNotEmpty) 'sounds': sounds,
+    if (customViews.isNotEmpty) 'customViews': customViews.map((s) => s.toJson()).toList(),
+    if (customBlocks.isNotEmpty) 'customBlocks': customBlocks.map((c) => c.toJson()).toList(),
+    if (fonts.isNotEmpty) 'fonts': fonts,
+    if (assets.isNotEmpty) 'assets': assets,
+    if (javaFiles.isNotEmpty) 'javaFiles': javaFiles,
+    if (resFiles.isNotEmpty) 'resFiles': resFiles,
+    if (permissions.isNotEmpty) 'permissions': permissions,
+    if (manifestTop.trim().isNotEmpty) 'manifestTop': manifestTop,
+    if (manifestApp.trim().isNotEmpty) 'manifestApp': manifestApp,
+  };
 
-  AppProject duplicate() =>
-      AppProject.fromJson({...toJson(), 'id': newId(), 'name': '$name (cópia)', 'packageName': '$packageName.copia'});
+  AppProject duplicate() => AppProject.fromJson({...toJson(), 'id': newId(), 'name': '$name (cópia)', 'packageName': '$packageName.copia'});
 }

@@ -42,6 +42,7 @@ IconData compIcon(CompType t) => switch (t) {
       CompType.swipeRefresh => Icons.refresh,
       CompType.recycler => Icons.view_list_outlined,
       CompType.viewPager => Icons.view_carousel_outlined,
+      CompType.include => Icons.copy_all_outlined,
     };
 
 /// Etiqueta que segue o dedo enquanto arrasta.
@@ -109,7 +110,10 @@ class _PhonePreviewState extends State<PhonePreview> {
   AppProject get project => widget.project;
   AppScreen get screen => widget.screen;
   String? get selected => widget.selected;
-  bool get _editable => widget.onMove != null || widget.onDropNew != null;
+  bool get _editable => _inInclude == 0 && (widget.onMove != null || widget.onDropNew != null);
+
+  /// Desenhando o conteúdo de um include (só para ver: não dá para soltar nem selecionar lá dentro).
+  int _inInclude = 0;
 
   late Color _fg, _primary;
   late bool _dark;
@@ -578,6 +582,29 @@ class _PhonePreviewState extends State<PhonePreview> {
           Expanded(child: Text(shown, style: style)),
           Icon(Icons.toggle_off, size: 36, color: fg.withValues(alpha: 0.5)),
         ]);
+      case CompType.include:
+        final v = widget.project.customView(c.itemLayout);
+        if (v == null || _inInclude > 3) {
+          w = Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            decoration: BoxDecoration(border: Border.all(color: fg.withValues(alpha: 0.2))),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.all(8),
+            child: Text(c.itemLayout.isEmpty ? 'include · escolha a Custom View' : 'include · ${c.itemLayout}.xml não existe',
+                style: TextStyle(color: fg.withValues(alpha: 0.5), fontSize: 13)),
+          );
+        } else {
+          // desenha o layout incluído, como o Android Studio (cada cópia é igual; os widgets são editados na Custom View)
+          _inInclude++;
+          final kids = [for (final x in v.components) _comp(x, false)];
+          _inInclude--;
+          w = IgnorePointer(
+            child: Container(
+              decoration: BoxDecoration(border: Border.all(color: _primary.withValues(alpha: 0.35), width: 1)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: kids),
+            ),
+          );
+        }
       case CompType.recycler || CompType.viewPager:
         final pager = c.type == CompType.viewPager;
         final what = c.itemLayout.isEmpty ? 'escolha a Custom View' : '${c.itemLayout}.xml';

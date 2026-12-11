@@ -137,7 +137,11 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => showLicensePage(context: ctx, applicationName: 'Criador de Apps IA'),
+            onPressed: () => showLicensePage(
+              context: ctx,
+              applicationName: 'Criador de Apps IA',
+              applicationLegalese: '© 2026 Daniel (MorteSkechware). Todos os direitos reservados.\nOs apps que você cria pertencem a você.',
+            ),
             child: const Text('Licenças'),
           ),
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar')),

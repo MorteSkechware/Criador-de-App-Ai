@@ -39,6 +39,7 @@ class CodeGen {
   // Projeto
   // ---------------------------------------------------------------------------
   static Map<String, Object> generate(AppProject p) {
+    p.link();
     final files = <String, Object>{
       'AndroidManifest.xml': manifest(p),
       'res/values/strings.xml':
@@ -319,6 +320,7 @@ class CodeGen {
   static bool fills(AppComponent c) => (c.type.hasItemLayout || c.type == CompType.web) && c.height <= 0;
 
   static String layout(AppProject p, AppScreen s, {bool item = false}) {
+    p.link();
     final free = p.freeLayout;
     final scroll = !item && (s.rootScroll || (!free && !s.components.any((c) => fills(c) || c.type == CompType.scrollV)));
     final bgAttr = !item && s.background != 0 ? '\n    android:background="${hex(s.background)}"' : '';
@@ -575,6 +577,7 @@ class CodeGen {
       CompType.swipeRefresh => 'androidx.swiperefreshlayout.widget.SwipeRefreshLayout',
       CompType.recycler => 'androidx.recyclerview.widget.RecyclerView',
       CompType.viewPager => 'androidx.viewpager.widget.ViewPager',
+      CompType.include => 'include',
     };
     if (c.type == CompType.textInput) {
       // TextInputLayout por fora (posição, margens, dica) e o campo por dentro com o id do componente
@@ -594,6 +597,14 @@ class CodeGen {
       return '$pad<com.google.android.material.textfield.TextInputLayout\n${out.map((x) => '$pad    $x').join('\n')}>\n'
           '$pad    <$tag\n${inner.map((x) => '$pad        $x').join('\n')} />\n'
           '$pad</com.google.android.material.textfield.TextInputLayout>\n';
+    }
+    if (c.type == CompType.include) {
+      // <include> só aceita id, layout_* e visibility; o resto fica na Custom View incluída
+      final inc = [
+        'layout="@layout/${c.itemLayout}"',
+        ...a.where((x) => x.startsWith('android:id=') || x.startsWith('android:layout_') || x.startsWith('android:visibility')),
+      ];
+      return '$pad<include\n${inc.map((x) => '$pad    $x').join('\n')} />\n';
     }
     final attrs = a.map((x) => '$pad    $x').join('\n');
     if (!c.type.isContainer) return '$pad<$tag\n$attrs />\n';
@@ -697,7 +708,10 @@ class CodeGen {
   // ---------------------------------------------------------------------------
   // Java
   // ---------------------------------------------------------------------------
-  static String activity(AppProject p, AppScreen s) => _JavaScreen(p, s).build();
+  static String activity(AppProject p, AppScreen s) {
+    p.link();
+    return _JavaScreen(p, s).build();
+  }
 
   /// Java dos blocos encaixados num evento (para o botão <> do editor de blocos).
   static String actionsJava(AppProject p, AppScreen s, List<AppAction> list, {List<String> args = const [], bool inItem = false}) {
@@ -744,6 +758,7 @@ class CodeGen {
   }
 
   static List<String> problems(AppProject p) {
+    p.link();
     final out = <String>[];
     if (!AppProject.validPackage.hasMatch(p.packageName)) out.add('Pacote inválido: ${p.packageName}');
     for (final (label, x) in [('dentro de <manifest>', p.manifestTop), ('dentro de <application>', p.manifestApp)]) {
@@ -766,6 +781,13 @@ class CodeGen {
       if (!names.add(s.name)) out.add('Tela repetida: ${s.name}');
       final ids = <String>{};
       for (final c in s.all) {
+        if (c.isIncluded) {
+          if (!ids.add(c.id)) out.add('${s.name}: o widget "${c.innerId}" do include "${c.includeOf}" vira "${c.id}", que já existe na tela');
+          continue;
+        }
+        if (c.type == CompType.include && p.customView(c.itemLayout) == null) {
+          out.add('${s.name}: o include "${c.id}" não tem Custom View escolhida (ou ela não existe)');
+        }
         if (!AppComponent.validId.hasMatch(c.id)) out.add('${s.name}: id inválido "${c.id}"');
         if (_reserved.contains(c.id)) out.add('${s.name}: o id "${c.id}" é reservado');
         if (!ids.add(c.id)) out.add('${s.name}: id repetido "${c.id}"');
@@ -1760,6 +1782,7 @@ class _JavaScreen {
       ..writeln('import android.view.*;')
       ..writeln('import android.webkit.*;')
       ..writeln('import android.widget.*;')
+      ..writeln('import android.animation.*;')
       ..writeln('import android.animation.Animator;')
       ..writeln('import android.animation.ObjectAnimator;')
       ..writeln('import android.animation.ValueAnimator;')
@@ -1836,7 +1859,9 @@ class _JavaScreen {
     }
     _varEvents(b);
     for (final c in s.all) {
-      b.writeln('        ${c.id} = (${c.type.javaClass}) findViewById(R.id.${c.id});');
+      // widget de dentro de um include: procura dentro da cópia certa (cada include tem os seus)
+      final from = c.isIncluded ? 'findViewById(R.id.${c.includeOf}).' : '';
+      b.writeln('        ${c.id} = (${c.type.javaClass}) ${from}findViewById(R.id.${c.isIncluded ? c.innerId : c.id});');
     }
     if (s.fab) {
       _event(const {});
@@ -2238,6 +2263,10 @@ class _JavaScreen {
   /// O layout principal importado (ex.: linear1) vira um campo que aponta para a raiz da tela.
   String _rootField(String code) {
     final r = s.rootId;
+    if (r.isNotEmpty && r != 'raiz' && !s.all.any((c) => c.id == r)) {
+      // no XML gerado a raiz se chama "raiz": o código do Sketchware que procura R.id.<raiz original> acha a mesma view
+      code = code.replaceAll(RegExp('\\bR\\.id\\.$r\\b'), 'R.id.raiz');
+    }
     if (r.isEmpty || r == 'raiz' || s.all.any((c) => c.id == r) || !RegExp('\\b$r\\b').hasMatch(code) || RegExp('\\s$r\\s*;').hasMatch(code)) {
       return code;
     }

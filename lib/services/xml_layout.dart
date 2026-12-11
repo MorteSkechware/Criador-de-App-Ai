@@ -30,7 +30,7 @@ class XmlLayout {
     'layout_margin', 'queryHint', 'iconifiedByDefault', 'completionThreshold', 'textAllCaps', 'paddingStart', 'paddingEnd',
     'inputType', 'adjustViewBounds', 'scaleType', 'stepSize', 'verticalSpacing', 'horizontalSpacing',
     'stretchMode', 'elevation', 'style', 'contentDescription', 'layout_gravity',
-    'rotation', 'alpha', 'translationX', 'translationY', 'scaleX', 'scaleY', 'lines',
+    'rotation', 'alpha', 'translationX', 'translationY', 'scaleX', 'scaleY', 'lines', 'layout',
   };
 
   XmlLayoutResult parse(String xml) {
@@ -40,6 +40,7 @@ class XmlLayout {
     } on XmlException catch (e) {
       throw FormatException('XML com erro: ${e.message}');
     }
+    project.link();
     final old = {for (final c in screen.all) c.id: c};
     final out = <AppComponent>[];
     for (final e in _rootChildren(doc.rootElement)) {
@@ -52,7 +53,7 @@ class XmlLayout {
     if (_ignored.isNotEmpty) {
       notes.add('Atributos que o editor visual não guarda (ignorados): ${(_ignored.toList()..sort()).join(', ')}.');
     }
-    final gone = old.keys.where((id) => !_used.contains(id) && old[id]!.events.values.any((l) => l.isNotEmpty)).toList();
+    final gone = old.keys.where((id) => !_used.contains(id) && !old[id]!.isIncluded && old[id]!.events.values.any((l) => l.isNotEmpty)).toList();
     if (gone.isNotEmpty) notes.add('Sumiram do XML e tinham blocos nos eventos: ${gone.join(', ')} (os blocos deles serão perdidos).');
     return XmlLayoutResult(out, notes);
   }
@@ -121,6 +122,7 @@ class XmlLayout {
       'ListView' => CompType.list,
       'RecyclerView' => CompType.recycler,
       'ViewPager' => CompType.viewPager,
+      'include' => CompType.include,
       'WebView' => CompType.web,
       'ScrollView' || 'NestedScrollView' => CompType.scrollV,
       'HorizontalScrollView' => CompType.scrollH,
@@ -203,10 +205,12 @@ class XmlLayout {
       // o que não está no XML continua como estava
       c
         ..events = prev.events
+        ..includeEvents = prev.includeEvents
         ..items = prev.items
         ..saveItems = prev.saveItems
         ..itemLayout = prev.itemLayout;
     }
+    if (t == CompType.include) c.itemLayout = (_attr(e, 'layout') ?? '').replaceFirst('@layout/', '').trim();
     c.customAttrs = {};
     for (final a in e.attributes) {
       if (a.name.prefix == 'xmlns' || a.name.local == 'xmlns') continue;

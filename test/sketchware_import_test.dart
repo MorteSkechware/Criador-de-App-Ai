@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:criador_apps_ia/core/sketchware/sketchware_diagnosis.dart';
 import 'package:criador_apps_ia/models/blocks.dart';
 import 'package:criador_apps_ia/services/codegen.dart';
 import 'package:criador_apps_ia/services/missing_blocks.dart';
@@ -20,6 +21,9 @@ void main() {
         print('== $f: não importado (${e.message})');
         continue;
       }
+      final d = SketchwareDiagnosis.of(src);
+      // ignore: avoid_print
+      print('-- diagnóstico: ${d.summary}\n${d.issues.map((i) => '   $i').join('\n')}');
       final r = SketchwareImport.convert(src);
       final p = r.project;
       // ignore: avoid_print

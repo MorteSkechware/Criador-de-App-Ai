@@ -43,6 +43,7 @@ class SwSource {
       rel.startsWith('files/assets/') ||
       rel == 'view_root' ||
       rel == 'library' ||
+      rel == 'local_library' ||
       (rel.startsWith('files/resource/') && (rel.endsWith('.xml') || RegExp(r'\.(png|jpe?g|webp|ttf|otf)$').hasMatch(rel)));
   final String name;
   /// Sons do projeto (resources/sounds): nome do arquivo -> bytes.
@@ -87,6 +88,9 @@ class SketchwareImport {
       ..init(false, PaddedBlockCipherParameters<CipherParameters, CipherParameters>(ParametersWithIV(KeyParameter(_key), _key), null));
     return utf8.decode(c.process(data), allowMalformed: true);
   }
+
+  /// Texto de um arquivo do Sketchware (descriptografa se precisar).
+  static String decodeText(Uint8List b) => _decode(b);
 
   static String _decode(Uint8List b) {
     if (b.isEmpty) return '';

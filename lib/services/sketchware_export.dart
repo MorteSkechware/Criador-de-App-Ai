@@ -335,6 +335,7 @@ class _Screen {
         CompType.swipeRefresh => 39,
         CompType.recycler => 48,
         CompType.viewPager => 31,
+        CompType.include => 0,
       };
 
   static const _root = 'linear_raiz';
@@ -365,7 +366,10 @@ class _Screen {
   // ---------------------------------------------------------------------------
   void convertActions() {
     final init = <AppAction>[];
-    for (final c in s.all) {
+    for (final c in s.all.where((c) => c.type == CompType.include)) {
+      notes.add('${s.name}: o include "${c.id}" virou um LinearLayout vazio: o Sketchware Pro não tem include (os blocos dos widgets de dentro ficaram de fora).');
+    }
+    for (final c in s.all.where((c) => !c.isIncluded)) {
       if (c.type.isList) {
         final lv = _listOf(c.id);
         for (final it in c.items.split('\n').where((e) => e.trim().isNotEmpty)) {
@@ -378,7 +382,7 @@ class _Screen {
       }
     }
     s.onOpen = [...init, ..._acts(s.onOpen, false, null)];
-    for (final c in s.all) {
+    for (final c in s.all.where((c) => !c.isIncluded)) {
       for (final e in c.events.entries) {
         c.events[e.key] = _acts(e.value, e.key == EventType.itemClick, c.id);
       }
@@ -840,7 +844,7 @@ class _Screen {
     final onCreate = _Chain(s).lines(s.onOpen);
     final events = <String, List<String>>{};
     final evLines = <String>[];
-    for (final c in s.all) {
+    for (final c in s.all.where((c) => !c.isIncluded)) {
       for (final e in c.events.entries) {
         if (e.value.isEmpty) continue;
         final name = switch (e.key) {
