@@ -1,15 +1,32 @@
 # Criador de Apps IA
 
-App Android feito em Flutter para criar apps no próprio celular, no estilo do Sketchware, com ajuda de IA.
+[![Build APK](https://github.com/MorteSkechware/Criador-de-App-Ai/actions/workflows/build-apk.yml/badge.svg)](https://github.com/MorteSkechware/Criador-de-App-Ai/actions/workflows/build-apk.yml)
+[![Licença: GPL v3](https://img.shields.io/badge/licen%C3%A7a-GPL%20v3-blue.svg)](LICENSE)
+![Flutter](https://img.shields.io/badge/Flutter-stable-02569B?logo=flutter)
+![Android](https://img.shields.io/badge/Android-app-3DDC84?logo=android&logoColor=white)
 
-## Recursos
+**Crie apps Android de verdade direto no celular**, montando as telas com arrastar e soltar e programando com blocos de encaixar, no estilo do Sketchware Pro. O app gera o código Java e XML, compila e assina o APK no próprio aparelho, e ainda tem uma IA que ajuda a criar e corrigir o seu app.
 
-- **Editor visual de telas**, com componentes e pré-visualização num celular desenhado na tela
-- **Blocos** em estilo quebra-cabeça para eventos e ações, além de blocos personalizados ("Meus blocos")
-- **Geração de APK no aparelho**: aapt2 → ECJ (Java) → D8 (dex) → apksig (assinatura)
-- **Importa e exporta projetos do Sketchware / Sketchware Pro** (`.swb` e pastas do app), além de imagens, sons e layouts XML
-- **Assistente de IA** com Claude, ChatGPT, Gemini, DeepSeek, Groq, OpenRouter ou Ollama/LM Studio, usando a sua própria chave. Cria apps, corrige erros e monta blocos que faltam. Nada é aplicado sem você revisar
-- Modelos prontos e testes automáticos
+**[⬇️ Baixar o APK mais recente](https://github.com/MorteSkechware/Criador-de-App-Ai/releases/latest/download/CriadorDeAppsIA.apk)**
+
+## Fotos
+
+| Início | Editor de telas | Blocos |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/inicio.png" width="240" alt="Tela inicial com os projetos"> | <img src="docs/screenshots/editor-tela.png" width="240" alt="Editor visual de telas"> | <img src="docs/screenshots/blocos.png" width="240" alt="Área de blocos livre"> |
+| **Projeto** | **Criar com IA** | |
+| <img src="docs/screenshots/projeto.png" width="240" alt="Tela do projeto com recursos"> | <img src="docs/screenshots/criar-com-ia.png" width="240" alt="Criar um app descrevendo com IA"> | |
+
+## O que ele faz
+
+- **Editor visual de telas:** arraste widgets (TextView, Button, EditText, ImageView, ListView, RecyclerView, ViewPager, CardView, include e muito mais) para um celular desenhado na tela e ajuste as propriedades.
+- **Blocos de lógica como no Sketchware Pro:** área livre, onde você segura uma peça e arrasta ela com as de baixo, o encaixe é por proximidade, e as peças podem ficar soltas. Tem lixeira, desfazer e refazer, e blocos personalizados ("Meus blocos").
+- **Código de verdade:** gera um projeto Android em Java e XML, com o código visível para quem quer aprender.
+- **APK no aparelho:** aapt2 → ECJ (Java) → D8 (dex) → apksig (assinatura), tudo offline no celular.
+- **Compatível com o Sketchware / Sketchware Pro:** importa `.swb` e as pastas do app, com um diagnóstico do que vai funcionar antes de importar, e exporta de volta para o Sketchware.
+- **Assistente de IA:** funciona com Claude, ChatGPT, Gemini, DeepSeek, Groq, OpenRouter ou Ollama/LM Studio, usando a sua própria chave. Ele cria apps a partir de uma descrição, corrige erros e monta blocos. Nada é aplicado sem você revisar.
+- **Recursos do projeto:** fontes, assets, imagens, sons, classes Java extras, permissões e AndroidManifest.
+- Modelos prontos e testes automáticos.
 
 ## Como compilar
 

@@ -18,8 +18,14 @@ import 'package:criador_apps_ia/models/templates.dart';
 import 'package:criador_apps_ia/services/logo.dart';
 import 'package:criador_apps_ia/services/ai_service.dart';
 import 'package:criador_apps_ia/services/storage.dart';
+import 'package:criador_apps_ia/screens/home_screen.dart';
+import 'package:criador_apps_ia/screens/screen_editor.dart';
+import 'package:criador_apps_ia/screens/project_screen.dart';
+import 'package:criador_apps_ia/screens/build_screen.dart';
+import 'package:criador_apps_ia/screens/ai_create_screen.dart';
+import 'package:criador_apps_ia/screens/sketchware_screen.dart';
 
-const fonts = '/tmp/claude-0/s/711247630191/scratchpad/flutter/bin/cache/artifacts/material_fonts';
+const fonts = '/opt/flutter/bin/cache/artifacts/material_fonts';
 
 Future<void> font(String family, List<String> files) async {
   final l = FontLoader(family);
@@ -33,6 +39,7 @@ void main() {
   final out = Platform.environment['SHOTS'];
   final key = GlobalKey();
   late Directory tmp;
+  late AppProject placar;
 
   setUpAll(() async {
     if (out == null) return;
@@ -78,6 +85,10 @@ void main() {
     img.fill(ic, color: img.ColorRgb8(124, 77, 255));
     img.fillCircle(ic, x: 32, y: 32, radius: 20, color: img.ColorRgb8(0, 230, 118));
     p.icon = Logo.fromBytes(img.encodePng(ic))!;
+    sc.looseBlocks['Ao tocar em mais'] = [
+      LooseStack(x: 30, y: 690, actions: [AppAction.ofBlock(Block(op: 'doToast', params: ['Peça solta']))]),
+    ];
+    placar = p;
     await Storage.instance.save(p);
   });
 
@@ -110,72 +121,29 @@ void main() {
     await t.pumpWidget(RepaintBoundary(key: key, child: const CriadorApp()));
     await shot('1_inicio');
 
-    await t.tap(find.text('Minhas Tarefas'));
-    await settle();
-    await shot('2_projeto');
-
-    await t.tap(find.text('main · tela inicial'));
-    await shot('3_editor_tela');
-
-    await t.ensureVisible(find.text('adicionar').last);
-    await settle();
-    await t.tap(find.text('adicionar').last);
-    await shot('4_componente');
-
-    await t.tap(find.textContaining('Se "'));
-    await shot('5_acao_se');
-    await t.pageBack();
-    await settle();
-    await t.pageBack();
-    await settle();
-    await t.pageBack();
-    await settle();
-
-    await t.tap(find.byIcon(Icons.android).first);
-    await shot('6_gerar_apk');
-    await t.pageBack();
-    await settle();
-    await t.pageBack();
-    await settle();
-
-    await t.tap(find.text('Criar app com IA'));
-    await settle();
-    await t.enterText(find.byType(TextField).first, 'Um app de receitas com lista de pratos e uma tela de detalhes');
-    await shot('7_criar_com_ia');
-    await t.pageBack();
-    await settle();
-
-    await t.tap(find.text('Novo app'));
-    await shot('8_novo_app');
-    await t.tapAt(const Offset(200, 60));
-    await settle();
-
-    await shot('9_inicio_logo');
-    await t.tap(find.text('Placar com Blocos'));
-    await shot('10_projeto_logo');
-    await t.tap(find.text('main · tela inicial'));
-    await settle();
-    await t.ensureVisible(find.text('mais').last);
-    await settle();
-    await t.tap(find.text('mais').last);
-    await settle();
-    await t.ensureVisible(find.text('Ao tocar'));
-    await shot('11_blocos');
-    await t.ensureVisible(find.text('Adicionar ação ou bloco').first);
-    await settle();
-    await t.tap(find.text('Adicionar ação ou bloco').first);
-    await settle();
-    await t.tap(find.text('Blocos (peças de encaixar)'));
-    await shot('12_paleta_blocos');
-    await t.tap(find.byKey(const ValueKey('cat:Views')));
-    await shot('13_paleta_views');
-    await t.tap(find.text('definir texto').first);
-    await shot('14_editar_bloco');
-    for (var i = 0; i < 4; i++) {
-      await t.pageBack();
+    final nav = Navigator.of(t.element(find.byType(HomeScreen)));
+    Future<void> page(String name, Widget w) async {
+      nav.push(MaterialPageRoute<void>(builder: (_) => w));
+      await shot(name);
+      nav.pop();
       await settle();
     }
-    await t.tap(find.text('Projetos do Sketchware'));
-    await shot('15_sketchware');
+
+    final all = (await t.runAsync(() => Storage.instance.list()))!;
+    final tarefas = all.firstWhere((x) => x.name == 'Minhas Tarefas');
+    await page('2_editor_tela', ScreenEditor(project: tarefas, screen: tarefas.screens.first));
+    final sc = placar.screens.first;
+    final btn = sc.components.firstWhere((c) => c.id == 'mais');
+    await page('3_blocos', EventBlocksPage(
+        project: placar, screen: sc, title: 'Ao tocar em mais', actions: btn.events[EventType.click]!, onChanged: () {}));
+    await page('4_projeto', ProjectScreen(project: placar));
+    await page('5_gerar_apk', BuildScreen(project: placar));
+    nav.push(MaterialPageRoute<void>(builder: (_) => const AiCreateScreen()));
+    await settle();
+    await t.enterText(find.byType(TextField).first, 'Um app de receitas com lista de pratos e uma tela de detalhes');
+    await shot('6_criar_com_ia');
+    nav.pop();
+    await settle();
+    await page('7_sketchware', const SketchwareScreen());
   });
 }
