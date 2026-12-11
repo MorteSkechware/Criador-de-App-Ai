@@ -1,0 +1,1164 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:path/path.dart' as pth;
+import 'package:pointycastle/export.dart';
+
+import 'codegen.dart';
+import '../models/app_project.dart';
+import '../models/blocks.dart';
+import 'logo.dart';
+import 'sketchware_export.dart';
+
+/// Um projeto do Sketchware encontrado (backup .swb ou pasta do app).
+class SwSource {
+  SwSource({
+    required this.name,
+    required this.origin,
+    required this.texts,
+    this.icon,
+    Map<String, Uint8List>? images,
+    Map<String, Uint8List>? sounds,
+    Map<String, Uint8List>? fonts,
+    Map<String, Uint8List>? dataFiles,
+  })  : images = images ?? {},
+        sounds = sounds ?? {},
+        fonts = fonts ?? {},
+        dataFiles = dataFiles ?? {};
+
+  /// Fontes (resources/fonts): nome do arquivo -> bytes.
+  final Map<String, Uint8List> fonts;
+
+  /// Arquivos extras da pasta data do Sketchware Pro (permission, files/java, files/assets,
+  /// Injection/androidmanifest): caminho relativo a data/ -> bytes.
+  final Map<String, Uint8List> dataFiles;
+
+  /// Arquivos de data/ que o Criador entende.
+  static bool wantedData(String rel) =>
+      rel == 'permission' ||
+      rel == 'Injection/androidmanifest/app_components.txt' ||
+      (rel.startsWith('files/java/') && rel.endsWith('.java')) ||
+      rel.startsWith('files/assets/') ||
+      rel == 'view_root' ||
+      rel == 'library' ||
+      (rel.startsWith('files/resource/') && (rel.endsWith('.xml') || RegExp(r'\.(png|jpe?g|webp|ttf|otf)$').hasMatch(rel)));
+  final String name;
+  /// Sons do projeto (resources/sounds): nome do arquivo -> bytes.
+  final Map<String, Uint8List> sounds;
+  /// Imagens do projeto (resources/images): nome do arquivo -> bytes.
+  final Map<String, Uint8List> images;
+  final String origin; // caminho do .swb ou da pasta
+  final Map<String, String> texts; // project, file, view, logic
+  final Uint8List? icon;
+
+  String get appName {
+    try {
+      final j = jsonDecode(texts['project'] ?? '{}') as Map;
+      return '${j['my_app_name'] ?? j['my_ws_name'] ?? name}';
+    } catch (_) {
+      return name;
+    }
+  }
+}
+
+class SwFound {
+  SwFound(this.title, this.path, this.isBackup);
+  final String title;
+  final String path;
+  final bool isBackup;
+}
+
+class SwImportResult {
+  SwImportResult(this.project, this.notes);
+  final AppProject project;
+  final List<String> notes;
+}
+
+/// Lê projetos do Sketchware / Sketchware Pro (só o formato dos dados).
+class SketchwareImport {
+  SketchwareImport._();
+
+  static final _key = Uint8List.fromList(utf8.encode('sketchwaresecure'));
+
+  static String decrypt(Uint8List data) {
+    final c = PaddedBlockCipherImpl(PKCS7Padding(), CBCBlockCipher(AESEngine()))
+      ..init(false, PaddedBlockCipherParameters<CipherParameters, CipherParameters>(ParametersWithIV(KeyParameter(_key), _key), null));
+    return utf8.decode(c.process(data), allowMalformed: true);
+  }
+
+  static String _decode(Uint8List b) {
+    if (b.isEmpty) return '';
+    if (b.length % 16 == 0) {
+      try {
+        return decrypt(b);
+      } catch (_) {}
+    }
+    return utf8.decode(b, allowMalformed: true);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Fontes
+  // ---------------------------------------------------------------------------
+  static SwSource fromSwb(Uint8List bytes, String path) {
+    final Archive zip;
+    try {
+      zip = ZipDecoder().decodeBytes(bytes);
+    } catch (_) {
+      throw const FormatException('Não é um arquivo .swb válido.');
+    }
+    Uint8List? get(String n) {
+      final f = zip.files.where((f) => f.isFile && f.name == n).firstOrNull;
+      return f == null ? null : Uint8List.fromList(f.content as List<int>);
+    }
+
+    final project = get('project'), logic = get('data/logic');
+    if (project == null || logic == null) {
+      throw const FormatException('Faltam "project" ou "data/logic": não parece um backup do Sketchware.');
+    }
+    return SwSource(
+      name: pth.basenameWithoutExtension(path),
+      origin: path,
+      texts: {
+        'project': _decode(project),
+        'file': _decode(get('data/file') ?? Uint8List(0)),
+        'view': _decode(get('data/view') ?? Uint8List(0)),
+        'logic': _decode(logic),
+        'custom_blocks': _decode(get('data/custom_blocks') ?? Uint8List(0)),
+      },
+      icon: get('resources/icons/icon.png'),
+      images: {
+        for (final f in zip.files)
+          if (f.isFile && f.name.startsWith('resources/images/') && !f.name.endsWith('.nomedia') && f.size <= _maxImage)
+            pth.basename(f.name): Uint8List.fromList(f.content as List<int>),
+      },
+      sounds: {
+        for (final f in zip.files)
+          if (f.isFile && f.name.startsWith('resources/sounds/') && !f.name.endsWith('.nomedia') && f.size <= _maxSound)
+            pth.basename(f.name): Uint8List.fromList(f.content as List<int>),
+      },
+      fonts: {
+        for (final f in zip.files)
+          if (f.isFile && f.name.startsWith('resources/fonts/') && !f.name.endsWith('.nomedia') && f.size <= _maxSound)
+            pth.basename(f.name): Uint8List.fromList(f.content as List<int>),
+      },
+      dataFiles: {
+        for (final f in zip.files)
+          if (f.isFile && f.name.startsWith('data/') && SwSource.wantedData(f.name.substring(5)) && f.size <= _maxSound)
+            f.name.substring(5): Uint8List.fromList(f.content as List<int>),
+      },
+    );
+  }
+
+  static const _maxImage = 3 * 1024 * 1024;
+  static const _maxSound = 8 * 1024 * 1024;
+
+  /// Pastas onde o Sketchware guarda os projetos e backups.
+  static List<String> roots() {
+    const st = '/storage/emulated/0';
+    return ['$st/.sketchware', '$st/sketchware', '$st/Sketchware', '$st/SketchwarePro', '$st/Sketchware Pro'];
+  }
+
+  /// Procura projetos (pastas do app) e backups .swb. Precisa da permissão de arquivos.
+  /// [onFound] é chamado a cada achado (a tela mostra enquanto procura). A busca para em [limit]
+  /// e não desce mais que 4 pastas, para não travar em celulares com muitos arquivos.
+  static Future<List<SwFound>> scan({List<String>? extraDirs, void Function(SwFound)? onFound, Duration limit = const Duration(seconds: 25)}) async {
+    final out = <SwFound>[];
+    final seen = <String>{};
+    final watch = Stopwatch()..start();
+    bool late() => watch.elapsed > limit;
+    void add(SwFound f) {
+      out.add(f);
+      onFound?.call(f);
+    }
+
+    for (final r in roots()) {
+      final list = Directory('$r/mysc/list');
+      try {
+        if (!await list.exists()) continue;
+        await for (final d in list.list().handleError((_) {})) {
+          if (late()) break;
+          if (d is! Directory) continue;
+          final id = pth.basename(d.path);
+          final pf = File('${d.path}/project');
+          if (!await pf.exists() || !await Directory('$r/data/$id').exists()) continue;
+          var title = 'Projeto $id';
+          try {
+            final j = jsonDecode(_decode(await pf.readAsBytes())) as Map;
+            title = '${j['my_app_name'] ?? j['my_ws_name'] ?? title}';
+          } catch (_) {}
+          if (seen.add(d.path)) add(SwFound(title, d.path, false));
+        }
+      } catch (_) {}
+    }
+    const st = '/storage/emulated/0';
+    final dirs = [
+      for (final r in roots()) ...['$r/backups', '$r/backup', '$r/export'],
+      '$st/Download',
+      '$st/Documents',
+      ...?extraDirs,
+    ];
+    Future<void> walk(Directory d, int depth) async {
+      if (late()) return;
+      final subs = <Directory>[];
+      try {
+        await for (final f in d.list(followLinks: false).handleError((_) {})) {
+          if (late()) return;
+          final name = pth.basename(f.path);
+          if (f is File) {
+            if (name.toLowerCase().endsWith('.swb') && seen.add(f.path)) add(SwFound(pth.basenameWithoutExtension(f.path), f.path, true));
+          } else if (f is Directory && depth < 4 && !name.startsWith('.') && name != 'Android') {
+            subs.add(f);
+          }
+        }
+      } catch (_) {}
+      for (final x in subs) {
+        await walk(x, depth + 1);
+      }
+    }
+
+    for (final dpath in dirs) {
+      final d = Directory(dpath);
+      try {
+        if (await d.exists()) await walk(d, 0);
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  /// Lê um projeto direto das pastas do Sketchware (`…/mysc/list/ID`).
+  static Future<SwSource> fromFolder(String listDir) async {
+    final id = pth.basename(listDir);
+    final root = pth.dirname(pth.dirname(pth.dirname(listDir))); // .../.sketchware
+    Future<String> read(String p) async {
+      final f = File(p);
+      return await f.exists() ? _decode(await f.readAsBytes()) : '';
+    }
+
+    final icon = File('$root/resources/icons/$id/icon.png');
+    final images = <String, Uint8List>{};
+    final imgDir = Directory('$root/resources/images/$id');
+    if (await imgDir.exists()) {
+      await for (final f in imgDir.list().handleError((_) {})) {
+        if (f is File && !f.path.endsWith('.nomedia') && await f.length() <= _maxImage) images[pth.basename(f.path)] = await f.readAsBytes();
+      }
+    }
+    final sounds = <String, Uint8List>{};
+    final sndDir = Directory('$root/resources/sounds/$id');
+    if (await sndDir.exists()) {
+      await for (final f in sndDir.list().handleError((_) {})) {
+        if (f is File && !f.path.endsWith('.nomedia') && await f.length() <= _maxSound) sounds[pth.basename(f.path)] = await f.readAsBytes();
+      }
+    }
+    final fonts = <String, Uint8List>{};
+    final fontDir = Directory('$root/resources/fonts/$id');
+    if (await fontDir.exists()) {
+      await for (final f in fontDir.list().handleError((_) {})) {
+        if (f is File && !f.path.endsWith('.nomedia') && await f.length() <= _maxSound) fonts[pth.basename(f.path)] = await f.readAsBytes();
+      }
+    }
+    final dataFiles = <String, Uint8List>{};
+    final dataDir = Directory('$root/data/$id');
+    if (await dataDir.exists()) {
+      await for (final f in dataDir.list(recursive: true, followLinks: false).handleError((_) {})) {
+        if (f is! File) continue;
+        final rel = pth.relative(f.path, from: dataDir.path).replaceAll('\\', '/');
+        if (SwSource.wantedData(rel) && await f.length() <= _maxSound) dataFiles[rel] = await f.readAsBytes();
+      }
+    }
+    return SwSource(
+      images: images,
+      sounds: sounds,
+      fonts: fonts,
+      dataFiles: dataFiles,
+      name: id,
+      origin: listDir,
+      texts: {
+        'project': await read('$listDir/project'),
+        'file': await read('$root/data/$id/file'),
+        'view': await read('$root/data/$id/view'),
+        'logic': await read('$root/data/$id/logic'),
+        'custom_blocks': await read('$root/data/$id/custom_blocks'),
+      },
+      icon: await icon.exists() ? await icon.readAsBytes() : null,
+    );
+  }
+
+  static Future<SwSource> open(SwFound f) async =>
+      f.isBackup ? fromSwb(await File(f.path).readAsBytes(), f.path) : fromFolder(f.path);
+
+  // ---------------------------------------------------------------------------
+  // Conversão
+  // ---------------------------------------------------------------------------
+  static const _secretNames = ['.jks', '.keystore', '.p12', '.pfx', '.pk8', '.pem', '.env', 'google-services', 'credential', 'secret'];
+
+  /// Fontes, permissões, classes Java, assets e trecho do manifesto (Sketchware Pro).
+  static void _extras(AppProject p, SwSource src, List<String> notes) {
+    for (final e in src.fonts.entries) {
+      final n = AppProject.slug(pth.basenameWithoutExtension(e.key)).toLowerCase();
+      final name = AppProject.validFont.hasMatch(pth.basenameWithoutExtension(e.key))
+          ? pth.basenameWithoutExtension(e.key)
+          : n;
+      if (e.value.length > 8 && AppProject.validFont.hasMatch(name)) p.fonts[name] = base64Encode(e.value);
+    }
+    if (p.fonts.isNotEmpty) notes.add('${p.fonts.length} fonte(s) importada(s).');
+    final perm = src.dataFiles['permission'];
+    if (perm != null && perm.isNotEmpty) {
+      try {
+        final l = jsonDecode(_decode(perm));
+        if (l is List) {
+          for (final x in l) {
+            if (AppProject.validPermission.hasMatch('$x') && !p.permissions.contains('$x')) p.permissions.add('$x');
+          }
+        }
+      } catch (_) {}
+      if (p.permissions.isNotEmpty) notes.add('${p.permissions.length} permissão(ões) importada(s).');
+    }
+    var secrets = 0;
+    for (final e in src.dataFiles.entries) {
+      final k = e.key;
+      if (k.startsWith('files/java/')) {
+        final file = pth.basename(k);
+        if (AppProject.validJavaFile.hasMatch(file)) p.javaFiles[file] = utf8.decode(e.value, allowMalformed: true);
+      } else if (k.startsWith('files/assets/')) {
+        final rel = k.substring('files/assets/'.length);
+        if (_secretNames.any(rel.toLowerCase().contains)) {
+          secrets++;
+        } else if (AppProject.validAsset.hasMatch(rel) && !rel.contains('..')) {
+          p.assets[rel] = base64Encode(e.value);
+        }
+      } else if (k.startsWith('files/resource/')) {
+        final rel = k.substring('files/resource/'.length);
+        final base = pth.basenameWithoutExtension(rel).toLowerCase();
+        final binary = RegExp(r'\.(png|jpe?g|webp|ttf|otf)$').firstMatch(rel.toLowerCase());
+        if (binary != null) {
+          // imagens de drawable*/mipmap* viram imagens do projeto; .ttf/.otf de font/ viram fontes (@font/nome)
+          if (e.value.length > 8 && e.value.length < 3 * 1024 * 1024) {
+            if (binary.group(1)!.startsWith('t') || binary.group(1) == 'otf') {
+              if (rel.startsWith('font/') && AppProject.validFont.hasMatch(base)) p.fonts.putIfAbsent(base, () => base64Encode(e.value));
+            } else if ((rel.startsWith('drawable') || rel.startsWith('mipmap')) && AppProject.validImage.hasMatch(base)) {
+              p.images.putIfAbsent(base, () => base64Encode(e.value));
+            }
+          }
+        } else if (AppProject.validResFile.hasMatch(rel) && e.value.length < 512 * 1024) {
+          final xml = utf8.decode(e.value, allowMalformed: true);
+          if (xml.trimLeft().startsWith('<')) p.resFiles[rel] = xml;
+        }
+      } else if (k == 'Injection/androidmanifest/app_components.txt') {
+        p.manifestApp = utf8.decode(e.value, allowMalformed: true).trim();
+        if (p.manifestApp.isNotEmpty) notes.add('Trecho do AndroidManifest (dentro de <application>) importado.');
+      }
+    }
+    if (p.javaFiles.isNotEmpty) notes.add('${p.javaFiles.length} arquivo(s) Java importado(s).');
+    if (p.resFiles.isNotEmpty) notes.add('${p.resFiles.length} recurso(s) XML importado(s) (drawables, cores…).');
+    // AppCompat/Material ligado no Library Manager do Sketchware
+    final lib = src.dataFiles['library'];
+    if (lib != null && lib.isNotEmpty) {
+      final t = _decode(lib);
+      final i = t.indexOf('@compat');
+      if (i >= 0 && RegExp(r'"useYn"\s*:\s*"Y"').hasMatch(t.substring(i, (t.indexOf('@', i + 1) < 0 ? t.length : t.indexOf('@', i + 1))))) {
+        p.useAndroidx = true;
+        notes.add('AppCompat e Material (AndroidX) ligados, como no projeto original.');
+      }
+    }
+    if (p.assets.isNotEmpty) notes.add('${p.assets.length} arquivo(s) de assets importado(s).');
+    if (secrets > 0) notes.add('$secrets arquivo(s) de chave/credencial ficaram de fora por segurança.');
+  }
+
+  static SwImportResult convert(SwSource src) {
+    final notes = <String>[];
+    Map<String, dynamic> proj = {};
+    try {
+      proj = jsonDecode(src.texts['project'] ?? '{}') as Map<String, dynamic>;
+    } catch (_) {}
+    final name = '${proj['my_app_name'] ?? proj['my_ws_name'] ?? src.name}'.trim();
+    final p = AppProject(
+      id: AppProject.newId(),
+      name: name.isEmpty ? 'Projeto importado' : name,
+      packageName: '${proj['my_sc_pkg_name'] ?? ''}',
+      versionName: '${proj['sc_ver_name'] ?? '1.0'}',
+      versionCode: int.tryParse('${proj['sc_ver_code']}') ?? 1,
+      color: proj['color_primary'] is num ? (proj['color_primary'] as num).toInt() & 0xFFFFFFFF : 0xFF3F51B5,
+      freeLayout: true, // o Sketchware não arruma a tela sozinho
+      screens: [],
+    );
+    if (!AppProject.validPackage.hasMatch(p.packageName)) p.packageName = AppProject.defaultPackage(p.name);
+    if (src.icon != null) p.icon = Logo.fromBytes(src.icon!) ?? '';
+    var badImages = 0;
+    for (final e in src.images.entries) {
+      final n = pth.basenameWithoutExtension(e.key).toLowerCase();
+      if (!AppProject.validImage.hasMatch(n) || e.value.length < 8 || p.images.containsKey(n)) {
+        badImages++;
+        continue;
+      }
+      p.images[n] = base64Encode(e.value);
+    }
+    if (p.images.isNotEmpty) notes.add('${p.images.length} imagem(ns) importada(s) para "Imagens do projeto".');
+    if (badImages > 0) notes.add('$badImages imagem(ns) com nome inválido ficaram de fora.');
+    for (final e in src.sounds.entries) {
+      final n = pth.basenameWithoutExtension(e.key).toLowerCase();
+      if (!AppProject.validImage.hasMatch(n) || e.value.length < 8 || p.sounds.containsKey(n)) continue;
+      p.sounds[n] = base64Encode(e.value);
+    }
+    if (p.sounds.isNotEmpty) notes.add('${p.sounds.length} som(ns) importado(s) para "Sons do projeto".');
+    _extras(p, src, notes);
+    _androidxOn = p.useAndroidx;
+    _customBlocks(p, src, notes);
+    useProjectBlocks(p.customBlocks);
+
+    // telas
+    final activities = <String>[], customs = <String>[];
+    final options = <String, int>{};
+    String? group;
+    for (final l in (src.texts['file'] ?? '').split('\n')) {
+      final t = l.trim();
+      if (t.startsWith('@')) {
+        group = t.substring(1);
+      } else if (t.startsWith('{') && group == 'activity') {
+        try {
+          final m = jsonDecode(t) as Map;
+          activities.add('${m['fileName']}');
+          options['${m['fileName']}'] = (m['options'] as num?)?.toInt() ?? 0;
+        } catch (_) {}
+      } else if (t.startsWith('{') && group == 'customview') {
+        try {
+          customs.add('${(jsonDecode(t) as Map)['fileName']}');
+        } catch (_) {}
+      }
+    }
+    if (activities.isEmpty) activities.add('main');
+
+    // views por tela
+    final views = <String, List<Map<String, dynamic>>>{};
+    String? sec;
+    for (final l in (src.texts['view'] ?? '').split('\n')) {
+      final t = l.trim();
+      if (t.startsWith('@')) {
+        sec = t.substring(1);
+      } else if (t.startsWith('{') && sec != null) {
+        try {
+          views.putIfAbsent(sec, () => []).add(jsonDecode(t) as Map<String, dynamic>);
+        } catch (_) {}
+      }
+    }
+
+    // lógica por seção
+    final logic = <String, List<String>>{};
+    String? cur;
+    for (final l in (src.texts['logic'] ?? '').split('\n')) {
+      if (l.startsWith('@')) {
+        cur = l.substring(1).trim();
+        logic[cur] = [];
+      } else if (l.trim().isNotEmpty && cur != null) {
+        logic[cur]!.add(l);
+      }
+    }
+
+    final usedNames = <String>{};
+    final allLogic = logic.values.expand((l) => l).join('\n');
+    for (final fileName in activities) {
+      var sn = fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+      if (!RegExp(r'^[a-z]').hasMatch(sn)) sn = 'tela_$sn';
+      if (sn.length > 31) sn = sn.substring(0, 31);
+      while (!usedNames.add(sn)) {
+        sn = '${sn}_2';
+      }
+      final screen = AppScreen(name: sn, title: fileName == 'main' ? p.name : fileName);
+      final ids = <String, String>{};
+      final missing = <String>{};
+      _views(screen, views['$fileName.xml'] ?? const [], ids, notes, missing, code: allLogic);
+      // opção 8 = tela com botão flutuante (FAB)
+      screen.fab = ((options[fileName] ?? 0) & 8) != 0;
+      if (!screen.fab) missing.add('_fab');
+      // menu lateral (drawer) do Sketchware ainda não existe no Criador
+      missing.addAll(const ['_nav_view', '_drawer']);
+      final act = _sectionPrefix(fileName, logic.keys);
+      if (act != null) _logic(p, screen, act, logic, ids, notes, missing);
+      _inferReturns(screen);
+      p.screens.add(screen);
+    }
+    if (!p.screens.any((s) => s.name == 'main')) p.screens.first.name = 'main';
+    // raiz da tela (Sketchware Pro novo): ScrollView com fundo
+    final root = src.dataFiles['view_root'];
+    if (root != null && root.isNotEmpty) {
+      try {
+        final m = jsonDecode(_decode(root));
+        if (m is Map) {
+          for (final s in p.screens) {
+            final r = m['${s.name}.xml'] ?? m['main.xml'];
+            if (r is! Map || s.name != 'main' && m['${s.name}.xml'] == null) continue;
+            if ('${r['class_name']}'.contains('ScrollView') && !'${r['class_name']}'.contains('Horizontal')) s.rootScroll = true;
+            final attrs = r['attributes'] is Map ? r['attributes'] as Map : const {};
+            final bg = '${attrs['android:background'] ?? ''}';
+            final mm = RegExp(r'^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$').firstMatch(bg);
+            if (mm != null) {
+              final h = mm[1]!;
+              s.background = int.parse(h.length == 6 ? 'FF$h' : h, radix: 16);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    // Custom Views (layouts de item): só o desenho, sem lógica própria
+    for (final fileName in customs) {
+      var sn = fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+      if (!RegExp(r'^[a-z]').hasMatch(sn)) sn = 'item_$sn';
+      if (sn.length > 31) sn = sn.substring(0, 31);
+      while (!usedNames.add(sn)) {
+        sn = '${sn}_2';
+      }
+      final v = AppScreen(name: sn, title: fileName);
+      _views(v, views['$fileName.xml'] ?? const [], <String, String>{}, notes, <String>{});
+      p.customViews.add(v);
+    }
+    final cvNames = {for (var i = 0; i < customs.length && i < p.customViews.length; i++) customs[i]: p.customViews[i].name};
+    for (final sc in p.screens) {
+      for (final c in sc.all.where((c) => c.itemLayout.isNotEmpty)) {
+        c.itemLayout = cvNames[c.itemLayout] ?? '';
+      }
+    }
+    if (p.customViews.isNotEmpty) notes.add('${p.customViews.length} Custom View(s) importada(s) (layouts extras).');
+    return SwImportResult(p, notes);
+  }
+
+  /// Blocos personalizados do projeto (data/custom_blocks) viram "Meus blocos".
+  static void _customBlocks(AppProject p, SwSource src, List<String> notes) {
+    final raw = (src.texts['custom_blocks'] ?? '').trim();
+    if (raw.isEmpty) return;
+    List list;
+    try {
+      list = jsonDecode(raw) as List;
+    } catch (_) {
+      notes.add('Blocos personalizados: arquivo ilegível.');
+      return;
+    }
+    final logic = src.texts['logic'] ?? '';
+    for (final m in list.whereType<Map>()) {
+      final name = '${m['name'] ?? ''}';
+      if (name.isEmpty || blockDefByOp.containsKey(name) || p.customBlocks.any((c) => c.name == name)) continue;
+      var type = '${m['type'] ?? ''}';
+      if (type.isEmpty) {
+        final hit = RegExp('"opCode":${RegExp.escape(jsonEncode(name))}[^\n]*?"type":"(.)"').firstMatch(logic);
+        type = hit?.group(1) ?? ' ';
+      }
+      if (type == 'h') continue;
+      if (type == 'f') type = ' ';
+      if (!CustomBlock.types.containsKey(type) && type != 'e') type = ' ';
+      final spec = '${m['spec'] ?? name}';
+      final n = BlockDef.specToken.allMatches(spec).length;
+      final color = m['color'] is num ? (m['color'] as num).toInt() & 0xFFFFFFFF : myBlocksColor;
+      final java = SketchwareExport.fromFormat('${m['code'] ?? ''}', n, type);
+      p.customBlocks.add(CustomBlock(name: name, spec: spec, type: type == 'e' ? 'c' : type, java: java, color: color == 0 ? myBlocksColor : color));
+    }
+    if (p.customBlocks.isNotEmpty) notes.add('${p.customBlocks.length} bloco(s) personalizado(s) importado(s) em "Meus blocos".');
+  }
+
+  /// Acha o prefixo "XxxActivity.java" das seções desta tela.
+  /// Gravidade do Sketchware (bits do Android) → align do Criador ("center", "end" ou combinação "top|end").
+  static String alignOf(int g) {
+    final h = g & 7, v = g & 0x70;
+    if (g == 17) return 'center';
+    if (g == 21) return 'end'; // o que o próprio Criador exportava para "fim"
+    if (v == 0) return h == 1 ? 'center' : (h == 5 ? 'end' : 'start');
+    return [
+      switch (v) { 16 => 'center_vertical', 48 => 'top', 80 => 'bottom', _ => '' },
+      switch (h) { 1 => 'center_horizontal', 3 => 'start', 5 => 'end', _ => '' },
+    ].where((x) => x.isNotEmpty).join('|');
+  }
+
+  static String? _sectionPrefix(String fileName, Iterable<String> keys) {
+    String norm(String s) => s.toLowerCase().replaceAll('_', '');
+    final want = '${norm(fileName)}activity.java';
+    for (final k in keys) {
+      final i = k.indexOf('.java');
+      if (i > 0 && norm(k.substring(0, i + 5)) == want) return k.substring(0, i + 5);
+    }
+    return null;
+  }
+
+  static const _containers = {0, 1, 2, 12, 36, 38, 39, 40};
+
+  static CompType? _typeOf(Map<String, dynamic> v) {
+    final conv = '${v['convert'] ?? ''}';
+    final t = v['type'] is num ? (v['type'] as num).toInt() : -1;
+    bool has(String s) => conv.contains(s);
+    // ids próprios do Sketchware Pro valem antes do nome da classe (ex.: MaterialButton é tipo 41)
+    if (t == 30 || has('TabLayout')) return CompType.tabLayout;
+    if (t == 32 || has('BottomNavigationView')) return CompType.bottomNav;
+    if (t == 41) return CompType.materialButton;
+    if (t == 43) return CompType.circleImage;
+    if (has('MultiAutoCompleteTextView')) return CompType.multiAutoComplete;
+    if (has('AutoCompleteTextView')) return CompType.autoComplete;
+    if (has('TextInputEditText') || has('TextInputLayout')) return CompType.textInput;
+    if (has('EditText')) return CompType.input;
+    if (has('MaterialButton')) return CompType.materialButton;
+    if (has('CircleImageView')) return CompType.circleImage;
+    if (has('SearchView')) return CompType.search;
+    if (has('VideoView')) return CompType.video;
+    if (has('Button') && !has('Radio') && !has('Floating')) return CompType.button;
+    if (has('TextView')) return CompType.text;
+    if (has('RadioButton')) return CompType.radio;
+    if (has('CheckBox')) return CompType.checkbox;
+    if (has('Switch')) return CompType.toggle;
+    if (has('ImageView')) return CompType.image;
+    if (has('SeekBar')) return CompType.seek;
+    if (has('ProgressBar')) return CompType.progress;
+    if (has('Spinner')) return CompType.spinner;
+    if (has('GridView')) return CompType.grid;
+    if (has('RatingBar')) return CompType.rating;
+    if (t == 48 || has('RecyclerView')) return CompType.recycler;
+    if (t == 31 || has('ViewPager')) return CompType.viewPager;
+    if (has('ListView')) return CompType.list;
+    if (has('WebView')) return CompType.web;
+    if (conv.isNotEmpty && conv != 'View' && !conv.startsWith('android.widget')) {
+      if (has('Layout') || has('ScrollView') || has('CardView')) return null; // contêiner
+    }
+    return switch (t) {
+      3 => CompType.button,
+      41 => CompType.materialButton,
+      43 => CompType.circleImage,
+      22 => CompType.search,
+      21 => CompType.video,
+      23 => CompType.autoComplete,
+      24 => CompType.multiAutoComplete,
+      4 => CompType.text,
+      5 => CompType.input,
+      7 => CompType.web,
+      9 => CompType.list,
+      11 => CompType.checkbox,
+      19 => CompType.radio,
+      13 => CompType.toggle,
+      6 => CompType.image,
+      8 => CompType.progress,
+      10 => CompType.spinner,
+      14 => CompType.seek,
+      20 => CompType.rating,
+      25 => CompType.grid,
+      _ => null,
+    };
+  }
+
+  static void _views(AppScreen s, List<Map<String, dynamic>> list, Map<String, String> ids, List<String> notes, Set<String> missing,
+      {String code = ''}) {
+    final children = <String, List<Map<String, dynamic>>>{};
+    for (final v in list) {
+      children.putIfAbsent('${v['parent'] ?? 'root'}', () => []).add(v);
+    }
+    for (final l in children.values) {
+      l.sort((a, b) => ((a['index'] as num?) ?? 0).compareTo((b['index'] as num?) ?? 0));
+    }
+    final skipped = <String, int>{};
+    int nOf(Map m, String k, [int d = 0]) => (m[k] as num?)?.toInt() ?? d;
+    CompType? containerOf(Map<String, dynamic> v) {
+      final t = nOf(v, 'type', -1);
+      final conv = '${v['convert'] ?? ''}';
+      final layout = v['layout'] is Map ? v['layout'] as Map : const {};
+      if (t == 39 || conv.contains('SwipeRefreshLayout')) return CompType.swipeRefresh;
+      if (t == 12 || (conv.contains('ScrollView') && !conv.contains('Horizontal'))) return CompType.scrollV;
+      if (t == 40 || conv.contains('RadioGroup')) return CompType.radioGroup;
+      if (t == 1 || conv.contains('RelativeLayout')) return CompType.relative;
+      if (t == 36 || conv.contains('CardView')) return CompType.card;
+      if (t == 0 || t == 2 || t == 36 || t == 38 || conv.contains('LinearLayout') || conv.contains('HorizontalScrollView') || conv.contains('CardView')) {
+        if (t == 2 || conv.contains('HorizontalScrollView')) return CompType.scrollH;
+        return (t == 0 && nOf(layout, 'orientation', 1) == 0) ? CompType.linearH : CompType.linearV;
+      }
+      return null;
+    }
+
+    void visit(String parent, int depth, List<AppComponent> into) {
+      final kids = children[parent] ?? const <Map<String, dynamic>>[];
+      for (final v in kids) {
+        final id = '${v['id']}';
+        final t = v['type'] is num ? (v['type'] as num).toInt() : -1;
+        final type = _typeOf(v);
+        final hasKids = children[id]?.isNotEmpty ?? false;
+        final box = type == null ? containerOf(v) : null;
+        // o layout principal (único, de tela cheia, vertical) some: os filhos vão direto para a tela
+        final layout = v['layout'] is Map ? v['layout'] as Map : const {};
+        final wrapper = box == CompType.linearV && parent == 'root' && kids.length == 1 && nOf(layout, 'height', -2) == -1;
+        final h0 = nOf(layout, 'height', -2);
+        // ...a não ser que a lógica use esse layout (ex.: preenchido por código): aí continua LinearLayout
+        final usedInCode = code.isNotEmpty && RegExp('\\b${RegExp.escape(id)}\\b').hasMatch(code);
+        if (box != null && !hasKids && h0 >= 0 && h0 <= 64 && !usedInCode) {
+          // LinearLayout vazio e baixo: divisor (1dp) ou espaço
+          final c = _component(v, h0 <= 2 ? CompType.divider : CompType.space, s, ids);
+          if (c.type == CompType.space) c.height = h0.toDouble();
+          into.add(c);
+          continue;
+        }
+        if (box != null && depth < 30 && !wrapper && (hasKids || t == 0)) {
+          final c = _component(v, box, s, ids);
+          final pd = [for (final k in const ['paddingLeft', 'paddingTop', 'paddingRight', 'paddingBottom']) nOf(layout, k, 8).clamp(0, 500)];
+          c.padding = pd.first.clamp(0, 64);
+          if (pd.any((x) => x != pd.first)) c.paddingSides = pd;
+          c.align = alignOf(nOf(layout, 'gravity'));
+          final h = nOf(layout, 'height', -2);
+          c.height = h > 0 ? h.toDouble() : (h == -1 && depth > 0 ? -1 : 0);
+          into.add(c);
+          if (depth < 30) visit(id, depth + 1, c.children);
+          continue;
+        }
+        if (wrapper && RegExp(r'^[A-Za-z_]\w{0,60}$').hasMatch(id)) {
+          s.rootId = id;
+        } else if (type != null) {
+          final c = _component(v, type, s, ids);
+          final w = (layout['weight'] as num?)?.toDouble() ?? 0;
+          if (w > 0 && parent != 'root') c.weight = w;
+          into.add(c);
+        } else {
+          missing.add(id);
+        }
+        if (type == null && !_containers.contains(t) && !hasKids) {
+          final k = '${v['convert'] ?? ''}'.isEmpty ? 'tipo $t' : '${v['convert']}'.split('.').last;
+          skipped[k] = (skipped[k] ?? 0) + 1;
+        }
+        if (depth < 30) visit(id, depth + 1, into);
+      }
+    }
+
+    visit('root', 0, s.components);
+    for (final e in skipped.entries) {
+      notes.add('${s.name}: ${e.value}× ${e.key} não importado (ainda não existe no Criador).');
+    }
+  }
+
+  /// More Block que devolve valor: o tipo vem dos blocos que o usam como valor (peça redonda/hexagonal).
+  static void _inferReturns(AppScreen s) {
+    void visit(Object? x) {
+      if (x is! Block) return;
+      if (x.op == 'definedFunc' && const {'b', 'd', 's'}.contains(x.type.trim())) {
+        final f = s.func(x.funcName);
+        if (f != null && f.returns.isEmpty) f.returns = x.type.trim();
+      }
+      x.params.forEach(visit);
+    }
+
+    for (final a in CodeGen.actionsOf(s)) {
+      visit(a.block);
+    }
+  }
+
+  static const _reserved = {'raiz', 'intent', 'class', 'new', 'int', 'double', 'string', 'public', 'private', 'return', 'if', 'else', 'for', 'while', 'this', 'super', 'final', 'static', 'void', 'null', 'true', 'false'};
+
+  static AppComponent _component(Map<String, dynamic> v, CompType type, AppScreen s, Map<String, String> ids) {
+    final old = '${v['id']}';
+    var id = old.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+    if (!RegExp(r'^[a-z]').hasMatch(id)) id = 'v_$id';
+    if (id.length > 31) id = id.substring(0, 31);
+    if (_reserved.contains(id)) id = '${id}_1';
+    var n = 2;
+    final base = id;
+    while (s.all.any((c) => c.id == id)) {
+      id = '$base$n';
+      n++;
+    }
+    ids[old] = id;
+    final text = v['text'] is Map ? Map<String, dynamic>.from(v['text'] as Map) : <String, dynamic>{};
+    final layout = v['layout'] is Map ? Map<String, dynamic>.from(v['layout'] as Map) : <String, dynamic>{};
+    int argb(Object? x) => x is num ? x.toInt() & 0xFFFFFFFF : 0;
+    var color = argb(text['textColor']);
+    if (color == 0xFF000000 || (color >> 24) == 0) color = 0;
+    var bg = argb(layout['backgroundColor']);
+    if ((bg >> 24) == 0) bg = 0;
+    final g = (layout['gravity'] as num?)?.toInt() ?? 0;
+    final h = (layout['height'] as num?)?.toDouble() ?? -2;
+    var txt = '${text['text'] ?? ''}';
+    if (type == CompType.image) {
+      final img = v['image'] is Map ? '${(v['image'] as Map)['resName'] ?? ''}'.toLowerCase() : '';
+      txt = img == 'default_image' ? '' : img;
+    } else if (!type.hasText) {
+      txt = '';
+    }
+    final c = AppComponent(
+      id: id,
+      type: type,
+      text: txt,
+      hint: '${text['hint'] ?? ''}',
+      textSize: ((text['textSize'] as num?)?.toDouble() ?? 14).clamp(8, 60).toDouble(),
+      bold: (((text['textType'] as num?)?.toInt() ?? 0) & 1) == 1,
+      color: type == CompType.button && color == 0 ? 0xFFFFFFFF : color,
+      background: bg,
+      align: alignOf(g),
+      height: (type.hasItemLayout || type == CompType.web || type == CompType.image) ? (h > 0 ? h : 0) : 0,
+    );
+    if (type.hasItemLayout) c.itemLayout = '${v['customView'] ?? ''}'.trim();
+    _props(c, v, text, layout);
+    if (type.hasValue) {
+      c.max = ((v['max'] as num?)?.toInt() ?? 100).clamp(1, 1000000);
+      c.value = ((v['progress'] as num?)?.toInt() ?? 0).clamp(0, c.max);
+      if (type == CompType.rating && c.max > 10) {
+        c.max = 5;
+        c.value = c.value.clamp(0, 5);
+      }
+    }
+    return c;
+  }
+
+  /// alpha, escala, deslocamento, linhas, itálico, gravidade do layout, margens e "inject".
+  static void _props(AppComponent c, Map<String, dynamic> v, Map<String, dynamic> text, Map<String, dynamic> layout) {
+    double d(Object? x, double def) => x is num && x.isFinite ? x.toDouble() : def;
+    c
+      ..alpha = d(v['alpha'], 1).clamp(0, 1).toDouble()
+      ..scaleX = d(v['scaleX'], 1)
+      ..scaleY = d(v['scaleY'], 1)
+      ..translationX = d(v['translationX'], 0)
+      ..translationY = d(v['translationY'], 0);
+    if (c.type.hasText) {
+      c
+        ..lines = ((text['line'] as num?)?.toInt() ?? 0).clamp(0, 100)
+        ..italic = (((text['textType'] as num?)?.toInt() ?? 0) & 2) == 2;
+    }
+    final lg = (layout['layoutGravity'] as num?)?.toInt() ?? 0;
+    c.layoutGravity = switch (lg) {
+      3 || 8388611 => 'start',
+      5 || 8388613 => 'end',
+      17 => 'center',
+      48 => 'top',
+      80 => 'bottom',
+      1 => 'center_horizontal',
+      16 => 'center_vertical',
+      _ => [
+          switch (lg & 0x70) { 48 => 'top', 80 => 'bottom', 16 => 'center_vertical', _ => '' },
+          switch (lg & 7) { 3 => 'start', 5 => 'end', 1 => 'center_horizontal', _ => '' },
+        ].where((x) => x.isNotEmpty).join('|'),
+    };
+    if (c.type == CompType.circleImage) c.layoutGravity = '';
+    final m = [for (final k in const ['marginLeft', 'marginRight', 'marginTop', 'marginBottom']) (layout[k] as num?)?.toInt() ?? 0];
+    if (m.every((x) => x == m.first)) {
+      if (m.first > 0) c.margin = m.first.clamp(0, 500);
+    } else {
+      // ordem do Sketchware aqui é esquerda, direita, cima, baixo; no Criador é esquerda, cima, direita, baixo
+      c.marginSides = [m[0], m[2], m[1], m[3]].map((x) => x.clamp(0, 500)).toList();
+    }
+    final w = (layout['width'] as num?)?.toInt() ?? -1;
+    if (w > 0 && c.weight <= 0) c.width = '${w.clamp(1, 2000)}';
+    // no layout livre o padrão é wrap para widgets e match para layouts/listas
+    if (w == -1 && CodeGen.freeWrap(c.type)) c.width = 'match';
+    if (w == -2 && !CodeGen.freeWrap(c.type) && !const {CompType.rating, CompType.space, CompType.divider}.contains(c.type)) c.width = 'wrap';
+    final bgRes = '${layout['backgroundResource'] ?? ''}'.trim();
+    if (bgRes.isNotEmpty && bgRes != 'null' && RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(bgRes)) c.bgImage = bgRes;
+    final inject = '${v['inject'] ?? ''}';
+    for (final mm in RegExp(r'((?:android|app):[A-Za-z][A-Za-z0-9_]{0,60}|\bstyle)\s*=\s*"([^"]*)"').allMatches(inject)) {
+      final k = mm.group(1)!, val = mm.group(2)!;
+      if (k == 'android:id') continue;
+      if (k == 'android:rotation' && double.tryParse(val) != null) {
+        c.rotation = double.parse(val);
+      } else if (k == 'android:background' && val.startsWith('@drawable/')) {
+        c.bgImage = val.substring(10);
+      } else {
+        c.customAttrs[k] = val;
+      }
+    }
+  }
+
+  static void _logic(AppProject p, AppScreen s, String act, Map<String, List<String>> logic, Map<String, String> ids, List<String> notes, Set<String> missing) {
+    List<String> sec(String k) => logic['${act}_$k'] ?? const [];
+
+    for (final l in sec('var')) {
+      final i = l.indexOf(':');
+      if (i < 0) continue;
+      final t = l.substring(0, i).trim(), n = l.substring(i + 1).trim();
+      final kind = switch (t) { '0' => VarKind.boolean, '1' => VarKind.number, '2' => VarKind.string, '3' => VarKind.map, '6' => VarKind.custom, _ => null };
+      if (kind == null) {
+        notes.add('${s.name}: variável "$n" (tipo $t) não importada.');
+      } else if (kind == VarKind.custom) {
+        final m = RegExp(r'([A-Za-z_][A-Za-z0-9_]*)\s*(=|$)').allMatches(n.replaceAll(';', '')).map((m) => m.group(1)!).toList();
+        s.vars.add(ScreenVar(kind: kind, name: m.isEmpty ? 'custom${s.vars.length}' : m.first, extra: n.startsWith('private') || n.startsWith('public') ? n : 'private $n'));
+      } else {
+        s.vars.add(ScreenVar(kind: kind, name: n));
+      }
+    }
+    for (final l in sec('list')) {
+      final i = l.indexOf(':');
+      if (i < 0) continue;
+      final t = l.substring(0, i).trim(), n = l.substring(i + 1).trim();
+      final kind = switch (t) { '1' => VarKind.listNum, '2' => VarKind.listStr, '3' => VarKind.listMap, _ => null };
+      if (kind == null) {
+        notes.add('${s.name}: lista "$n" (tipo $t) não importada.');
+      } else {
+        s.vars.add(ScreenVar(kind: kind, name: n));
+      }
+    }
+    for (final l in sec('components')) {
+      try {
+        final j = jsonDecode(l) as Map;
+        final n = '${j['componentId']}';
+        final kind = switch ((j['type'] as num?)?.toInt()) {
+          1 => VarKind.intent,
+          2 => VarKind.file,
+          3 => VarKind.calendar,
+          4 => VarKind.vibrator,
+          5 => VarKind.timer,
+          7 => VarKind.dialog,
+          8 => VarKind.mediaPlayer,
+          9 => VarKind.soundPool,
+          10 => VarKind.objectAnimator,
+          16 => VarKind.filePicker,
+          17 => VarKind.requestNetwork,
+          18 => VarKind.textToSpeech,
+          19 => VarKind.speechToText,
+          _ => null,
+        };
+        if (kind == null) {
+          notes.add('${s.name}: componente "$n" (tipo ${j['type']}) ainda não é suportado.');
+        } else {
+          s.vars.add(ScreenVar(kind: kind, name: n, extra: switch (kind) {
+            VarKind.file => '${j['param1'] ?? n}',
+            VarKind.filePicker => '${j['param1'] ?? ''}',
+            _ => '',
+          }));
+        }
+      } catch (_) {}
+    }
+    // nomes de variáveis que batem com ids de componentes
+    for (final v in [...s.vars]) {
+      if (s.all.any((c) => c.id == v.name)) {
+        notes.add('${s.name}: variável "${v.name}" tem o mesmo nome de um componente (renomeie uma delas).');
+      }
+    }
+
+    var off = 0;
+    var customOff = false;
+    List<AppAction> blocks(String key) => _chain(logic['${act}_$key'] ?? const [], ids, missing, () => off++,
+        layouts: {for (final x in p.screens) x.name, s.name}, onCustomOff: () => customOff = true);
+
+    s.onOpen.addAll(blocks('onCreate_initializeLogic'));
+    final done = <String>{'${act}_onCreate_initializeLogic', '${act}_Import_Import'};
+    // evento "Import" do Sketchware Pro: viram linhas import no Java da tela
+    for (final l in logic['${act}_Import_Import'] ?? const <String>[]) {
+      try {
+        final j = jsonDecode(l) as Map;
+        final ps = j['parameters'] is List ? j['parameters'] as List : const [];
+        final raw = ps.isEmpty ? '' : '${ps.first}';
+        final names = j['opCode'] == 'customImport'
+            ? [raw]
+            : RegExp(r'^\s*import\s+([\w.*\s]+?)\s*;', multiLine: true).allMatches(raw).map((m) => m.group(1)!);
+        for (var n in names) {
+          n = n.trim().replaceFirst(RegExp(r'^import\s+'), '').replaceFirst(RegExp(r';$'), '').trim();
+          if (AppScreen.validImport.hasMatch(n) && !s.imports.contains(n)) s.imports.add(n);
+        }
+      } catch (_) {}
+    }
+    if (s.imports.isNotEmpty) notes.add('${s.name}: ${s.imports.length} import(s) do evento "Import" importado(s).');
+    // More Blocks: "nome:spec" + corpo em "_nome_moreBlock"
+    for (final l in sec('func')) {
+      final i = l.indexOf(':');
+      if (i <= 0) continue;
+      final n = l.substring(0, i).trim(), spec = l.substring(i + 1).trim();
+      done.add('${act}_${n}_moreBlock');
+      final f = ScreenFunc(name: n, spec: spec.isEmpty ? n : spec, actions: blocks('${n}_moreBlock'));
+      final bad = f.problem;
+      if (bad != null) notes.add('${s.name}: More Block "$n": $bad.');
+      if (s.func(n) == null) s.funcs.add(f);
+    }
+    for (final l in sec('events')) {
+      try {
+        final j = jsonDecode(l) as Map;
+        final target = '${j['targetId']}', ev = '${j['eventName']}';
+        if (target == 'Import' && ev == 'Import') continue;
+        final key = '${target}_$ev';
+        done.add('${act}_$key');
+        final acts = blocks(key);
+        if (acts.isEmpty) continue;
+        if (target == '_fab' && ev == 'onClick') {
+          s.fab = true;
+          s.onFab.addAll(acts);
+          continue;
+        }
+        if (target.trim() == ev.trim() && AppScreen.activityEventNames.containsKey(ev.trim())) {
+          s.activityEvents.putIfAbsent(ev.trim(), () => []).addAll(acts);
+          continue;
+        }
+        final cv = s.vars.where((v) => v.name == target && v.kind.events.any((e) => e.name == ev)).firstOrNull;
+        if (cv != null) {
+          cv.events.putIfAbsent(ev, () => []).addAll(acts);
+          continue;
+        }
+        final c = s.all.where((c) => c.id == ids[target]).firstOrNull;
+        final type = switch (ev.trim()) {
+          'onClick' => EventType.click,
+          'onLongClick' => EventType.longClick,
+          'onTextChanged' => EventType.textChange,
+          'onCheckedChange' || 'onCheckedChanged' => EventType.change,
+          'onItemClick' || 'onItemClicked' => EventType.itemClick,
+          'onProgressChanged' || 'onRatingChanged' => EventType.progress,
+          'onItemSelected' => EventType.itemSelect,
+          'onBindCustomView' => EventType.bindItem,
+          'onQueryTextSubmit' => EventType.querySubmit,
+          'onQueryTextChanged' || 'onQueryTextChange' => EventType.queryChange,
+          'onCompletion' => EventType.videoEnd,
+          'onTabSelected' => EventType.tabSelected,
+          'onNavigationItemSelected' => EventType.navSelected,
+          'onRefresh' => EventType.refresh,
+          'onPageSelected' => EventType.pageSelected,
+          _ => null,
+        };
+        if (c == null || type == null || !c.type.events.contains(type)) {
+          notes.add('${s.name}: evento "$ev" de "$target" não importado (${acts.length} bloco(s)).');
+          continue;
+        }
+        c.events.putIfAbsent(type, () => []).addAll(acts);
+      } catch (_) {}
+    }
+    if (customOff) {
+      // blocos personalizados costumam depender uns dos outros: desativa o conjunto da tela
+      void walk(List<AppAction> l) {
+        for (final a in l) {
+          final b = a.block;
+          if (b == null) continue;
+          final cd = customBlockDefs[b.op];
+          if (cd != null) {
+            var code = cd.java;
+            for (var i = 0; i < b.params.length; i++) {
+              final v = b.params[i];
+              code = code.replaceAll('{$i}', v is String ? v : '');
+            }
+            final subs = [...b.sub1, ...b.sub2];
+            a.block = Block(op: 'javaOff', spec: 'Meu bloco "${b.op}" desativado (depende de outro bloco desativado)', type: ' ', params: [code]);
+            off++;
+            walk(subs);
+            a.block!.sub1.addAll(subs);
+            continue;
+          }
+          walk(b.sub1);
+          walk(b.sub2);
+        }
+      }
+
+      walk(s.onOpen);
+      for (final c in s.components) {
+        c.events.values.forEach(walk);
+      }
+      s.activityEvents.values.forEach(walk);
+    }
+    if (off > 0) {
+      notes.add('${s.name}: $off bloco(s) de código Java foram desativados porque citam peças não importadas ou bibliotecas externas '
+          '(ex.: binding, Material, AndroidX). Eles aparecem em cinza; apague ou reescreva.');
+    }
+    for (final k in logic.keys) {
+      if (!k.startsWith('${act}_') || done.contains(k)) continue;
+      final rest = k.substring(act.length + 1);
+      if (const {'var', 'list', 'components', 'events', 'func'}.contains(rest)) continue;
+      if ((logic[k] ?? const []).isEmpty) continue;
+      notes.add('${s.name}: "$rest" não importado (blocos "Mais"/eventos especiais ainda não existem no Criador).');
+    }
+  }
+
+  /// Biblioteca externa citada no código Java (não vem no APK gerado).
+  /// Com AppCompat/Material ligado, o código que usa androidx/Material compila e não é desativado.
+  static bool _androidxOn = false;
+
+  static String? _library(String code) {
+    final hit = _libraryHit(code);
+    if (hit != null && _androidxOn && (hit.startsWith('androidx') || hit == 'com.google.android.material')) {
+      return null;
+    }
+    return hit;
+  }
+
+  static String? _libraryHit(String code) => RegExp(
+        r'\b(androidx\.[a-z]+|com\.google\.android\.material|com\.google\.firebase|com\.google\.android\.gms|com\.bumptech\.glide|okhttp3|com\.squareup\.[a-z]+|com\.airbnb\.lottie|de\.hdodenhof)\b',
+      ).firstMatch(code)?.group(1);
+
+  /// Converte as linhas de blocos de uma seção (encadeadas por nextBlock/subStack) em ações.
+  static List<AppAction> _chain(List<String> lines, Map<String, String> ids, Set<String> missing, void Function() onOff,
+      {Set<String> layouts = const {}, void Function()? onCustomOff}) {
+    final byId = <String, Map<String, dynamic>>{};
+    for (final l in lines) {
+      try {
+        final j = jsonDecode(l);
+        if (j is Map<String, dynamic> && j.containsKey('opCode')) byId['${j['id']}'] = j;
+      } catch (_) {}
+    }
+    if (byId.isEmpty) return [];
+    final referenced = <String>{};
+    for (final b in byId.values) {
+      for (final f in ['nextBlock', 'subStack1', 'subStack2']) {
+        final v = b[f];
+        if (v is num && v >= 0) referenced.add('${v.toInt()}');
+      }
+      for (final p in (b['parameters'] as List? ?? const [])) {
+        final m = RegExp(r'^@(\d+)$').firstMatch('$p');
+        if (m != null) referenced.add(m.group(1)!);
+      }
+    }
+    final start = byId.keys.where((k) => !referenced.contains(k)).firstOrNull ?? byId.keys.first;
+    final seen = <String>{};
+    late final List<AppAction> Function(String?) listFrom;
+    String? ptr(Object? v) => v is num && v >= 0 ? '${v.toInt()}' : null;
+
+    Block block(Map<String, dynamic> j) {
+      var op = '${j['opCode']}';
+      final asd = op == 'addSourceDirectly' ? const {'s': 'asdString', 'd': 'asdNumber', 'b': 'asdBoolean'}['${j['type']}'.trim()] : null;
+      if (op == 'getVar' || op == 'getArg') return Block(op: op, spec: '${j['spec']}', type: '${j['type']}'.trim());
+      final params = <Object?>[];
+      for (final p in (j['parameters'] as List? ?? const [])) {
+        final m = RegExp(r'^@(\d+)$').firstMatch('$p');
+        final ref = m == null ? null : byId[m.group(1)!];
+        if (ref != null && seen.add(m!.group(1)!)) {
+          params.add(block(ref));
+        } else {
+          final v = '$p';
+          params.add(ids[v] ?? v);
+        }
+      }
+      if (asd != null && params.isNotEmpty && params.first is String) {
+        params[0] = (params.first as String).trim().replaceAll(RegExp(r';+$'), '');
+      }
+      if (op == 'addSourceDirectly' && params.isNotEmpty && params.first is String) {
+        final code = params.first as String;
+        final hit = RegExp(r'\bbinding\.').hasMatch(code)
+            ? 'binding'
+            : (_library(code) ?? missing.where((m) => RegExp('\\b${RegExp.escape(m)}\\b').hasMatch(code)).firstOrNull);
+        if (hit != null && asd != null) {
+          // valor: troca por um valor neutro para a tela continuar compilando
+          onOff();
+          return Block(op: asd, params: [const {'asdString': '""', 'asdNumber': '0', 'asdBoolean': 'false'}[asd]!]);
+        }
+        if (hit != null) {
+          onOff();
+          return Block(op: 'javaOff', spec: 'Java desativado (usa "$hit", não importado): ${code.trim().split('\n').first}', type: ' ', params: [code]);
+        }
+      }
+      if (asd != null) op = asd;
+      final cd = customBlockDefs[op];
+      if (cd != null) {
+        // bloco personalizado: desativa se o código cita peças que não vieram
+        var code = cd.java;
+        for (var i = 0; i < params.length; i++) {
+          final v = params[i];
+          code = code.replaceAll('{$i}', v is String ? v : '');
+        }
+        String? hit;
+        if (RegExp(r'\bbinding\.').hasMatch(code)) hit = 'binding';
+        hit ??= _library(code);
+        hit ??= RegExp(r'R\.layout\.([A-Za-z0-9_]+)').allMatches(code).map((m) => m.group(1)!).where((x) => !layouts.contains(x)).firstOrNull;
+        hit ??= RegExp(r'R\.id\.([A-Za-z0-9_]+)').allMatches(code).map((m) => m.group(1)!).where((x) => !ids.values.contains(x)).firstOrNull;
+        hit ??= missing.where((m) => RegExp('\\b${RegExp.escape(m)}\\b').hasMatch(code)).firstOrNull;
+        if (hit != null) {
+          onOff();
+          onCustomOff?.call();
+          return Block(op: 'javaOff', spec: 'Meu bloco "$op" desativado (usa "$hit", não importado)', type: ' ', params: [code]);
+        }
+      }
+      final b = Block(op: op, params: params, spec: findBlockDef(op) != null ? '' : '${j['spec'] ?? ''}', type: findBlockDef(op) != null ? '' : '${j['type'] ?? ''}'.trim());
+      b.sub1.addAll(listFrom(ptr(j['subStack1'])));
+      b.sub2.addAll(listFrom(ptr(j['subStack2'])));
+      return b;
+    }
+
+    listFrom = (String? id) {
+      final out = <AppAction>[];
+      var cur = id;
+      while (cur != null && byId.containsKey(cur) && seen.add(cur)) {
+        final j = byId[cur]!;
+        out.add(AppAction.ofBlock(block(j)));
+        cur = ptr(j['nextBlock']);
+      }
+      return out;
+    };
+
+    return listFrom(start);
+  }
+}

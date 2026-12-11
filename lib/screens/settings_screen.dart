@@ -1,0 +1,271 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models/app_project.dart';
+import '../services/storage.dart';
+import '../widgets/block_translation_page.dart';
+import 'ai_settings_screen.dart';
+import 'signing_screen.dart';
+
+/// Configurações (menu lateral), no estilo das do Sketchware Pro: gerenciadores e opções gerais.
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    Widget header(String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
+      child: Text(
+        t,
+        style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600, fontSize: 13.5),
+      ),
+    );
+    Widget item(String key, IconData icon, String title, String sub, VoidCallback onTap) => ListTile(
+      key: ValueKey(key),
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(sub),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: onTap,
+    );
+    void go(Widget page) => Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    return Scaffold(
+      appBar: AppBar(title: const Text('Configurações')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          header('Gerenciadores'),
+          item(
+            'set:translate',
+            Icons.translate,
+            'Tradução dos blocos',
+            'Mudar o texto que aparece nas peças',
+            () => go(const BlockTranslationPage()),
+          ),
+          item(
+            'set:libs',
+            Icons.local_library_outlined,
+            'Bibliotecas locais',
+            'AppCompat, Material e AndroidX que vêm no app',
+            () => go(const LibrariesPage()),
+          ),
+          item('set:sign', Icons.key_outlined, 'Chave de assinatura', 'Assinar os APKs com a sua chave', () => go(const SigningScreen())),
+          item('set:ai', Icons.auto_awesome, 'IA', 'Chave de API e como a IA ajuda', () => go(const AiSettingsScreen())),
+          header('Geral'),
+          item(
+            'set:app',
+            Icons.settings_outlined,
+            'Configurações do app',
+            'Salvamento, blocos, build e backup',
+            () => go(const AppSettingsPage()),
+          ),
+          item('set:look', Icons.palette_outlined, 'Aparência', 'Tema claro, escuro ou do sistema', () => pickTheme(context)),
+          item('set:system', Icons.tune, 'Sistema', 'Salvamento automático e vibração', () => go(const AppSettingsPage(system: true))),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> pickTheme(BuildContext context) async {
+  final st = Storage.instance;
+  final r = await showDialog<String>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('Aparência'),
+      children: [
+        for (final (v, t) in const [('system', 'Igual ao sistema'), ('light', 'Claro'), ('dark', 'Escuro')])
+          ListTile(
+            key: ValueKey('theme:$v'),
+            leading: Icon(st.theme == v ? Icons.radio_button_checked : Icons.radio_button_off),
+            title: Text(t),
+            onTap: () => Navigator.pop(ctx, v),
+          ),
+      ],
+    ),
+  );
+  if (r != null) await st.setSetting('theme', r == 'system' ? null : r);
+}
+
+/// Configurações do app (como o "App Settings" do Sketchware Pro). [system] mostra só as do sistema.
+class AppSettingsPage extends StatefulWidget {
+  const AppSettingsPage({super.key, this.system = false});
+  final bool system;
+
+  @override
+  State<AppSettingsPage> createState() => _AppSettingsPageState();
+}
+
+class _AppSettingsPageState extends State<AppSettingsPage> {
+  final st = Storage.instance;
+
+  Widget _switch(String key, String title, String sub, bool value, {bool def = true}) => SwitchListTile(
+    key: ValueKey('opt:$key'),
+    title: Text(title),
+    subtitle: Text(sub),
+    value: value,
+    onChanged: (v) async {
+      await st.setSetting(key, v == def ? null : v);
+      setState(() {});
+    },
+  );
+
+  Future<void> _backupName() async {
+    final c = TextEditingController(text: st.backupName);
+    final sample = AppProject(
+      id: 'exemplo',
+      name: 'Meu App',
+      packageName: 'com.meusapps.meuapp',
+      screens: [AppScreen(name: 'main')],
+    );
+    final r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Formato do nome do backup'),
+          content: SizedBox(
+            width: 340,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(key: const ValueKey('backupField'), controller: c, maxLines: 2, onChanged: (_) => setD(() {})),
+                  const SizedBox(height: 8),
+                  const Text(
+                    r'Use: $projectName, $versionName, $versionCode, $pkgName, $time ou $time(yyyy-MM-dd)',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Exemplo: ${_preview(c.text, sample)}.criadorapp.json', style: const TextStyle(fontSize: 12)),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Padrão')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Salvar')),
+          ],
+        ),
+      ),
+    );
+    // o controlador fica para o coletor: o diálogo ainda usa o campo durante a animação de fechar
+    if (r == null) return;
+    await st.setSetting('backupName', r.trim().isEmpty || r.trim() == Storage.defaultBackupName ? null : r.trim());
+    if (mounted) setState(() {});
+  }
+
+  String _preview(String format, AppProject p) {
+    final old = st.settings['backupName'];
+    st.settings['backupName'] = format;
+    final n = st.backupFileName(p);
+    if (old == null) {
+      st.settings.remove('backupName');
+    } else {
+      st.settings['backupName'] = old;
+    }
+    return n;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final system = [
+      _switch(
+        'autoSave',
+        'Salvamento automático',
+        'Salva o projeto a cada mudança. Desligado, use o ícone de salvar no topo das telas do projeto.',
+        st.autoSave,
+      ),
+      _switch('vibrate', 'Vibração', 'Vibra de leve ao soltar um widget ou um bloco.', st.vibrate),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.system ? 'Sistema' : 'Configurações do app')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          if (widget.system)
+            ...system
+          else ...[
+            ...system,
+            _switch(
+              'allPaletteBlocks',
+              'Mostrar todos os blocos das paletas',
+              'Mostra cada bloco disponível, mesmo os de componentes que a tela ainda não tem. Deixa a paleta mais longa.',
+              st.allPaletteBlocks,
+              def: false,
+            ),
+            _switch(
+              'installAfterBuild',
+              'Instalar depois de gerar o APK',
+              'Abre o instalador do Android assim que o APK fica pronto.',
+              st.installAfterBuild,
+              def: false,
+            ),
+            ListTile(
+              key: const ValueKey('opt:backupName'),
+              title: const Text('Formato do nome do backup'),
+              subtitle: Text('Atual: "${st.backupName}"'),
+              onTap: _backupName,
+            ),
+            ListTile(
+              key: const ValueKey('opt:theme'),
+              title: const Text('Aparência'),
+              subtitle: Text(switch (st.theme) {
+                'light' => 'Claro',
+                'dark' => 'Escuro',
+                _ => 'Igual ao sistema',
+              }),
+              onTap: () async {
+                await pickTheme(context);
+                if (mounted) setState(() {});
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Bibliotecas locais: as que vêm dentro do app e entram no APK quando o projeto usa AppCompat/Material.
+class LibrariesPage extends StatelessWidget {
+  const LibrariesPage({super.key});
+
+  static const libs = [
+    ('Material Components', 'com.google.android.material:material 1.12.0'),
+    ('AppCompat', 'androidx.appcompat:appcompat 1.7.0'),
+    ('RecyclerView', 'androidx.recyclerview:recyclerview 1.3.2'),
+    ('SwipeRefreshLayout', 'androidx.swiperefreshlayout:swiperefreshlayout 1.1.0'),
+    ('ViewPager', 'androidx.viewpager:viewpager 1.0.0'),
+    ('CardView', 'androidx.cardview:cardview 1.0.0'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Bibliotecas locais')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Text(
+              'Estas bibliotecas já vêm dentro do app (funcionam sem internet). Elas entram no APK sozinhas quando o '
+              'projeto usa TabLayout, navegação inferior, campo Material ou "puxar para atualizar", ou quando você liga '
+              '"AppCompat e Material" nas configurações do projeto. O primeiro build com elas demora um pouco mais.',
+              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
+            ),
+          ),
+          for (final (n, id) in libs) ListTile(leading: const Icon(Icons.inventory_2_outlined), title: Text(n), subtitle: Text(id)),
+          ListTile(
+            leading: const Icon(Icons.more_horiz),
+            title: const Text('E as dependências delas'),
+            subtitle: const Text('core, lifecycle, fragment, activity, collection, kotlin-stdlib… (56 no total)'),
+          ),
+        ],
+      ),
+    );
+  }
+}

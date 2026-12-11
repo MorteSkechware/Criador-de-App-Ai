@@ -1,0 +1,417 @@
+import 'dart:convert';
+
+import '../models/app_project.dart';
+import '../models/blocks.dart';
+import 'ai_service.dart';
+import 'codegen.dart';
+import 'local_materials.dart';
+
+/// O que a IA pode mudar (o criador escolhe antes de pedir).
+class AiPermissions {
+  bool layout = true; // componentes, layouts, tamanhos, cores
+  bool logic = true; // ações, blocos e código Java
+  bool newBlocks = true; // criar "Meus blocos"
+  bool screens = false; // criar/remover telas
+
+  String describe() => [
+        'Permissões dadas pelo criador:',
+        '- Mudar componentes, layouts, tamanhos e cores: ${layout ? 'SIM' : 'NÃO'}',
+        '- Mudar ações, blocos e código Java: ${logic ? 'SIM' : 'NÃO'}',
+        '- Criar blocos novos (Meus blocos): ${newBlocks ? 'SIM' : 'NÃO'}',
+        '- Criar ou remover telas: ${screens ? 'SIM' : 'NÃO'}',
+      ].join('\n');
+}
+
+/// Proposta da IA, ainda não aplicada.
+class AiProposal {
+  AiProposal({required this.summary, required this.changes, required this.project, required this.diff, required this.problems, required this.blocked});
+  final String summary;
+  final List<String> changes; // o que a IA disse que fez
+  final AppProject project; // projeto novo (cópia)
+  final List<String> diff; // o que mudou de verdade (calculado aqui)
+  final List<String> problems; // problemas que ainda sobram
+  final List<String> blocked; // mudanças fora das permissões (desfeitas)
+  /// Materiais do aparelho oferecidos à IA e os que ela trouxe para o projeto.
+  List<LocalMaterial> offered = const [];
+  List<String> brought = const [];
+}
+
+class AiAssistant {
+  /// Cópia de antes da última mudança aplicada, por projeto (para "Desfazer").
+  static final undo = <String, Map<String, dynamic>>{};
+
+  static const _binary = ['images', 'sounds', 'fonts', 'assets'];
+
+  /// Projeto como vai para a IA: sem ícone, datas e dados de conta.
+  static String context(AppProject p, {String? buildLog, String materials = ''}) {
+    final j = p.toJson()
+      ..remove('icon')
+      ..remove('updatedAt');
+    // arquivos (imagens, sons, fontes, assets) vão só pelo nome: são grandes e ficam no aparelho
+    for (final k in _binary) {
+      j.remove(k);
+    }
+    final b = StringBuffer()..writeln(const JsonEncoder.withIndent(' ').convert(j));
+    b.writeln('Arquivos do projeto (só os nomes; não inclua estes campos no projectJson, eles são mantidos): '
+        'imagens: ${p.images.keys.join(', ')}; sons: ${p.sounds.keys.join(', ')}; '
+        'fontes: ${p.fonts.keys.join(', ')}; assets: ${p.assets.keys.join(', ')}.');
+    final probs = CodeGen.problems(p);
+    if (probs.isNotEmpty) {
+      b
+        ..writeln()
+        ..writeln('Problemas encontrados no projeto:')
+        ..writeln(probs.map((e) => '- $e').join('\n'));
+    }
+    if (buildLog != null && buildLog.trim().isNotEmpty) {
+      final l = buildLog.length > 6000 ? buildLog.substring(buildLog.length - 6000) : buildLog;
+      b
+        ..writeln()
+        ..writeln('Log do último build (com erro):')
+        ..writeln(l);
+    }
+    if (materials.isNotEmpty) {
+      b
+        ..writeln()
+        ..writeln(materials);
+    }
+    return b.toString();
+  }
+
+  /// [materials] = arquivos do aparelho já achados (Download, Documentos, Sketchware): os que combinam
+  /// com o que falta vão para a IA, que pode trazê-los para o projeto (o criador revisa antes).
+  static Future<AiProposal> ask(AppProject p, String request, AiPermissions perm, {String? buildLog, List<LocalMaterial>? materials}) async {
+    final offered = materials == null
+        ? const <LocalMaterial>[]
+        : LocalMaterials.relevant(materials, LocalMaterials.wanted(request, buildLog, CodeGen.problems(p)));
+    final r = await AiService.instance.run(
+      AiTask.assistant,
+      '${request.trim()}\n\n${perm.describe()}',
+      context: context(p, buildLog: buildLog, materials: await LocalMaterials.describe(offered)),
+    );
+    final prop = parse(r, p, perm);
+    if (offered.isEmpty) return prop;
+    final brought = await LocalMaterials.bring(prop.project, offered, r['materials']);
+    if (brought.isEmpty) return prop..offered = offered;
+    useProjectBlocks(prop.project.customBlocks);
+    final problems = CodeGen.problems(prop.project);
+    useProjectBlocks(p.customBlocks);
+    return AiProposal(
+      summary: prop.summary,
+      changes: prop.changes,
+      project: prop.project,
+      diff: [...diff(p, prop.project), for (final x in brought) 'Do aparelho: $x'],
+      problems: problems,
+      blocked: prop.blocked,
+    )
+      ..offered = offered
+      ..brought = brought;
+  }
+
+  /// Lê a resposta. Lança [AiException] se o JSON do projeto não servir.
+  static AiProposal parse(Map<String, dynamic> r, AppProject p, AiPermissions perm) {
+    var raw = '${r['projectJson'] ?? ''}'.trim();
+    final fence = RegExp(r'^```[a-zA-Z]*\s*([\s\S]*?)\s*```$').firstMatch(raw);
+    if (fence != null) raw = fence.group(1)!;
+    Map<String, dynamic> j;
+    try {
+      final d = jsonDecode(raw);
+      if (d is! Map) throw const FormatException();
+      j = Map<String, dynamic>.from(d);
+    } catch (_) {
+      throw AiException('A IA não devolveu o projeto num formato válido. Tente de novo ou peça algo menor.');
+    }
+    // o que nunca muda
+    final old = p.toJson();
+    for (final k in ['id', 'packageName', 'versionName', 'versionCode', 'icon', 'updatedAt', ..._binary]) {
+      if (old.containsKey(k)) {
+        j[k] = old[k];
+      } else {
+        j.remove(k);
+      }
+    }
+    AppProject q;
+    try {
+      q = AppProject.fromJson(j);
+    } catch (e) {
+      throw AiException('O projeto devolvido pela IA tem erro: $e');
+    }
+
+    final blocked = <String>[];
+    _enforce(p, q, perm, blocked);
+    for (final s in q.screens) {
+      _fixIds(s);
+    }
+
+    // os blocos novos precisam estar registrados para checar o projeto
+    useProjectBlocks(q.customBlocks);
+    final problems = CodeGen.problems(q);
+    useProjectBlocks(p.customBlocks);
+
+    return AiProposal(
+      summary: '${r['summary'] ?? ''}'.trim(),
+      changes: (r['changes'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList(),
+      project: q,
+      diff: diff(p, q),
+      problems: problems,
+      blocked: blocked,
+    );
+  }
+
+  /// Desfaz o que a IA mudou sem permissão.
+  static void _enforce(AppProject p, AppProject q, AiPermissions perm, List<String> blocked) {
+    if (!perm.screens) {
+      final oldNames = p.screens.map((s) => s.name).toSet();
+      final extra = q.screens.where((s) => !oldNames.contains(s.name)).map((s) => s.name).toList();
+      final gone = p.screens.where((s) => q.screen(s.name) == null).toList();
+      if (extra.isNotEmpty) {
+        q.screens.removeWhere((s) => extra.contains(s.name));
+        blocked.add('Telas novas não foram criadas (${extra.join(', ')}).');
+      }
+      if (gone.isNotEmpty) {
+        for (final s in gone) {
+          q.screens.insert(p.screens.indexOf(s).clamp(0, q.screens.length), AppScreen.fromJson(s.toJson()));
+        }
+        blocked.add('Telas não foram removidas (${gone.map((s) => s.name).join(', ')}).');
+      }
+    }
+    if (!perm.newBlocks) {
+      final oldNames = p.customBlocks.map((b) => b.name).toSet();
+      final extra = q.customBlocks.where((b) => !oldNames.contains(b.name)).toList();
+      if (extra.isNotEmpty) {
+        q.customBlocks
+          ..clear()
+          ..addAll(p.customBlocks.map((b) => CustomBlock.fromJson(b.toJson())));
+        blocked.add('Blocos novos não foram criados (${extra.map((b) => b.name).join(', ')}).');
+      }
+    }
+    var layoutUndone = false, logicUndone = false;
+    for (final qs in q.screens) {
+      final ps = p.screen(qs.name);
+      if (ps == null) continue;
+      if (!perm.layout) {
+        // volta componentes e layouts; a lógica nova da IA continua onde o componente existe
+        if (_shape(ps) != _shape(qs) || ps.title != qs.title) layoutUndone = true;
+        final logic = {for (final c in qs.all) c.id: c.events};
+        qs.components
+          ..clear()
+          ..addAll(ps.components.map((c) => c.copy()));
+        qs.title = ps.title;
+        if (perm.logic) {
+          for (final c in qs.all) {
+            final ev = logic[c.id];
+            if (ev != null) {
+              c.events
+                ..clear()
+                ..addAll(ev);
+            }
+          }
+        }
+      }
+      if (!perm.logic) {
+        final pl = {for (final c in ps.all) c.id: c};
+        String logicOf(AppScreen s) => jsonEncode([
+              s.onOpen.map((a) => a.toJson()).toList(),
+              s.vars.map((v) => v.toJson()).toList(),
+              for (final c in s.all) _ev(c),
+            ]);
+        final before = logicOf(qs);
+        qs.onOpen = ps.onOpen.map((a) => a.copy()).toList();
+        for (final c in qs.all) {
+          final old = pl[c.id];
+          c.events
+            ..clear()
+            ..addAll({for (final e in (old?.events ?? const <EventType, List<AppAction>>{}).entries) e.key: e.value.map((a) => a.copy()).toList()});
+        }
+        qs.vars
+          ..clear()
+          ..addAll(ps.vars.map((v) => ScreenVar.fromJson(v.toJson())));
+        if (before != logicOf(qs)) logicUndone = true;
+      }
+    }
+    // recursos do projeto: Java/permissões/manifesto contam como lógica; recursos XML e fundo da tela como layout
+    String mj(Map m) => jsonEncode(m);
+    if (!perm.logic) {
+      if (mj(p.javaFiles) != mj(q.javaFiles) || p.permissions.join(',') != q.permissions.join(',') ||
+          p.manifestApp != q.manifestApp || p.manifestTop != q.manifestTop) {
+        logicUndone = true;
+      }
+      q
+        ..javaFiles = Map.of(p.javaFiles)
+        ..permissions = List.of(p.permissions)
+        ..manifestApp = p.manifestApp
+        ..manifestTop = p.manifestTop;
+    }
+    if (!perm.layout) {
+      if (mj(p.resFiles) != mj(q.resFiles) || p.useAndroidx != q.useAndroidx) layoutUndone = true;
+      q
+        ..resFiles = Map.of(p.resFiles)
+        ..useAndroidx = p.useAndroidx;
+      for (final qs in q.screens) {
+        final ps = p.screen(qs.name);
+        if (ps == null) continue;
+        qs
+          ..rootScroll = ps.rootScroll
+          ..background = ps.background;
+      }
+    }
+    // só o que é válido passa
+    q.javaFiles.removeWhere((k, _) => !AppProject.validJavaFile.hasMatch(k));
+    q.resFiles.removeWhere((k, v) => !AppProject.validResFile.hasMatch(k) || !v.trimLeft().startsWith('<'));
+    q.permissions.removeWhere((x) => !AppProject.validPermission.hasMatch(x));
+    if (layoutUndone) blocked.add('Mudanças em componentes e layouts foram desfeitas (sem permissão).');
+    if (logicUndone) blocked.add('Mudanças em ações, blocos e variáveis foram desfeitas (sem permissão).');
+  }
+
+  /// Componentes sem os eventos (para comparar só o visual).
+  static String _shape(AppScreen s) => jsonEncode(s.components.map((c) {
+        Map<String, dynamic> strip(Map<String, dynamic> j) => {
+              for (final e in j.entries)
+                if (e.key != 'events') e.key: e.key == 'children' ? (e.value as List).map((x) => strip(Map<String, dynamic>.from(x as Map))).toList() : e.value,
+            };
+        return strip(c.toJson());
+      }).toList());
+
+  /// Ids de componentes repetidos ou inválidos ganham um novo nome.
+  static void _fixIds(AppScreen s) {
+    final seen = <String>{};
+    for (final c in s.all) {
+      var id = c.id.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+      if (!RegExp(r'^[a-z]').hasMatch(id)) id = 'c_$id';
+      if (id == 'raiz') id = 'raiz_1';
+      final base = id;
+      var n = 2;
+      while (seen.contains(id)) {
+        id = '$base$n';
+        n++;
+      }
+      seen.add(id);
+      c.id = id;
+    }
+  }
+
+  /// O que mudou, em português simples.
+  static List<String> diff(AppProject a, AppProject b) {
+    final out = <String>[];
+    if (a.name != b.name) out.add('Nome do app: "${a.name}" → "${b.name}"');
+    if (a.color != b.color) out.add('Cor do app mudou');
+    if (a.darkTheme != b.darkTheme) out.add(b.darkTheme ? 'Tema escuro ligado' : 'Tema escuro desligado');
+    void files(String what, Map<String, String> x, Map<String, String> y) {
+      for (final k in y.keys) {
+        if (!x.containsKey(k)) {
+          out.add('$what novo: $k');
+        } else if (x[k] != y[k]) {
+          out.add('$what alterado: $k');
+        }
+      }
+      for (final k in x.keys) {
+        if (!y.containsKey(k)) out.add('$what removido: $k');
+      }
+    }
+    files('Arquivo Java', a.javaFiles, b.javaFiles);
+    files('Recurso XML', a.resFiles, b.resFiles);
+    for (final x in b.permissions) {
+      if (!a.permissions.contains(x)) out.add('Permissão nova: $x');
+    }
+    for (final x in a.permissions) {
+      if (!b.permissions.contains(x)) out.add('Permissão removida: $x');
+    }
+    if (a.manifestApp != b.manifestApp || a.manifestTop != b.manifestTop) out.add('AndroidManifest (trechos extras) mudou');
+    if (a.useAndroidx != b.useAndroidx) out.add(b.useAndroidx ? 'AppCompat/Material (AndroidX) ligado' : 'AppCompat/Material (AndroidX) desligado');
+    for (final s in b.screens) {
+      if (a.screen(s.name) == null) out.add('Tela nova: ${s.name}');
+    }
+    for (final s in a.screens) {
+      if (b.screen(s.name) == null) out.add('Tela removida: ${s.name}');
+    }
+    for (final sb in b.screens) {
+      final sa = a.screen(sb.name);
+      if (sa == null) continue;
+      final ca = {for (final c in sa.all) c.id: c};
+      final cb = {for (final c in sb.all) c.id: c};
+      final n = sb.name;
+      if (sa.title != sb.title) out.add('$n: título → "${sb.title}"');
+      for (final id in cb.keys.where((k) => !ca.containsKey(k))) {
+        out.add('$n: componente novo "$id" (${cb[id]!.type.label})');
+      }
+      for (final id in ca.keys.where((k) => !cb.containsKey(k))) {
+        out.add('$n: componente removido "$id"');
+      }
+      for (final id in cb.keys.where(ca.containsKey)) {
+        final x = ca[id]!, y = cb[id]!;
+        final props = <String>[];
+        if (x.type != y.type) props.add('tipo');
+        if (x.text != y.text) props.add('texto');
+        if (x.hint != y.hint) props.add('dica');
+        if (x.textSize != y.textSize) props.add('tamanho do texto');
+        if (x.bold != y.bold) props.add('negrito');
+        if (x.color != y.color || x.background != y.background) props.add('cores');
+        if (x.align != y.align) props.add('alinhamento');
+        if (x.height != y.height) props.add('altura');
+        if (x.padding != y.padding && y.type.isContainer) props.add('espaço interno');
+        if (x.weight != y.weight) props.add('peso');
+        if (x.items != y.items || x.saveItems != y.saveItems) props.add('itens');
+        if (props.isNotEmpty) out.add('$n: "$id" mudou ${props.join(', ')}');
+        if (_ev(x) != _ev(y)) out.add('$n: eventos de "$id" mudaram');
+        final px = sa.parentOf(x)?.id, py = sb.parentOf(y)?.id;
+        if (px != py) out.add('$n: "$id" foi para ${py == null ? 'a tela' : 'dentro de "$py"'}');
+      }
+      if (jsonEncode(sa.onOpen.map((e) => e.toJson()).toList()) != jsonEncode(sb.onOpen.map((e) => e.toJson()).toList())) {
+        out.add('$n: ações ao abrir a tela mudaram');
+      }
+      final va = sa.vars.map((v) => v.name).toSet();
+      for (final v in sb.vars.where((v) => !va.contains(v.name))) {
+        out.add('$n: variável nova "${v.name}" (${v.kind.label})');
+      }
+      String order(AppScreen s) => s.all.map((c) => c.id).join(',');
+      if (out.where((l) => l.startsWith('$n:')).isEmpty && order(sa) != order(sb)) out.add('$n: ordem dos componentes mudou');
+    }
+    final ba = {for (final c in a.customBlocks) c.name: c};
+    for (final c in b.customBlocks) {
+      final old = ba[c.name];
+      if (old == null) {
+        out.add('Bloco novo: ${c.name} ("${c.spec}")');
+      } else if (jsonEncode(old.toJson()) != jsonEncode(c.toJson())) {
+        out.add('Bloco mudou: ${c.name}');
+      }
+    }
+    for (final c in a.customBlocks) {
+      if (!b.customBlocks.any((x) => x.name == c.name)) out.add('Bloco removido: ${c.name}');
+    }
+    return out;
+  }
+
+  static String _ev(AppComponent c) =>
+      jsonEncode({for (final e in c.events.entries) e.key.name: e.value.map((a) => a.toJson()).toList()});
+
+  /// Aplica a proposta no projeto (guarda cópia para desfazer).
+  static void apply(AppProject p, AiProposal r) {
+    undo[p.id] = p.toJson();
+    _copyInto(p, r.project);
+  }
+
+  static bool canUndo(AppProject p) => undo.containsKey(p.id);
+
+  static void revert(AppProject p) {
+    final j = undo.remove(p.id);
+    if (j != null) _copyInto(p, AppProject.fromJson(j));
+  }
+
+  static void _copyInto(AppProject p, AppProject q) {
+    p
+      ..name = q.name
+      ..color = q.color
+      ..darkTheme = q.darkTheme
+      ..screens = q.screens
+      ..customBlocks = q.customBlocks
+      ..javaFiles = q.javaFiles
+      ..resFiles = q.resFiles
+      ..permissions = q.permissions
+      ..manifestApp = q.manifestApp
+      ..manifestTop = q.manifestTop
+      ..useAndroidx = q.useAndroidx
+      ..images = q.images
+      ..fonts = q.fonts
+      ..updatedAt = DateTime.now();
+    useProjectBlocks(p.customBlocks);
+  }
+}

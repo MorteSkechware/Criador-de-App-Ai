@@ -1,0 +1,235 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../services/ai_service.dart';
+
+class AiSettingsScreen extends StatefulWidget {
+  const AiSettingsScreen({super.key});
+
+  @override
+  State<AiSettingsScreen> createState() => _AiSettingsScreenState();
+}
+
+class _AiSettingsScreenState extends State<AiSettingsScreen> {
+  final ai = AiService.instance;
+  final _key = TextEditingController();
+  final _model = TextEditingController();
+  final _base = TextEditingController();
+  late String _effort = ai.effort;
+  bool _busy = false;
+  List<String>? _models;
+
+  @override
+  void initState() {
+    super.initState();
+    _fill();
+  }
+
+  void _fill() {
+    _model.text = ai.model;
+    _base.text = ai.baseUrl;
+    _models = null;
+  }
+
+  @override
+  void dispose() {
+    _key.dispose();
+    _model.dispose();
+    _base.dispose();
+    super.dispose();
+  }
+
+  void _msg(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+
+  Future<void> _save({bool quiet = false}) async {
+    if (_key.text.trim().isNotEmpty) await ai.saveKey(_key.text);
+    _key.clear();
+    await ai.saveSettings(baseUrl: _base.text, model: _model.text, effort: _effort);
+    if (mounted && !quiet) _msg('Salvo.');
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _run(Future<void> Function() f) async {
+    setState(() => _busy = true);
+    try {
+      await f();
+    } catch (e) {
+      if (mounted) _msg('$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _test() => _run(() async {
+        await _save(quiet: true);
+        final ok = await ai.test();
+        if (mounted) _msg(ok ? 'Conexão com a IA ok ✓' : 'A IA respondeu, mas vazio.');
+      });
+
+  Future<void> _fetchModels() => _run(() async {
+        await _save(quiet: true);
+        final l = await ai.listModels();
+        if (!mounted) return;
+        setState(() => _models = l);
+        if (l.isEmpty) _msg('A empresa não devolveu nenhum modelo.');
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ai.provider;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Configurar IA')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        DropdownButtonFormField<AiProvider>(
+          initialValue: p,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Empresa / serviço de IA'),
+          items: [for (final x in AiProvider.values) DropdownMenuItem(value: x, child: Text(x.label))],
+          onChanged: _busy
+              ? null
+              : (x) async {
+                  if (x == null) return;
+                  await ai.setProvider(x);
+                  setState(_fill);
+                },
+        ),
+        const SizedBox(height: 8),
+        Text(
+          switch (p) {
+            AiProvider.local => 'Rode o Ollama ou o LM Studio no computador, na mesma rede Wi-Fi, e coloque o IP do computador '
+                'no endereço (Ollama: porta 11434; LM Studio: porta 1234). Não precisa de chave.',
+            AiProvider.custom => 'Qualquer serviço compatível com a API da OpenAI (chat/completions). Coloque o endereço que termina em /v1.',
+            AiProvider.openrouter => 'Uma chave do OpenRouter dá acesso a modelos de várias empresas (Claude, GPT, Gemini, Llama, Qwen...).',
+            _ => 'Use a SUA chave de API (${p.site}). Ela fica guardada só neste aparelho, em armazenamento seguro, '
+                'e nunca vai no texto dos pedidos.',
+          },
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        if (p.needsKey || p == AiProvider.custom) ...[
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(ai.hasKey ? Icons.check_circle : Icons.key_off, color: ai.hasKey ? Colors.green : null),
+            title: Text(ai.hasKey ? 'Chave configurada' : 'Nenhuma chave configurada'),
+            trailing: ai.hasKey
+                ? TextButton(
+                    onPressed: () async {
+                      await ai.clearKey();
+                      setState(() {});
+                    },
+                    child: const Text('Remover'))
+                : null,
+          ),
+          TextField(
+            controller: _key,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(labelText: ai.hasKey ? 'Trocar chave (opcional)' : 'Chave de API'),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (!p.needsKey || p == AiProvider.custom || ai.provider == AiProvider.claude) ...[
+          TextField(
+            controller: _base,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: 'Endereço da API',
+              helperText: p == AiProvider.claude ? 'Normalmente não precisa mudar.' : null,
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: TextField(
+              controller: _model,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: 'Modelo',
+                hintText: p == AiProvider.claude ? 'claude-opus-5-5' : 'toque em "Buscar modelos"',
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: OutlinedButton(onPressed: _busy ? null : _fetchModels, child: const Text('Buscar\nmodelos', textAlign: TextAlign.center)),
+          ),
+        ]),
+        if (p == AiProvider.claude && _models == null)
+          Wrap(spacing: 6, children: [
+            for (final m in const ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'])
+              ActionChip(label: Text(m), onPressed: () => setState(() => _model.text = m)),
+          ]),
+        if (_models != null && _models!.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('${_models!.length} modelos na sua conta — toque para escolher:', style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 4),
+          Container(
+            constraints: const BoxConstraints(maxHeight: 260),
+            decoration: BoxDecoration(
+              border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: ListView(shrinkWrap: true, children: [
+              for (final m in _models!)
+                ListTile(
+                  dense: true,
+                  title: Text(m),
+                  selected: m == _model.text,
+                  trailing: m == _model.text ? const Icon(Icons.check) : null,
+                  onTap: () => setState(() => _model.text = m),
+                ),
+            ]),
+          ),
+        ],
+        if (p == AiProvider.claude) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: const ['low', 'medium', 'high'].contains(_effort) ? _effort : 'medium',
+            decoration: const InputDecoration(labelText: 'Esforço'),
+            items: const [
+              DropdownMenuItem(value: 'low', child: Text('Rápido')),
+              DropdownMenuItem(value: 'medium', child: Text('Equilibrado')),
+              DropdownMenuItem(value: 'high', child: Text('Caprichado (mais lento)')),
+            ],
+            onChanged: (v) => _effort = v ?? 'medium',
+          ),
+        ],
+        const SizedBox(height: 8),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          secondary: const Icon(Icons.auto_fix_high),
+          title: const Text('Completar o que faltar com a IA'),
+          subtitle: const Text('Ao abrir um projeto com blocos que o app não conhece (ex.: vindos do Sketchware), '
+              'a IA já cria esses blocos. Você revisa antes de aplicar.'),
+          value: ai.autoFill,
+          onChanged: (v) async {
+            await ai.saveSettings(autoFill: v);
+            setState(() {});
+          },
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Dica: "Criar app com IA" funciona melhor com modelos grandes. Modelos pequenos ou locais podem errar o formato; '
+          'se isso acontecer, tente de novo ou troque de modelo.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 16),
+        Row(children: [
+          Expanded(child: OutlinedButton(onPressed: _busy ? null : _save, child: const Text('Salvar'))),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton(
+              onPressed: _busy ? null : _test,
+              child: _busy
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Salvar e testar'),
+            ),
+          ),
+        ]),
+      ]),
+    );
+  }
+}

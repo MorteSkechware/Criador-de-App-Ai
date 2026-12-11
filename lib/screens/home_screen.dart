@@ -1,0 +1,586 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../models/app_project.dart';
+import '../models/templates.dart';
+import '../services/apk_builder.dart';
+import '../services/storage.dart';
+import 'ai_create_screen.dart';
+import 'ai_settings_screen.dart';
+import 'build_screen.dart';
+import 'project_screen.dart';
+import 'signing_screen.dart';
+import 'sketchware_screen.dart';
+import '../widgets/ai_assistant.dart';
+import 'settings_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  List<AppProject>? _projects;
+
+  @override
+  void initState() {
+    super.initState();
+    Storage.instance.revision.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    Storage.instance.revision.removeListener(_load);
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final l = await Storage.instance.list();
+    if (mounted) setState(() => _projects = l);
+  }
+
+  void _msg(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+
+  Future<void> _open(AppProject p) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => ProjectScreen(project: p)));
+
+  Future<void> _newApp() async {
+    final r = await showModalBottomSheet<AppProject>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => const _NewAppSheet(),
+    );
+    if (r == null) return;
+    await Storage.instance.save(r);
+    if (mounted) await _open(r);
+  }
+
+  Future<void> _import() async {
+    try {
+      final res = await FilePicker.platform.pickFiles(type: FileType.any);
+      final path = res?.files.single.path;
+      if (path == null) return;
+      if (path.toLowerCase().endsWith('.swb')) {
+        _sketchware();
+        _msg('Para .swb, use "Escolher um arquivo .swb" nesta tela.');
+        return;
+      }
+      final p = await Storage.instance.importFile(path);
+      _msg('Importado: ${p.name}');
+    } catch (e) {
+      _msg('Não foi possível importar: arquivo inválido.');
+    }
+  }
+
+  Future<void> _sketchware() async {
+    final p = await Navigator.push<AppProject>(context, MaterialPageRoute(builder: (_) => const SketchwareScreen()));
+    if (p != null && mounted) await _open(p);
+  }
+
+  Future<void> _menu(AppProject p, String v) async {
+    switch (v) {
+      case 'dup':
+        await Storage.instance.save(p.duplicate());
+      case 'share':
+        final f = await Storage.instance.exportFile(p);
+        await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'Projeto ${p.name} (Criador de Apps IA)'));
+      case 'del':
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('Excluir "${p.name}"?'),
+            content: const Text('O projeto será apagado deste aparelho. Exporte antes se quiser um backup.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Excluir')),
+            ],
+          ),
+        );
+        if (ok == true) await Storage.instance.delete(p.id);
+    }
+  }
+
+  Future<void> _about() async {
+    Map<String, dynamic> key = const {};
+    try {
+      key = await ApkBuilder.instance.keyInfo();
+    } catch (_) {}
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Criador de Apps IA'),
+        content: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            const Text('Crie apps Android nativos com telas, componentes e ações, com ajuda da IA, '
+                'e gere o APK direto no celular.\n\n'
+                'Os apps que você cria são seus. Guardar e fazer backup dos projetos é com você '
+                '(use "Exportar/compartilhar").'),
+            const SizedBox(height: 12),
+            const Text('Assinatura dos APKs', style: TextStyle(fontWeight: FontWeight.bold)),
+            Text(key['sha256'] == null
+                ? 'Uma chave própria deste aparelho é criada no primeiro APK. '
+                    'Ela fica só aqui; se você desinstalar o Criador, apps já instalados precisarão ser desinstalados para atualizar.'
+                : 'Chave própria deste aparelho (SHA-256 do certificado):\n${key['sha256']}',
+                style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 12),
+            const Text('Componentes de terceiros', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text('Compilador Java ECJ (Eclipse, EPL-2.0) · D8/R8 e apksig (Android, Apache-2.0) · '
+                'aapt2 e android.jar (AOSP, Apache-2.0).'),
+          ]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => showLicensePage(context: ctx, applicationName: 'Criador de Apps IA'),
+            child: const Text('Licenças'),
+          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar')),
+        ],
+      ),
+    );
+  }
+
+  final _scaffold = GlobalKey<ScaffoldState>();
+  final _search = TextEditingController();
+  bool _az = false; // false = mais recentes primeiro
+
+  Future<void> _aiCreate() async {
+    final p = await Navigator.push<AppProject>(context, MaterialPageRoute(builder: (_) => const AiCreateScreen()));
+    if (p != null && mounted) await _open(p);
+  }
+
+  Future<void> _assistant(AppProject p) async {
+    final r = await openAiAssistant(context, p);
+    if (r == AiAssistantResult.appliedAndTest && mounted) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => BuildScreen(project: p, autoStart: true)));
+    }
+    _load();
+  }
+
+  /// Folha de opções do projeto (como "Project Settings" do Sketchware Pro).
+  Future<void> _options(AppProject p) async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        Widget item(String value, IconData icon, String title, {Color? color}) => ListTile(
+              leading: Icon(icon, color: color),
+              title: Text(title, style: TextStyle(color: color)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(ctx, value),
+            );
+        return SafeArea(
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('Configurações do projeto', style: Theme.of(ctx).textTheme.titleLarge),
+              ),
+              item('open', Icons.tune, 'Abrir e editar o projeto'),
+              item('build', Icons.android, 'Gerar APK'),
+              item('ai', Icons.auto_fix_high, 'Assistente IA (arrumar, ajustar, testar)'),
+              item('share', Icons.history, 'Backup do projeto (.json)'),
+              item('dup', Icons.copy, 'Duplicar projeto'),
+              item('del', Icons.delete_outline, 'Excluir projeto', color: Theme.of(ctx).colorScheme.error),
+            ]),
+          ),
+        );
+      },
+    );
+    if (v == null || !mounted) return;
+    switch (v) {
+      case 'open':
+        await _open(p);
+      case 'build':
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => BuildScreen(project: p)));
+      case 'ai':
+        await _assistant(p);
+      default:
+        await _menu(p, v);
+    }
+  }
+
+  Widget _drawer() {
+    final cs = Theme.of(context).colorScheme;
+    Widget item(IconData icon, String title, VoidCallback onTap) => ListTile(
+          leading: Icon(icon),
+          title: Text(title),
+          onTap: () {
+            Navigator.pop(context);
+            onTap();
+          },
+        );
+    return Drawer(
+      child: SafeArea(
+        child: ListView(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            child: Row(children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset('assets/icon.png', width: 40, height: 40, errorBuilder: (_, _, _) => Icon(Icons.apps, color: cs.primary, size: 40)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text('Criador de Apps IA', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: cs.primary)),
+              ),
+            ]),
+          ),
+          item(Icons.auto_awesome, 'Criar app com IA', _aiCreate),
+          item(Icons.key, 'Configurar IA (chave de API)', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiSettingsScreen()))),
+          item(Icons.restore_page_outlined, 'Projetos do Sketchware (.swb)', _sketchware),
+          item(Icons.file_open_outlined, 'Importar projeto (.json)', _import),
+          item(Icons.key_outlined, 'Chave de assinatura dos APKs',
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SigningScreen()))),
+          item(Icons.settings_outlined, 'Configurações', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
+          item(Icons.info_outline, 'Sobre', _about),
+          const Divider(indent: 16, endIndent: 16),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+            child: Text('Sem internet você cria e gera APK normalmente. A IA só entra quando você pede.',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final q = _search.text.trim().toLowerCase();
+    final list = _projects == null
+        ? null
+        : (_projects!
+            .where((p) => q.isEmpty || p.name.toLowerCase().contains(q) || p.packageName.toLowerCase().contains(q))
+            .toList()
+          ..sort((a, b) => _az ? a.name.toLowerCase().compareTo(b.name.toLowerCase()) : b.updatedAt.compareTo(a.updatedAt)));
+    return Scaffold(
+      key: _scaffold,
+      drawer: _drawer(),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _newApp,
+        icon: const Icon(Icons.add),
+        label: const Text('Novo projeto'),
+      ),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: [
+          // barra de busca arredondada (como no Sketchware Pro)
+          Material(
+            color: cs.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(32),
+            child: Row(children: [
+              IconButton(tooltip: 'Menu', icon: const Icon(Icons.menu), onPressed: () => _scaffold.currentState?.openDrawer()),
+              Expanded(
+                child: TextField(
+                  controller: _search,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    hintText: 'Buscar projetos…',
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                  ),
+                ),
+              ),
+              if (_search.text.isNotEmpty)
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => setState(() => _search.clear()),
+                )
+              else
+                const Padding(padding: EdgeInsets.only(right: 14), child: Icon(Icons.search)),
+            ]),
+          ),
+          const SizedBox(height: 20),
+          // saudação (ideia de layout: telas iniciais limpas de IDEs modernas)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [cs.primary, cs.tertiary],
+                  ),
+                ),
+                child: Icon(Icons.widgets_rounded, color: cs.onPrimary, size: 28),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('O que vamos criar hoje?',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3)),
+                  const SizedBox(height: 2),
+                  Text(
+                      _projects == null
+                          ? 'Apps Android nativos, com blocos e IA'
+                          : '${_projects!.length} projeto(s) · apps Android nativos, com blocos e IA',
+                      style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+                ]),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 18),
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(
+                child: _QuickTile(
+                  icon: Icons.auto_awesome,
+                  title: 'Criar app com IA',
+                  subtitle: 'Descreva; você revisa antes de salvar',
+                  highlight: true,
+                  onTap: _aiCreate,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _QuickTile(
+                  icon: Icons.settings_backup_restore_rounded,
+                  title: 'Restaurar projetos',
+                  subtitle: 'Sketchware (.swb e pastas)',
+                  onTap: _sketchware,
+                ),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
+            const SizedBox(width: 4),
+            Expanded(
+                child: Text('Projetos recentes',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+            IconButton(
+              tooltip: _az ? 'Ordem: A-Z' : 'Ordem: mais recentes',
+              icon: Icon(_az ? Icons.sort_by_alpha : Icons.schedule),
+              onPressed: () => setState(() => _az = !_az),
+            ),
+          ]),
+          if (list == null)
+            const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+          else if (list.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                  q.isNotEmpty ? 'Nenhum projeto com "$q".' : 'Nenhum app ainda. Toque em "Novo projeto" ou em "Criar app com IA".',
+                  textAlign: TextAlign.center),
+            )
+          else
+            for (final p in list)
+              Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  onTap: () => _open(p),
+                  onLongPress: () => _options(p),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                    child: Row(children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(width: 52, height: 52, child: appLogo(p)),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(p.name,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis),
+                          const SizedBox(height: 2),
+                          Text('${p.screens.length} tela(s) - ${p.versionName} (${p.versionCode})',
+                              style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+                          Text(p.packageName,
+                              style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ]),
+                      ),
+                      IconButton(
+                        tooltip: 'Opções do projeto',
+                        icon: const Icon(Icons.expand_more),
+                        onPressed: () => _options(p),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Atalho grande da tela inicial.
+class _QuickTile extends StatelessWidget {
+  const _QuickTile({required this.icon, required this.title, required this.subtitle, required this.onTap, this.highlight = false});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bg = highlight ? cs.primaryContainer : cs.surfaceContainerHigh;
+    final fg = highlight ? cs.onPrimaryContainer : cs.onSurface;
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: highlight ? cs.primary : cs.secondaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 22, color: highlight ? cs.onPrimary : cs.onSecondaryContainer),
+            ),
+            const SizedBox(height: 12),
+            Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: fg)),
+            const SizedBox(height: 2),
+            Text(subtitle, style: TextStyle(fontSize: 12, color: fg.withValues(alpha: 0.75))),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _NewAppSheet extends StatefulWidget {
+  const _NewAppSheet();
+
+  @override
+  State<_NewAppSheet> createState() => _NewAppSheetState();
+}
+
+class _NewAppSheetState extends State<_NewAppSheet> {
+  final _name = TextEditingController(text: 'Meu app');
+  final _pkg = TextEditingController(text: AppProject.defaultPackage('Meu app'));
+  final _verName = TextEditingController(text: '1.0');
+  final _verCode = TextEditingController(text: '1');
+  bool _pkgEdited = false;
+  int _color = 0xFF3F51B5;
+  AppTemplate _tpl = appTemplates.first;
+  String? _err;
+
+  static const _colors = [
+    0xFF3F51B5, 0xFF2196F3, 0xFF009688, 0xFF4CAF50, 0xFFFF9800, 0xFFF44336, 0xFFE91E63, 0xFF9C27B0, 0xFF795548, 0xFF212121,
+  ];
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _pkg.dispose();
+    _verName.dispose();
+    _verCode.dispose();
+    super.dispose();
+  }
+
+  void _create() {
+    final n = _name.text.trim().isEmpty ? 'Meu app' : _name.text.trim();
+    final pkg = _pkg.text.trim();
+    final code = int.tryParse(_verCode.text.trim());
+    if (!AppProject.validPackage.hasMatch(pkg)) {
+      setState(() => _err = 'Pacote inválido. Use minúsculas e pontos, ex.: com.meusapps.app');
+      return;
+    }
+    if (code == null || code < 1) {
+      setState(() => _err = 'Código da versão precisa ser um número (1, 2, 3…).');
+      return;
+    }
+    final p = _tpl.build(n)
+      ..packageName = pkg
+      ..versionName = _verName.text.trim().isEmpty ? '1.0' : _verName.text.trim()
+      ..versionCode = code
+      ..color = _color;
+    Navigator.pop(context, p);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Novo projeto', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
+                TextField(
+                  key: const ValueKey('novoNome'),
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: 'Nome do app'),
+                  onChanged: (v) {
+                    if (!_pkgEdited) _pkg.text = AppProject.defaultPackage(v.trim().isEmpty ? 'Meu app' : v.trim());
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const ValueKey('novoPacote'),
+                  controller: _pkg,
+                  decoration: const InputDecoration(labelText: 'Pacote (package)', helperText: 'Identifica o app no celular. Não mude depois de publicar.'),
+                  onChanged: (_) => _pkgEdited = true,
+                ),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(child: TextField(controller: _verName, decoration: const InputDecoration(labelText: 'Versão (nome)'))),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(controller: _verCode, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Versão (código)')),
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                const Text('Cor do app:'),
+                const SizedBox(height: 6),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final c in _colors)
+                    InkWell(
+                      onTap: () => setState(() => _color = c),
+                      customBorder: const CircleBorder(),
+                      child: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: Color(c),
+                        child: c == _color ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
+                      ),
+                    ),
+                ]),
+                const SizedBox(height: 12),
+                const Text('Começar com:'),
+                RadioGroup<AppTemplate>(
+                  groupValue: _tpl,
+                  onChanged: (v) => setState(() => _tpl = v!),
+                  child: Column(children: [
+                    for (final t in appTemplates)
+                      RadioListTile<AppTemplate>(dense: true, value: t, title: Text(t.title), subtitle: Text(t.description)),
+                  ]),
+                ),
+              ]),
+            ),
+            if (_err != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_err!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+            const SizedBox(height: 8),
+            FilledButton(onPressed: _create, child: const Text('Criar')),
+          ]),
+        ),
+      ),
+    );
+  }
+}

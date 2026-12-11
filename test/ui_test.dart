@@ -1,0 +1,886 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:criador_apps_ia/main.dart';
+import 'package:criador_apps_ia/models/app_project.dart';
+import 'package:criador_apps_ia/models/blocks.dart';
+import 'package:criador_apps_ia/widgets/action_list.dart';
+import 'package:criador_apps_ia/widgets/block_translation_page.dart';
+import 'package:criador_apps_ia/widgets/blocks_ui.dart';
+import 'package:criador_apps_ia/models/templates.dart';
+import 'package:criador_apps_ia/screens/build_screen.dart';
+import 'package:criador_apps_ia/screens/screen_editor.dart';
+import 'package:criador_apps_ia/services/ai_service.dart';
+import 'package:criador_apps_ia/services/codegen.dart';
+import 'package:criador_apps_ia/services/storage.dart';
+import 'package:criador_apps_ia/widgets/phone_preview.dart';
+import 'package:criador_apps_ia/widgets/save_action.dart';
+import 'package:criador_apps_ia/widgets/more_block_page.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory tmp;
+
+  setUpAll(() async {
+    tmp = Directory.systemTemp.createTempSync('criador_test');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => tmp.path,
+    );
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    await Storage.instance.init();
+    await AiService.instance.load();
+  });
+
+  tearDownAll(() => tmp.deleteSync(recursive: true));
+
+  /// Deixa IO real (arquivos) terminar entre frames.
+  Future<void> settle(WidgetTester t) async {
+    for (var i = 0; i < 8; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await t.pumpAndSettle();
+  }
+
+  /// Arrasta um item da paleta (não há mais "tocar para adicionar").
+  Future<void> paletteDrop(WidgetTester t, Finder from, Offset to) async {
+    if (from.evaluate().isEmpty) {
+      // a paleta é uma lista preguiçosa: rola até o item aparecer
+      await t.scrollUntilVisible(from, 60,
+          scrollable: find.byWidget(t.widget(find.ancestor(of: find.text('Layouts'), matching: find.byType(Scrollable)).first)));
+      await t.pumpAndSettle();
+    }
+    final g = await t.startGesture(t.getCenter(from));
+    await g.moveBy(const Offset(30, 0));
+    await t.pump();
+    await g.moveTo(to);
+    await t.pump();
+    await g.moveTo(to + const Offset(0, 1));
+    await t.pump();
+    await g.up();
+    await settle(t);
+  }
+
+  /// Toca numa propriedade do painel (a lista é horizontal e preguiçosa).
+  Future<void> propTap(WidgetTester t, String label) async {
+    final f = find.text(label);
+    // a lista de propriedades é a única que rola na horizontal
+    final row = find.descendant(of: find.byKey(const ValueKey('propList')), matching: find.byType(Scrollable)).first;
+    if (f.evaluate().isEmpty) {
+      await t.drag(row, const Offset(4000, 0)); // volta ao começo
+      await t.pumpAndSettle();
+    }
+    if (f.evaluate().isEmpty) await t.scrollUntilVisible(f, 80, scrollable: row);
+    await t.ensureVisible(f.first);
+    await t.pumpAndSettle();
+    await t.tap(f.first);
+    await settle(t);
+  }
+
+  Future<void> big(WidgetTester t) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.5;
+    addTearDown(t.view.reset);
+  }
+
+  testWidgets('preview de todos os modelos sem erro', (t) async {
+    await big(t);
+    for (final tpl in appTemplates) {
+      final p = tpl.build('Teste');
+      for (final s in p.screens) {
+        await t.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: SizedBox(width: 240, child: PhonePreview(project: p, screen: s))))));
+        expect(t.takeException(), isNull, reason: '${tpl.id}/${s.name}');
+      }
+    }
+  });
+
+  testWidgets('criar app, abrir tela, adicionar componente e ação', (t) async {
+    await big(t);
+    await big(t);
+    await t.runAsync(() async {
+      await t.pumpWidget(const CriadorApp());
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Criar app com IA'), findsOneWidget);
+
+    await t.tap(find.text('Novo projeto'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Contador'));
+    await t.pump();
+    await t.tap(find.text('Criar'));
+    await settle(t);
+    expect(find.text('Telas'), findsOneWidget);
+
+    await t.tap(find.text('main · tela inicial'));
+    await t.pumpAndSettle();
+    expect(find.byType(ScreenEditor), findsOneWidget);
+    expect(find.text('Widgets'), findsOneWidget);
+
+    // arrasta o Botão da paleta para a tela: entra e fica selecionado
+    await paletteDrop(t, find.descendant(of: find.byType(Draggable<Object>), matching: find.text('Button')),
+        t.getCenter(find.byType(PhonePreview)));
+    final bar = find.textContaining('  ·  Button');
+    expect(bar, findsOneWidget);
+    final id = (t.widget<Text>(bar).data ?? '').split('  ·  ').first;
+
+    // propriedade "texto" pela barra
+    await propTap(t, 'Texto');
+    await t.enterText(find.byType(TextField).last, 'Enviar');
+    await t.tap(find.byKey(const ValueKey('textOk')));
+    await settle(t);
+    expect(find.text('ENVIAR'), findsOneWidget);
+
+    // aba Eventos -> evento do botão novo
+    await t.tap(find.widgetWithText(Tab, 'Eventos'));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('$id · Ao tocar'), 200, scrollable: find.byType(Scrollable).last);
+    await t.tap(find.text('$id · Ao tocar'));
+    await settle(t);
+    expect(find.text('Gerar blocos com IA'), findsOneWidget);
+    await t.tap(find.text('Adicionar ação ou bloco'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mostrar mensagem rápida'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, 'Olá!');
+    await t.tap(find.text('Salvar ação'));
+    await t.pumpAndSettle();
+    expect(find.text('Mensagem: "Olá!"'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('tela inicial: busca e opções do projeto (como Sketchware Pro)', (t) async {
+    await big(t);
+    await t.runAsync(() async {
+      await Storage.instance.save(appTemplates.first.build('Zebra Busca'));
+      await Storage.instance.save(appTemplates.first.build('Abelha Busca'));
+    });
+    await t.runAsync(() async {
+      await t.pumpWidget(const CriadorApp());
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Restaurar projetos'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'zebra');
+    await t.pumpAndSettle();
+    expect(find.text('Zebra Busca'), findsOneWidget);
+    expect(find.text('Abelha Busca'), findsNothing);
+    await t.tap(find.byTooltip('Opções do projeto').first);
+    await t.pumpAndSettle();
+    expect(find.text('Configurações do projeto'), findsOneWidget);
+    expect(find.text('Assistente IA (arrumar, ajustar, testar)'), findsOneWidget);
+    expect(find.text('Excluir projeto'), findsOneWidget);
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Menu'));
+    await t.pumpAndSettle();
+    expect(find.text('Configurar IA (chave de API)'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Configurações: app settings, aparência e ícone de salvar sem salvamento automático', (t) async {
+    await big(t);
+    final pr = appTemplates.first.build('Salvar Manual');
+    await t.runAsync(() => Storage.instance.save(pr));
+    await t.runAsync(() async {
+      await t.pumpWidget(const CriadorApp());
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Menu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Configurações'));
+    await t.pumpAndSettle();
+    expect(find.text('Gerenciadores'), findsOneWidget);
+    expect(find.text('Bibliotecas locais'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('set:app')));
+    await t.pumpAndSettle();
+    expect(find.text('Formato do nome do backup'), findsOneWidget);
+    // desliga o salvamento automático
+    await t.runAsync(() async {
+      await t.tap(find.byKey(const ValueKey('opt:autoSave')));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pumpAndSettle();
+    expect(Storage.instance.autoSave, isFalse);
+    // formato do backup
+    await t.tap(find.byKey(const ValueKey('opt:backupName')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('backupField')), r'$projectName-$versionCode');
+    await t.pumpAndSettle();
+    expect(find.textContaining('Meu App-1.criadorapp.json'), findsOneWidget);
+    await t.runAsync(() async {
+      await t.tap(find.text('Salvar'));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pumpAndSettle();
+    expect(Storage.instance.backupFileName(pr), 'Salvar Manual-${pr.versionCode}');
+    // aparência
+    await t.tap(find.byKey(const ValueKey('opt:theme')));
+    await t.pumpAndSettle();
+    await t.runAsync(() async {
+      await t.tap(find.byKey(const ValueKey('theme:dark')));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pumpAndSettle();
+    expect(Theme.of(t.element(find.text('Configurações do app'))).brightness, Brightness.dark);
+
+    // mudança sem salvar: ponto no ícone; salvar grava
+    await t.runAsync(() => Storage.instance.changed(pr));
+    await t.pump();
+    expect(Storage.instance.isUnsaved(pr), isTrue);
+    await t.runAsync(() async {
+      await t.pumpWidget(MaterialApp(home: Scaffold(appBar: AppBar(actions: [SaveAction(project: pr)]))));
+    });
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Salvar (há mudanças não salvas)'), findsOneWidget);
+    await t.runAsync(() async {
+      await t.tap(find.byKey(const ValueKey('saveProject')));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await t.pumpAndSettle();
+    expect(Storage.instance.isUnsaved(pr), isFalse);
+    expect(find.text('Projeto salvo.'), findsOneWidget);
+    // volta ao padrão para os outros testes
+    await t.runAsync(() async {
+      await Storage.instance.setSetting('autoSave', null);
+      await Storage.instance.setSetting('theme', null);
+      await Storage.instance.setSetting('backupName', null);
+    });
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('tela de build mostra avisos', (t) async {
+    await big(t);
+    final p = appTemplates.first.build('X');
+    p.packageName = 'invalido';
+    await t.pumpWidget(MaterialApp(home: BuildScreen(project: p)));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Pacote inválido'), findsOneWidget);
+    expect(find.text('Gerar APK'), findsOneWidget);
+  });
+
+  testWidgets('arrastar na tela: mover, trazer novo e excluir', (t) async {
+    await big(t);
+    final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Arrastar');
+    final sc = p.screens.first;
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    final ids0 = sc.components.map((c) => c.id).toList();
+    final preview = find.byType(PhonePreview);
+    Finder targets() => find.descendant(of: preview, matching: find.byType(DragTarget<Object>));
+
+    Future<void> drag(Finder from, Offset to, {bool longPress = true}) async {
+      if (from.evaluate().isEmpty) {
+        await t.scrollUntilVisible(from, 60,
+            scrollable: find.byWidget(t.widget(find.ancestor(of: find.text('Layouts'), matching: find.byType(Scrollable)).first)));
+        await t.pumpAndSettle();
+      }
+      final g = await t.startGesture(t.getCenter(from));
+      if (longPress) await t.pump(const Duration(milliseconds: 700));
+      await g.moveBy(const Offset(30, 0)); // para o lado (paleta) / começa o arraste
+      await t.pump();
+      await g.moveTo(to);
+      await t.pump();
+      await g.moveTo(to + const Offset(0, 1));
+      await t.pump();
+      await g.up();
+      await settle(t);
+    }
+
+    // move o último componente para o topo da tela
+    final last = ids0.last;
+    final firstBox = t.getRect(targets().first);
+    await drag(targets().at(ids0.length - 1), firstBox.topCenter + const Offset(0, 2));
+    expect(sc.components.first.id, last, reason: sc.components.map((c) => c.id).join(','));
+
+    // arrasta "Campo de texto" da paleta lateral para o topo
+    final n = sc.components.length;
+    await drag(find.descendant(of: find.byType(Draggable<Object>), matching: find.text('EditText')),
+        t.getRect(targets().first).topCenter + const Offset(0, 2),
+        longPress: false);
+    expect(sc.components.length, n + 1);
+    expect(sc.components.first.type, CompType.input);
+    final novo = sc.components.first.id;
+
+    // segura e arrasta para a lixeira (aparece embaixo)
+    final g = await t.startGesture(t.getCenter(targets().first));
+    await t.pump(const Duration(milliseconds: 700));
+    await g.moveBy(const Offset(0, 5));
+    await t.pump();
+    final trash = t.getCenter(find.text('Solte aqui para excluir'));
+    await g.moveTo(trash);
+    await t.pump();
+    await g.moveTo(trash + const Offset(1, 0));
+    await t.pump();
+    await g.up();
+    await settle(t);
+    expect(sc.components.length, n);
+    expect(sc.components.any((c) => c.id == novo), isFalse);
+  });
+
+  testWidgets('layouts: Linear (H) com componente dentro e aviso de excluir some', (t) async {
+    await big(t);
+    final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Linear');
+    final sc = p.screens.first;
+    final n = sc.components.length;
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    Finder pal(String s) => find.descendant(of: find.byType(Draggable<Object>), matching: find.text(s));
+    // Linear (H) entra no fim e fica selecionado; o Button tocado depois vai para dentro dele
+    Finder tgts() => find.descendant(of: find.byType(PhonePreview), matching: find.byType(DragTarget<Object>));
+    final lastBox = t.getRect(tgts().last);
+    await paletteDrop(t, pal('Linear(H)'), lastBox.bottomCenter - const Offset(0, 3));
+    expect(sc.components.length, n + 1);
+    final row = sc.components.last;
+    expect(row.type, CompType.linearH);
+    // alvo vazio dentro do Linear(H): DragTarget mais interno dentro do componente "row"
+    final inner = find.descendant(
+        of: find.ancestor(of: find.byWidgetPredicate((w) => w is Draggable && w.data == row), matching: find.byType(DragTarget<Object>)).first,
+        matching: find.byType(DragTarget<Object>));
+    await paletteDrop(t, pal('Button'), t.getCenter(inner.last));
+    expect(sc.components.length, n + 1);
+    expect(row.children.map((c) => c.type), [CompType.button]);
+    expect(sc.find(row.children.first.id), isNotNull);
+
+    // excluir pela lixeira e conferir que o aviso some sozinho
+    final s0 = sc.components.length;
+    final rowBox = find.descendant(of: find.byType(PhonePreview), matching: find.byType(DragTarget<Object>));
+    final g = await t.startGesture(t.getCenter(rowBox.first));
+    await t.pump(const Duration(milliseconds: 700));
+    await g.moveBy(const Offset(0, 5));
+    await t.pump();
+    final trash = t.getCenter(find.text('Solte aqui para excluir'));
+    await g.moveTo(trash);
+    await t.pump();
+    await g.moveTo(trash + const Offset(1, 0));
+    await t.pump();
+    await g.up();
+    await settle(t);
+    expect(sc.components.length, s0 - 1);
+    expect(find.text('Desfazer'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+    expect(find.text('Desfazer'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('paleta: criar um widget, coleção e arrastar para a tela', (t) async {
+    await big(t);
+    final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Colecao');
+    final sc = p.screens.first;
+    final n = sc.components.length;
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('createWidget')));
+    await settle(t);
+    await t.enterText(find.widgetWithText(TextField, 'Nome na coleção'), 'Botão azul');
+    await t.tap(find.text('Criar'));
+    await settle(t);
+    // abriu a aba Coleção com o widget salvo
+    final item = find.descendant(of: find.byType(Draggable<Object>), matching: find.text('Botão azul'));
+    expect(item, findsOneWidget);
+    // tocar não adiciona nada (só arrastar)
+    await t.tap(item);
+    await settle(t);
+    expect(sc.components.length, n);
+    final tgts = find.descendant(of: find.byType(PhonePreview), matching: find.byType(DragTarget<Object>));
+    await paletteDrop(t, item, t.getRect(tgts.first).topCenter + const Offset(0, 2));
+    expect(sc.components.length, n + 1);
+    expect(sc.components.first.type, CompType.button);
+    // colocar outra cópia: id novo, sem repetir
+    await paletteDrop(t, item, t.getRect(tgts.first).topCenter + const Offset(0, 2));
+    expect(sc.components.length, n + 2);
+    expect(sc.components[0].id == sc.components[1].id, isFalse);
+    // volta para os widgets
+    await t.tap(find.byKey(const ValueKey('paletteTab0')));
+    await settle(t);
+    expect(find.text('Layouts'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('painel de propriedades: Básico, Recentes, Eventos, Ver tudo e Converter', (t) async {
+    await big(t);
+    final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Props');
+    final sc = p.screens.first;
+    final c = sc.all.firstWhere((x) => x.type == CompType.text);
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    await t.tap(find.descendant(of: find.byType(PhonePreview), matching: find.text(c.text)).first);
+    await settle(t);
+    expect(find.text('Básico'), findsOneWidget);
+    // Ver tudo → Rotação
+    await t.tap(find.byKey(const ValueKey('seeAll')));
+    await settle(t);
+    await t.tap(find.text('Rotação').last);
+    await settle(t);
+    await t.enterText(find.byKey(const ValueKey('numField')), '15');
+    await t.tap(find.byKey(const ValueKey('numOk')));
+    await settle(t);
+    expect(c.rotation, 15);
+    Navigator.of(t.element(find.text('Rotação').last)).pop();
+    await settle(t);
+    // aparece em Recentes
+    await t.tap(find.byKey(const ValueKey('propTab1')));
+    await settle(t);
+    expect(find.text('Rotação'), findsOneWidget);
+    expect(find.text('Largura'), findsNothing);
+    // Tamanho do texto: janela compacta (não ocupa a tela toda) e atalhos
+    await t.tap(find.byKey(const ValueKey('propTab0')));
+    await settle(t);
+    await propTap(t, 'Tamanho do texto');
+    // balão pequeno: largura fixa, menos de 40% da altura, com exemplo do texto
+    final box = t.getSize(find.descendant(of: find.byKey(const ValueKey('propDialog')), matching: find.byType(Material)).first);
+    expect(box.height, lessThan(t.view.physicalSize.height / t.view.devicePixelRatio * 0.4));
+    expect(find.descendant(of: find.byKey(const ValueKey('numPreview')), matching: find.text(c.text)), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('numField')), '19');
+    await t.tap(find.byKey(const ValueKey('numPlus')));
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('numOk')));
+    await settle(t);
+    expect(c.textSize, 20);
+    // Converter TextView → Button
+    await propTap(t, 'Converter');
+    await t.tap(find.textContaining('(Button)').first);
+    await settle(t);
+    expect(c.type, CompType.button);
+    // Margem com um valor por lado (como no Sketchware): desmarca "todos os lados"
+    await propTap(t, 'Margem');
+    await t.tap(find.byKey(const ValueKey('sidesAll')));
+    await t.pump();
+    await t.enterText(find.byKey(const ValueKey('side:1')), '20');
+    await t.tap(find.byKey(const ValueKey('sidesOk')));
+    await settle(t);
+    expect(c.marginSides, [8, 20, 8, 8]);
+    expect(CodeGen.layout(p, sc), contains('android:layout_marginTop="20dp"'));
+    // Gravidade com caixas: fim + centro vertical
+    await propTap(t, 'Gravidade');
+    await t.tap(find.byKey(const ValueKey('grav:end')));
+    await t.tap(find.byKey(const ValueKey('grav:center_vertical')));
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('gravOk')));
+    await settle(t);
+    expect(c.align, 'end|center_vertical');
+    expect(CodeGen.layout(p, sc), contains('android:gravity="end|center_vertical"'));
+    // Altura: match_parent
+    await propTap(t, 'Altura');
+    await t.tap(find.byKey(const ValueKey('choice:match')));
+    await settle(t);
+    expect(c.height, -1);
+    expect(CodeGen.layout(p, sc), contains('android:layout_height="match_parent"'));
+    // Eventos do botão
+    await t.tap(find.byKey(const ValueKey('propTab2')));
+    await settle(t);
+    expect(find.text(EventType.click.label), findsOneWidget);
+    expect(CodeGen.layout(p, sc), contains('android:rotation="15"'));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('blocos: adicionar pela paleta e editar valor', (t) async {
+    await big(t);
+    final p = appTemplates.first.build('Blocos');
+    final sc = p.screens.first;
+    sc.vars.add(ScreenVar(kind: VarKind.number, name: 'pontos'));
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    await t.tap(find.text('Eventos'));
+    await settle(t);
+    await t.tap(find.text('Ao abrir a tela'));
+    await settle(t);
+    await t.tap(find.text('Adicionar ação ou bloco'));
+    await settle(t);
+    await t.tap(find.text('Blocos (peças de encaixar)'));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('cat:Componentes')));
+    await settle(t);
+    await t.tap(find.text('mensagem rápida'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'Olá blocos');
+    await t.tap(find.text('Pronto'));
+    await settle(t);
+    expect(sc.onOpen.single.block!.op, 'doToast');
+    expect(sc.onOpen.single.block!.params.first, 'Olá blocos');
+    expect(find.byType(BlockView), findsWidgets);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('meus blocos: criar bloco novo à mão e usar', (t) async {
+    await big(t);
+    final p = appTemplates.first.build('Meus');
+    final sc = p.screens.first;
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    await t.tap(find.text('Eventos'));
+    await settle(t);
+    await t.tap(find.text('Ao abrir a tela'));
+    await settle(t);
+    await t.tap(find.text('Adicionar ação ou bloco'));
+    await settle(t);
+    await t.tap(find.text('Blocos (peças de encaixar)'));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('cat:Meus blocos')));
+    await settle(t);
+    await t.tap(find.text('Novo bloco'));
+    await settle(t);
+    Finder field(String label) => find.widgetWithText(TextField, label);
+    await t.enterText(field('Nome (no código)'), 'avisar');
+    await t.enterText(field('Texto do bloco'), 'avisar %s');
+    await t.ensureVisible(field('Código Java'));
+    await t.pumpAndSettle();
+    await t.enterText(field('Código Java'), 'Toast.makeText(getApplicationContext(), {0}, Toast.LENGTH_LONG).show();');
+    await t.pump();
+    await t.ensureVisible(find.text('Salvar bloco'));
+    await t.tap(find.text('Salvar bloco'));
+    await settle(t);
+    expect(p.customBlocks.single.name, 'avisar');
+    await t.tap(find.text('avisar'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'Oi');
+    await t.tap(find.text('Pronto'));
+    await settle(t);
+    expect(sc.onOpen.single.block!.op, 'avisar');
+    expect(CodeGen.activity(p, sc), contains('Toast.makeText(getApplicationContext(), "Oi", Toast.LENGTH_LONG).show();'));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('seletor de telas: View / Custom View e criar Custom View', (t) async {
+    await big(t);
+    final p = appTemplates.first.build('Telas');
+    final sc = p.screens.first;
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    await t.tap(find.text('${sc.name}.xml').last);
+    await settle(t);
+    expect(find.text('${sc.activity}.java'), findsOneWidget);
+    await t.tap(find.text('Custom View'));
+    await settle(t);
+    await t.tap(find.text('Nova Custom View'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).last, 'item contato');
+    await t.tap(find.text('Criar'));
+    await settle(t);
+    expect(p.customViews.single.name, 'itemcontato');
+    expect(find.text('Custom View'), findsWidgets);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('More Block: criar com variáveis e usar na paleta', (t) async {
+    await big(t);
+    final p = appTemplates.first.build('Mais');
+    final sc = p.screens.first;
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    await t.tap(find.text('Eventos'));
+    await settle(t);
+    await t.tap(find.text('Novo More Block'));
+    await settle(t);
+    await t.enterText(find.byKey(const ValueKey('mbName')), 'saudar');
+    await settle(t);
+    Future<void> addPart(String key, String name) async {
+      await t.ensureVisible(find.byKey(ValueKey(key)));
+      await t.tap(find.byKey(ValueKey(key)));
+      await settle(t);
+      await t.enterText(find.descendant(of: find.byKey(const ValueKey('propDialog')), matching: find.byType(TextField)), name);
+      await t.tap(find.byKey(const ValueKey('textOk')));
+      await settle(t);
+    }
+
+    await addPart('mbAdd:b', 'nome');
+    await addPart('mbAdd:label', 'com');
+    await addPart('mbAdd:s', 'texto');
+    Future<void> top() async {
+      await t.drag(find.byType(ListView).first, const Offset(0, 3000));
+      await settle(t);
+    }
+
+    await top();
+    // mover o texto "com" para o fim e trazer de volta
+    await t.tap(find.byKey(const ValueKey('mbPart1')));
+    await settle(t);
+    await t.tap(find.text('Mover para a direita'));
+    await settle(t);
+    await top();
+    await t.tap(find.byKey(const ValueKey('mbPart2')));
+    await settle(t);
+    await t.tap(find.text('Mover para a esquerda'));
+    await settle(t);
+    await top();
+    // renomear o parâmetro
+    await t.tap(find.byKey(const ValueKey('mbPart0')));
+    await settle(t);
+    await t.tap(find.text('Renomear'));
+    await settle(t);
+    await t.enterText(find.descendant(of: find.byKey(const ValueKey('propDialog')), matching: find.byType(TextField)), 'ligado');
+    await t.tap(find.byKey(const ValueKey('textOk')));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('mbSave')));
+    await settle(t);
+    expect(sc.funcs.single.spec, 'saudar %b.ligado com %s.texto');
+    expect(sc.funcs.single.returns, '');
+    expect(CodeGen.problems(p), isEmpty);
+    // abriu o corpo do More Block: usa o bloco na paleta (categoria More Blocks)
+    await t.tap(find.text('Adicionar ação ou bloco'));
+    await settle(t);
+    await t.tap(find.text('Blocos (peças de encaixar)'));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('cat:More Blocks')));
+    await settle(t);
+    expect(find.byType(BlockView), findsWidgets);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('More Block que devolve valor: paleta de valores e "devolver"', (t) async {
+    await big(t);
+    final p = appTemplates.first.build('Devolve');
+    final sc = p.screens.first;
+    final f = ScreenFunc(name: 'dobro', spec: 'dobro %d.x', returns: 'd');
+    sc.funcs.add(f);
+    // na paleta de valores aparece o More Block; na de peças do corpo aparece o "devolver" de número
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(body: BlockPalette(screen: sc, project: p, reporter: true, args: moreBlockArgs(f), onPick: (_) {}))));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('cat:More Blocks')));
+    await settle(t);
+    expect(find.text('dobro'), findsOneWidget);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: BlockPalette(screen: sc, project: p, args: moreBlockArgs(f), onPick: (_) {}))));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('cat:More Blocks')));
+    await settle(t);
+    expect(find.text('devolver'), findsOneWidget);
+    // corpo: devolver x * 2; uso: mensagem com dobro de 21
+    f.actions.add(AppAction.ofBlock(Block(op: 'funcReturnNum', params: [
+      Block(op: '*', params: [Block(op: 'getArg', spec: 'x', type: 'd'), '2'])
+    ])));
+    sc.onOpen.add(AppAction.ofBlock(Block(op: 'doToast', params: [Block.func('dobro %d.x', returns: 'd')..params[0] = '21'])));
+    expect(CodeGen.problems(p), isEmpty);
+    final j = CodeGen.activity(p, sc);
+    expect(j, contains('public double _dobro(final double _x) {'));
+    expect(j, contains('if (true) return (_x * 2);'));
+    expect(j, contains('_fmt(_dobro(21))'));
+    // "devolver" fora de More Block é avisado
+    sc.onOpen.add(AppAction.ofBlock(Block(op: 'funcReturnNum', params: ['1'])));
+    expect(CodeGen.problems(p).join(), contains('só funciona dentro de um More Block'));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('paleta: busca e coleção de blocos', (t) async {
+    await big(t);
+    final p = appTemplates.first.build('Coleção');
+    final sc = p.screens.first;
+    sc.onOpen.add(AppAction.ofBlock(Block(op: 'doToast', params: ['guardado'])));
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    await t.tap(find.text('Eventos'));
+    await settle(t);
+    await t.tap(find.text('Ao abrir a tela'));
+    await settle(t);
+    // segurar a peça -> salvar na coleção
+    await t.longPress(find.byType(BlockView).first);
+    await settle(t);
+    await t.tap(find.text('Salvar na coleção'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).last, 'meu aviso');
+    await t.tap(find.text('Salvar'));
+    await settle(t);
+    expect(Storage.instance.collection.first['name'], 'meu aviso');
+    // usa da coleção
+    await t.tap(find.text('Adicionar ação ou bloco'));
+    await settle(t);
+    await t.tap(find.text('Blocos (peças de encaixar)'));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('cat:Coleção')));
+    await settle(t);
+    expect(find.text('meu aviso'), findsOneWidget);
+    await t.tap(find.byType(BlockView).last);
+    await settle(t);
+    if (find.text('Pronto').evaluate().isNotEmpty) {
+      await t.tap(find.text('Pronto'));
+      await settle(t);
+    }
+    expect(sc.onOpen.length, 2);
+    expect(sc.onOpen.last.block!.params.first, 'guardado');
+    // busca
+    await t.tap(find.text('Adicionar ação ou bloco'));
+    await settle(t);
+    await t.tap(find.text('Blocos (peças de encaixar)'));
+    await settle(t);
+    await t.enterText(find.widgetWithText(TextField, 'Buscar…'), 'arquivo');
+    await settle(t);
+    expect(find.byType(BlockView), findsWidgets);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('editor de blocos: paleta embaixo, arrastar, código, desfazer e coleção editável', (t) async {
+    await big(t);
+    final p = appTemplates.first.build('Arrastar');
+    final sc = p.screens.first;
+    sc.onOpen
+      ..clear()
+      ..add(AppAction.ofBlock(Block(op: 'doToast', params: ['oi'])));
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    await t.tap(find.text('Eventos'));
+    await settle(t);
+    await t.tap(find.text('Ao abrir a tela'));
+    await settle(t);
+    // botão da peça abre a paleta embaixo
+    await t.tap(find.byKey(const ValueKey('paletteFab')));
+    await settle(t);
+    expect(find.byType(BlockPalette), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('cat:Controle')));
+    await settle(t);
+    // segura e arrasta um bloco da paleta até o fim da pilha
+    final from = find.descendant(of: find.byType(BlockPalette), matching: find.byType(BlockView)).first;
+    final to = find.byType(DragTarget<Block>).last;
+    final g = await t.startGesture(t.getCenter(from));
+    await t.pump(const Duration(milliseconds: 300));
+    await g.moveTo(t.getCenter(to) + const Offset(0, 4));
+    await t.pump();
+    await g.moveTo(t.getCenter(to));
+    await t.pump();
+    await g.up();
+    await settle(t);
+    expect(sc.onOpen.length, 2);
+    // código dos blocos
+    await t.tap(find.byTooltip('Ver código dos blocos'));
+    await settle(t);
+    expect(find.text('Code Viewer'), findsOneWidget);
+    expect(find.textContaining('Toast'), findsWidgets);
+    await t.pageBack();
+    await settle(t);
+    // desfazer / refazer
+    await t.tap(find.byTooltip('Desfazer'));
+    await settle(t);
+    expect(sc.onOpen.length, 1);
+    await t.tap(find.byTooltip('Refazer'));
+    await settle(t);
+    expect(sc.onOpen.length, 2);
+    // salvar a pilha toda na coleção e editar os comandos lá
+    await t.longPress(find.descendant(of: find.byType(ActionListEditor).first, matching: find.byType(BlockView)).first);
+    await settle(t);
+    await t.tap(find.text('Salvar daqui para baixo na coleção'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).last, 'pilha');
+    await t.tap(find.text('Salvar'));
+    await settle(t);
+    expect(Storage.instance.collectionActions(0).length, 2);
+    await t.tap(find.byTooltip('Minha coleção de blocos'));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('coll:0')));
+    await settle(t);
+    await t.longPress(find.descendant(of: find.byType(ActionListEditor).first, matching: find.byType(BlockView)).first);
+    await settle(t);
+    await t.tap(find.text('Excluir'));
+    await settle(t);
+    expect(Storage.instance.collectionActions(0).length, 1);
+    // adicionar variável pela paleta
+    await t.pageBack();
+    await settle(t);
+    await t.pageBack();
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('cat:Variáveis')));
+    await settle(t);
+    final before = sc.vars.length;
+    await t.tap(find.byKey(const ValueKey('addVar')));
+    await settle(t);
+    await t.enterText(find.byType(TextField).last, 'pontos');
+    await t.tap(find.text('Adicionar'));
+    await settle(t);
+    expect(sc.vars.length, before + 1);
+    expect(sc.vars.last.kind, VarKind.number);
+    await t.tap(find.text('Adicionar variável personalizada'));
+    await settle(t);
+    final dlg = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    await t.enterText(dlg.at(1), 'File');
+    await t.enterText(dlg.at(2), 'arquivo');
+    await t.enterText(dlg.at(3), 'new File("a.txt")');
+    await t.tap(find.text('Adicionar'));
+    await settle(t);
+    expect(sc.vars.last.declaration, 'private File arquivo = new File("a.txt");');
+    expect(t.takeException(), isNull);
+  });
+
+  test('tradução dos blocos: automática e validação dos encaixes', () {
+    expect(autoTranslateSpec('copy dir path %s to path %s'), 'copiar pasta caminho %s para caminho %s');
+    expect(autoTranslateSpec('rename file path %s to %s'), 'renomear arquivo caminho %s para %s');
+    expect(looksEnglish('copy dir path %s to path %s'), isTrue);
+    expect(looksEnglish('repetir %d'), isFalse);
+    expect(checkBlockLabel('a %s b %d', 'x %s y %d'), isNull);
+    expect(checkBlockLabel('a %s b %d', 'x %d y %s'), isNotNull);
+    expect(checkBlockLabel('a %s', 'x'), isNotNull);
+  });
+
+  testWidgets('tradução dos blocos: muda o texto da peça, não o código', (t) async {
+    await big(t);
+    final p = appTemplates.first.build('Tradução');
+    blockLabels.clear();
+    await t.pumpWidget(MaterialApp(home: BlockTranslationPage(project: p)));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'mensagem rápida');
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('tr:doToast')));
+    await settle(t);
+    final f = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    await t.enterText(f, 'mensagem curta');
+    await t.tap(find.text('Salvar'));
+    await settle(t);
+    expect(find.text('Mantenha os encaixes na ordem: %s'), findsNothing);
+    expect(find.textContaining('encaixe'), findsWidgets); // erro: falta o %s
+    await t.enterText(f, 'aviso rápido %s');
+    await t.tap(find.text('Salvar'));
+    await settle(t);
+    expect(blockLabels['doToast'], 'aviso rápido %s');
+    expect(Block(op: 'doToast', params: ['oi']).render(), 'aviso rápido [oi]');
+    blockLabels.clear();
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('menu da tela: código-fonte e editor XML direto', (t) async {
+    await big(t);
+    final p = appTemplates.first.build('Xml');
+    final sc = p.screens.first;
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    await t.tap(find.byIcon(Icons.more_vert).first);
+    await settle(t);
+    await t.tap(find.text('Mostrar código-fonte'));
+    await settle(t);
+    expect(find.text('Code Viewer'), findsOneWidget);
+    expect(find.text('${sc.activity}.java'), findsOneWidget);
+    await t.pageBack();
+    await settle(t);
+    await t.tap(find.byIcon(Icons.more_vert).first);
+    await settle(t);
+    await t.tap(find.text('Editor XML direto'));
+    await settle(t);
+    final f = find.byKey(const ValueKey('xmlField'));
+    final xml = (t.widget(f) as TextField).controller!.text;
+    final first = sc.components.first;
+    expect(xml, contains('@+id/${first.id}'));
+    // layout livre: a raiz não tem padding; insere logo depois da tag da raiz
+    await t.enterText(f, xml.replaceFirst(
+        '    android:orientation="vertical">', '    android:orientation="vertical">\n<TextView android:id="@+id/novo_texto" android:text="Feito no XML" />'));
+    await settle(t);
+    await t.tap(find.byTooltip('Desfazer'));
+    await settle(t);
+    expect((t.widget(f) as TextField).controller!.text, xml);
+    await t.tap(find.byTooltip('Refazer'));
+    await settle(t);
+    await t.tap(find.byTooltip('Salvar'));
+    await settle(t);
+    expect(sc.components.first.id, 'novo_texto');
+    expect(sc.components.first.text, 'Feito no XML');
+    expect(sc.components[1].id, first.id);
+    await t.pageBack();
+    await settle(t);
+    expect(find.text('Sair sem salvar?'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+}

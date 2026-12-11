@@ -1,0 +1,657 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/app_project.dart';
+import '../models/blocks.dart';
+import 'prompt_sanitizer.dart';
+
+enum AiTask {
+  createApp('Criar um app completo'),
+  editScreen('Melhorar uma tela'),
+  javaCode('Escrever código Java para uma ação'),
+  explainError('Explicar e corrigir erro de compilação'),
+  newBlock('Criar um bloco novo'),
+  blocks('Montar blocos para um evento'),
+  assistant('Ajustar o projeto (assistente)'),
+  missingBlocks('Criar os blocos que faltam no app');
+
+  const AiTask(this.label);
+  final String label;
+}
+
+class AiException implements Exception {
+  AiException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Empresas de IA aceitas. Claude usa a API própria; as outras usam o formato
+/// "compatível com OpenAI" (chat/completions), que ChatGPT, Gemini, DeepSeek, Groq,
+/// OpenRouter, Ollama e LM Studio entendem.
+enum AiProvider {
+  claude('Claude (Anthropic)', 'https://api.anthropic.com/v1', 'console.anthropic.com', true),
+  openai('ChatGPT (OpenAI)', 'https://api.openai.com/v1', 'platform.openai.com', true),
+  gemini('Gemini (Google)', 'https://generativelanguage.googleapis.com/v1beta/openai', 'aistudio.google.com', true),
+  deepseek('DeepSeek', 'https://api.deepseek.com/v1', 'platform.deepseek.com', true),
+  groq('Groq', 'https://api.groq.com/openai/v1', 'console.groq.com', true),
+  openrouter('OpenRouter (vários modelos)', 'https://openrouter.ai/api/v1', 'openrouter.ai', true),
+  local('IA no computador (Ollama / LM Studio)', 'http://192.168.0.10:11434/v1', 'ollama.com', false),
+  custom('Outra (compatível com OpenAI)', 'https://', '', false);
+
+  const AiProvider(this.label, this.baseUrl, this.site, this.needsKey);
+  final String label;
+  final String baseUrl;
+  final String site;
+  final bool needsKey;
+
+  static AiProvider from(String? v) => AiProvider.values.firstWhere((p) => p.name == v, orElse: () => AiProvider.claude);
+}
+
+/// IA integrada. Você usa a SUA chave de API; ela fica guardada só neste aparelho
+/// (armazenamento seguro) e nunca vai no texto dos pedidos.
+class AiService extends ChangeNotifier {
+  AiService._();
+  static final AiService instance = AiService._();
+
+  static const _version = '2026-10-21';
+  final _secure = const FlutterSecureStorage();
+  final _http = http.Client();
+
+  AiProvider provider = AiProvider.claude;
+  String baseUrl = AiProvider.claude.baseUrl;
+  String model = 'claude-opus-5-5';
+  String effort = 'medium';
+  bool hasKey = false;
+
+  /// Quando ligado, a IA já prepara sozinha o que faltar (blocos desconhecidos) ao abrir um projeto.
+  /// Nada é aplicado sem o criador revisar.
+  bool autoFill = true;
+
+  /// Chave de cada empresa guardada separada (a do Claude mantém o nome antigo).
+  String _keyName(AiProvider p) => p == AiProvider.claude ? 'claude_api_key' : 'ai_key_${p.name}';
+  String get _kKey => _keyName(provider);
+
+  bool get isReady => hasKey || !provider.needsKey;
+  bool get isClaude => provider == AiProvider.claude;
+
+  /// Compatibilidade: endereço completo usado antes (Claude).
+  String get endpoint => isClaude ? '$baseUrl/messages' : '$baseUrl/chat/completions';
+
+  Future<void> load() async {
+    final sp = await SharedPreferences.getInstance();
+    provider = AiProvider.from(sp.getString('ai_provider'));
+    final old = sp.getString('ai_endpoint'); // versão anterior guardava o endereço completo
+    baseUrl = sp.getString('ai_base_${provider.name}') ??
+        (old != null && isClaude ? old.replaceFirst(RegExp(r'/messages/?$'), '') : provider.baseUrl);
+    model = sp.getString('ai_model_${provider.name}') ?? (isClaude ? sp.getString('ai_model') ?? model : '');
+    effort = sp.getString('ai_effort') ?? effort;
+    autoFill = sp.getBool('ai_auto_fill') ?? true;
+    await _loadKey();
+  }
+
+  Future<void> _loadKey() async {
+    try {
+      hasKey = ((await _secure.read(key: _kKey)) ?? '').isNotEmpty;
+    } catch (_) {
+      hasKey = false;
+    }
+    notifyListeners();
+  }
+
+  /// Troca de empresa: carrega o endereço, o modelo e a chave guardados para ela.
+  Future<void> setProvider(AiProvider p) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString('ai_provider', p.name);
+    provider = p;
+    baseUrl = sp.getString('ai_base_${p.name}') ?? p.baseUrl;
+    model = sp.getString('ai_model_${p.name}') ?? (p == AiProvider.claude ? 'claude-opus-5-5' : '');
+    await _loadKey();
+  }
+
+  Future<void> saveSettings({String? baseUrl, String? model, String? effort, bool? autoFill}) async {
+    final sp = await SharedPreferences.getInstance();
+    if (autoFill != null) await sp.setBool('ai_auto_fill', this.autoFill = autoFill);
+    if (baseUrl != null) {
+      await sp.setString('ai_base_${provider.name}', this.baseUrl = baseUrl.trim().replaceFirst(RegExp(r'/+$'), ''));
+    }
+    if (model != null) await sp.setString('ai_model_${provider.name}', this.model = model.trim());
+    if (effort != null) await sp.setString('ai_effort', this.effort = effort);
+    notifyListeners();
+  }
+
+  /// Lista os modelos disponíveis na conta (GET /models).
+  Future<List<String>> listModels() async {
+    final key = (await _secure.read(key: _kKey)) ?? '';
+    if (provider.needsKey && key.isEmpty) throw AiException('Coloque a chave primeiro.');
+    final http.Response res;
+    try {
+      res = await _http.get(Uri.parse('$baseUrl/models'), headers: _headers(key)).timeout(const Duration(seconds: 30));
+    } on SocketException {
+      throw AiException('Sem conexão com ${Uri.tryParse(baseUrl)?.host ?? baseUrl}.');
+    } on TimeoutException {
+      throw AiException('Demorou demais para responder.');
+    } on FormatException {
+      throw AiException('Endereço inválido.');
+    }
+    if (res.statusCode != 200) throw AiException(_httpError(res));
+    final j = jsonDecode(utf8.decode(res.bodyBytes));
+    final data = j is Map ? (j['data'] ?? j['models']) : j;
+    final out = <String>[
+      for (final m in (data as List? ?? const []))
+        if (m is Map) '${m['id'] ?? m['name'] ?? ''}'.replaceFirst('models/', '') else '$m',
+    ]..removeWhere((e) => e.isEmpty);
+    out.sort();
+    return out;
+  }
+
+  Map<String, String> _headers(String key) => isClaude
+      ? {
+          'content-type': 'application/json',
+          'x-api-key': key,
+          'anthropic-version': _version,
+          if (Uri.tryParse(baseUrl)?.host == 'api.anthropic.com') 'anthropic-beta': 'server-side-fallback-2026-07-01',
+        }
+      : {
+          'content-type': 'application/json',
+          if (key.isNotEmpty) 'authorization': 'Bearer $key',
+          if (provider == AiProvider.openrouter) 'x-title': 'Criador de Apps IA',
+        };
+
+  /// Mensagem de erro da empresa (formato OpenAI, Anthropic ou Google).
+  static String? _apiMessage(http.Response res) {
+    try {
+      var j = jsonDecode(utf8.decode(res.bodyBytes));
+      if (j is List && j.isNotEmpty) j = j.first;
+      final e = j is Map ? (j['error'] ?? j['message']) : null;
+      final m = e is Map ? (e['message'] ?? e['code']) : e;
+      final t = m?.toString().trim();
+      return t == null || t.isEmpty ? null : (t.length > 300 ? '${t.substring(0, 300)}…' : t);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Tipo de "limite" num erro 429: sem crédito/cota, pedido grande demais para o plano, ou muitos pedidos seguidos.
+  static String _limitKind(String? msg) {
+    final m = (msg ?? '').toLowerCase();
+    final lim = RegExp(r'limit:?\s*([0-9,]+).*?requested:?\s*([0-9,]+)').firstMatch(m);
+    if (lim != null) {
+      final l = int.tryParse(lim.group(1)!.replaceAll(',', '')) ?? 0, r = int.tryParse(lim.group(2)!.replaceAll(',', '')) ?? 0;
+      if (l > 0 && r > l) return 'large';
+    }
+    if (RegExp(r'rate limit|try again in|too many requests|per minute|requests per').hasMatch(m) && !m.contains('exceeded your current quota')) return 'rate';
+    if (RegExp(r'quota|credit|billing|insufficient|balance|payment|exceeded your current').hasMatch(m)) return 'quota';
+    if (RegExp(r'too large|request size|context length|reduce the length').hasMatch(m)) return 'large';
+    return 'rate';
+  }
+
+  String _httpError(http.Response res) {
+    final msg = _apiMessage(res);
+    final extra = msg == null ? '' : '\n\nMensagem de ${provider.label}: $msg';
+    return switch (res.statusCode) {
+      401 => 'Chave de API inválida.$extra',
+      402 => 'Sua conta da API de ${provider.label} está sem crédito.$extra',
+      403 => 'Sem permissão para este modelo.$extra',
+      404 => 'Endereço ou modelo não encontrado.$extra',
+      413 => 'O pedido ficou grande demais para o plano deste modelo. Escolha outro modelo ou faça um pedido menor.$extra',
+      429 => switch (_limitKind(msg)) {
+          'quota' => 'Sua conta da API de ${provider.label} está sem crédito ou sem cota. '
+              'A assinatura do site/app (ex.: Claude Pro, ChatGPT Plus, Gemini) é cobrada à parte e não vale para a API: '
+              'veja créditos e limites em ${provider.site}.$extra',
+          'large' => 'O pedido é maior que o limite por minuto do seu plano neste modelo ($model). '
+              'Escolha um modelo com limite maior (ou outra empresa) em Configurar IA.$extra',
+          _ => 'Muitos pedidos em pouco tempo: é o limite por minuto da API de ${provider.label} (não o do site/app). '
+              'Aguarde um minuto e tente de novo.$extra',
+        },
+      529 || 503 => 'Serviço sobrecarregado. Tente de novo.$extra',
+      _ => 'Erro ${res.statusCode}: ${msg ?? 'falha na API'}',
+    };
+  }
+
+  Future<void> saveKey(String key) async {
+    await _secure.write(key: _kKey, value: key.trim());
+    hasKey = key.trim().isNotEmpty;
+    notifyListeners();
+  }
+
+  Future<void> clearKey() async {
+    await _secure.delete(key: _kKey);
+    hasKey = false;
+    notifyListeners();
+  }
+
+  // ===========================================================================
+  Future<Map<String, dynamic>> run(AiTask task, String request, {String? context}) async {
+    final key = (await _secure.read(key: _kKey)) ?? '';
+    if (provider.needsKey && key.isEmpty) throw AiException('Coloque a chave de API de ${provider.label} em Configurar IA.');
+
+    final user = StringBuffer()
+      ..writeln('Tarefa: ${task.label}.')
+      ..writeln(_rules(task))
+      ..writeln()
+      ..writeln('Pedido do criador:')
+      ..writeln(PromptSanitizer.redactText(request.trim()));
+    if (context != null && context.trim().isNotEmpty) {
+      user
+        ..writeln()
+        ..writeln('Contexto (projeto atual, sem dados de conta):')
+        ..writeln('<<<')
+        ..writeln(PromptSanitizer.redactText(context))
+        ..writeln('>>>');
+    }
+    if (model.trim().isEmpty) throw AiException('Escolha o modelo em Configurar IA.');
+    final system = 'Você é o assistente do "Criador de Apps IA", que gera apps Android nativos (Java, sem bibliotecas extras) '
+        'a partir de telas, componentes e ações visuais. Responda só com o JSON pedido, em português do Brasil.';
+    return isClaude ? _runClaude(task, key, system, user.toString()) : _runOpenAi(task, key, system, user.toString());
+  }
+
+  Future<http.Response> _post(String url, String key, String body) async {
+    if (PromptSanitizer.containsSecret(body)) {
+      throw AiException('Envio bloqueado: o pedido parecia conter uma senha, token ou chave. Remova-a do texto.');
+    }
+    try {
+      for (var tentativa = 0;; tentativa++) {
+        final res = await _http.post(Uri.parse(url), headers: _headers(key), body: body).timeout(const Duration(minutes: 4));
+        // limite por minuto: espera o tempo pedido pela empresa e tenta de novo (até 2 vezes)
+        if (res.statusCode == 429 && tentativa < 2 && _limitKind(_apiMessage(res)) == 'rate') {
+          final inMsg = RegExp(r'try again in ([0-9.]+)s').firstMatch(_apiMessage(res) ?? '');
+          final wait = int.tryParse(res.headers['retry-after'] ?? '') ??
+              (inMsg == null ? (tentativa == 0 ? 8 : 20) : (double.tryParse(inMsg.group(1)!) ?? 8).ceil());
+          if (wait <= 30) {
+            await Future<void>.delayed(Duration(seconds: wait < 1 ? 1 : wait));
+            continue;
+          }
+        }
+        return res;
+      }
+    } on SocketException {
+      throw AiException('Sem conexão com ${Uri.tryParse(url)?.host ?? url}.');
+    } on TimeoutException {
+      throw AiException('A IA demorou demais. Tente um pedido menor.');
+    } on FormatException {
+      throw AiException('Endereço da API inválido.');
+    }
+  }
+
+  Future<Map<String, dynamic>> _runClaude(AiTask task, String key, String system, String user) async {
+    final isAnthropic = Uri.tryParse(baseUrl)?.host == 'api.anthropic.com';
+    final body = jsonEncode({
+      'model': model,
+      'max_tokens': 16000,
+      'system': system,
+      'messages': [
+        {'role': 'user', 'content': user},
+      ],
+      'output_config': {
+        'effort': effort,
+        'format': {'type': 'json_schema', 'schema': _schema(task)},
+      },
+      if (isAnthropic) 'fallbacks': 'default',
+    });
+    final res = await _post('$baseUrl/messages', key, body);
+    if (res.statusCode != 200) throw AiException(_httpError(res));
+    final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    if (j['stop_reason'] == 'refusal') throw AiException('A IA recusou o pedido. Reformule.');
+    if (j['stop_reason'] == 'max_tokens') throw AiException('Resposta grande demais. Peça algo menor.');
+    final text = (j['content'] as List)
+        .whereType<Map>()
+        .where((b) => b['type'] == 'text')
+        .map((b) => '${b['text']}')
+        .join();
+    return _json(text);
+  }
+
+  /// Formato de resposta que a empresa/modelo aceitou (índice em formats), para não repetir pedidos recusados.
+  static final _formatOk = <String, int>{};
+
+  /// ChatGPT, Gemini, DeepSeek, Groq, OpenRouter, Ollama, LM Studio...
+  /// Tenta o formato JSON com esquema; se a empresa não aceitar, pede JSON simples
+  /// (com o esquema no texto) e, por fim, sem nenhum formato.
+  Future<Map<String, dynamic>> _runOpenAi(AiTask task, String key, String system, String user) async {
+    final schema = _schema(task);
+    final withSchema = '$user\n\nResponda SOMENTE com um objeto JSON neste esquema (JSON Schema):\n${jsonEncode(schema)}';
+    final formats = <Map<String, dynamic>?>[
+      {
+        'type': 'json_schema',
+        'json_schema': {'name': 'resposta', 'strict': true, 'schema': schema},
+      },
+      {'type': 'json_object'},
+      null,
+    ];
+    String? lastError;
+    final memo = '$baseUrl|$model';
+    for (final f in formats.skip((_formatOk[memo] ?? 0).clamp(0, formats.length - 1))) {
+      final body = jsonEncode({
+        'model': model,
+        'messages': [
+          {'role': 'system', 'content': system},
+          {'role': 'user', 'content': f != null && f['type'] == 'json_schema' ? user : withSchema},
+        ],
+        'response_format': ?f,
+      });
+      final res = await _post('$baseUrl/chat/completions', key, body);
+      if (res.statusCode == 400 || res.statusCode == 422) {
+        lastError = _httpError(res);
+        _formatOk[memo] = formats.indexOf(f) + 1; // não tenta mais este formato (menos pedidos = menos limite)
+        continue; // formato não aceito: tenta o próximo
+      }
+      if (res.statusCode != 200) throw AiException(_httpError(res));
+      final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final choice = (j['choices'] as List?)?.firstOrNull as Map?;
+      final msg = choice?['message'] as Map?;
+      if (msg?['refusal'] != null) throw AiException('A IA recusou o pedido. Reformule.');
+      if (choice?['finish_reason'] == 'length') throw AiException('Resposta grande demais. Peça algo menor.');
+      final content = msg?['content'];
+      final text = content is List ? content.whereType<Map>().map((c) => '${c['text'] ?? ''}').join() : '${content ?? ''}';
+      return _fill(_json(text), schema);
+    }
+    throw AiException(lastError ?? 'A IA não aceitou o pedido.');
+  }
+
+  /// Aceita JSON puro ou dentro de ```json ... ```.
+  static Map<String, dynamic> _json(String text) {
+    var t = text.trim();
+    final fence = RegExp(r'```(?:json)?\s*([\s\S]*?)```').firstMatch(t);
+    if (fence != null) t = fence.group(1)!.trim();
+    final a = t.indexOf('{'), b = t.lastIndexOf('}');
+    if (a >= 0 && b > a) t = t.substring(a, b + 1);
+    try {
+      return jsonDecode(t) as Map<String, dynamic>;
+    } catch (_) {
+      throw AiException('A resposta não veio em JSON válido. Tente de novo ou use um modelo mais forte.');
+    }
+  }
+
+  /// Modelos sem esquema podem esquecer campos: completa com valores vazios.
+  static Map<String, dynamic> _fill(Map<String, dynamic> m, Map<String, dynamic> schema) {
+    final props = (schema['properties'] as Map?) ?? const {};
+    for (final e in props.entries) {
+      if (m.containsKey(e.key)) continue;
+      m[e.key] = switch ((e.value as Map)['type']) {
+        'string' => '',
+        'number' => 0,
+        'boolean' => false,
+        'array' => <Object>[],
+        _ => <String, dynamic>{},
+      };
+    }
+    return m;
+  }
+
+  Future<bool> test() async {
+    final r = await run(AiTask.javaCode, 'Mostre um Toast dizendo "Conexão ok".');
+    return '${r['code']}'.isNotEmpty;
+  }
+
+  // ===========================================================================
+  // Regras e formatos
+  // ===========================================================================
+  static final _model = '''
+Modelo do app:
+- Telas: name (minúsculas, letras/números/_; a primeira é "main"), title, components, onOpen (ações ao abrir).
+- Componentes (id único na tela, minúsculas/_ ex.: "nome", "botao_salvar"; não use "raiz"):
+  ${CompType.values.map((t) => '"${t.name}" = ${t.label}').join('; ')}.
+  Campos: text (texto; para "web" é a URL inicial), hint (dica do campo), textSize (sp), bold, color e background
+  ("#RRGGBB" ou "" para padrão; botão usa background como cor), align (start|center|end, ou combinação com "|"
+  de start/end/center/center_horizontal/top/bottom/center_vertical, ex.: "center_vertical|end"),
+  items (lista: um item por linha), saveItems (lista guardada no aparelho), height (dp; 0 = automático/ocupar o resto;
+  -1 = match_parent). paddingSides/marginSides (opcionais) = [esquerda, cima, direita, baixo] em dp, quando os lados diferem.
+  Layouts linearH (lado a lado), linearV (um embaixo do outro) e scrollV (rolagem) guardam componentes em children;
+  padding = espaço interno (dp); weight (dentro de linearH) divide a largura, ex.: 1. Sem layout: children [].
+- Eventos: button/text -> "click"; checkbox/toggle -> "change"; list -> "itemClick".
+- Ações (type) e campos usados:
+${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}": ${t.label} (${t.fields.join(', ')})').join('\n')}
+  target = id do componente; screen = nome da tela; key = nome do valor salvo/número; number = número.
+  ifCond: cond em ${conditions.keys.join('|')}; compara text com text2; then/otherwise = ações (sem outro if dentro).
+  java: Java 8 que compila dentro de um método da Activity (sem imports; use nomes completos ex. java.util.Locale).
+  Pode usar os componentes pelo id (ex.: nome.getText().toString()) e os auxiliares _num(String), _fmt(double), _prefs.
+  Não existem Firebase nem bibliotecas externas. RequestNetwork só existe se a tela tiver um componente (vars) kind
+  "requestNetwork"; sem ele não use _x_request_listener. Para internet/API prefira o bloco httpRequest ("internet método … ao responder"; dentro dele httpResponse, httpCode,
+  httpError, httpOk) e jsonValue para ler a resposta (caminho como "choices.0.message.content"). Nunca escreva chaves de API.
+- Marcadores em textos: {id} = texto do campo/estado; {num:nome} = número; {salvo:chave} = valor salvo; {item} = item tocado.
+- Prefira ações visuais; use "java" só quando não der com elas. Cores agradáveis, textos curtos em português.''';
+
+  String _rules(AiTask t) => switch (t) {
+        AiTask.createApp => '$_model\n'
+            'Crie o app completo pedido: name, color ("#RRGGBB"), darkTheme, screens. '
+            'Use campos vazios ("", 0, false, []) quando não se aplicarem. summary: o que o app faz, em 2 frases.',
+        AiTask.editScreen => '$_model\n'
+            'Devolva a tela inteira já melhorada conforme o pedido (mesmo name), mantendo o que já funciona. '
+            'summary: o que mudou.',
+        AiTask.javaCode => 'Escreva Java 8 para colar numa ação "Código Java" de uma Activity Android '
+            '(android.app.Activity, sem AppCompat). Sem imports: use nomes completos fora de android.widget/view/os/content/app. '
+            'Componentes da tela estão no contexto e podem ser usados pelo id. code: só o código; explanation: curto.',
+        AiTask.explainError => 'O contexto tem o log de compilação (ECJ/aapt2) e o código gerado. '
+            'Explique em português simples o que está errado e como corrigir no editor (qual tela/componente/ação). '
+            'summary curto; issues com where, message e fix; fixedCode: se o erro for numa ação Java, o código corrigido; senão "".',
+        AiTask.newBlock => '$_newBlockRules\nCrie UM bloco novo que faça o pedido. explanation: como usar, curto.',
+        AiTask.blocks => '$_blocksRules\n'
+            'Monte os blocos (em ordem) que fazem o pedido no evento indicado no contexto. Prefira os blocos existentes; '
+            'se faltar algum, crie em newBlocks (mesmas regras de bloco novo) e use pelo name. '
+            'Variáveis/componentes não visuais que precisar e não existirem: crie em newVars. summary: o que os blocos fazem.',
+        AiTask.assistant => _assistantRules,
+        AiTask.missingBlocks => '$_newBlockRules\n'
+            'O projeto usa blocos que este app ainda não conhece (vieram do Sketchware ou de outra versão). '
+            'O contexto lista cada um: name (use EXATAMENTE este name), spec (use EXATAMENTE este texto, com os mesmos '
+            'parâmetros na mesma ordem), type (mantenha) e onde aparece. Escreva o java de cada um para que faça o '
+            'mesmo que no Sketchware. Parâmetros %m.xxx que não estão na lista acima chegam como texto cru '
+            '(o id do componente ou o valor escolhido). Se não souber fazer algum, deixe-o fora da lista. '
+            'blocks: os blocos criados, cada um com explanation curta; summary: o que foi criado.',
+      };
+
+  static String get _assistantRules => '''
+$_model
+- Layouts (como no Sketchware): "linearH" (Linear horizontal), "linearV" (Linear vertical) e "scrollV" (rolagem vertical)
+  guardam outros componentes em "children". Campos deles: padding (dp), align, background, height (0 = automático).
+  Dentro de linearH use "weight" (ex.: 1) para dividir a largura. Ids continuam únicos na tela toda.
+- Ações podem ser blocos: {"type":"block","block":{"op":...,"p":[valores ou blocos],"s1":[ações dentro],"s2":[senão]}}.
+  Blocos existentes (op | texto | tipo):
+${blockDefs.map((d) => '${d.op} | ${d.spec} | "${d.type}"').join('\n')}
+- Blocos novos do projeto ficam em "customBlocks": {name, spec, type, java, color}. Regras:
+$_newBlockRules
+- Variáveis da tela ficam em "vars" (kind em ${VarKind.values.map((k) => k.name).join('|')}, name, extra).
+- More Blocks da tela ficam em "funcs": {name, spec (ex.: "dobro %d.x"), returns ('' nada | b | d | s), actions}.
+  Dentro do corpo, os parâmetros são lidos com {"op":"getArg","spec":"x"}; se returns não for vazio, termine com
+  funcReturnNum / funcReturnStr / funcReturnBool (do mesmo tipo). Para chamar: {"op":"definedFunc","spec":"<spec igual>","type":"<returns ou espaço>","p":[valores]}.
+- Recursos extras do projeto (como no Sketchware Pro), use quando faltar algo:
+  "javaFiles": {"Nome.java": "código"} classes Java próprias (pacote do app se não declarar package);
+  "resFiles": {"drawable/cartao.xml": "<shape …>"} recursos XML próprios (pasta/nome.xml, nome minúsculo):
+     drawable (shape com corners/gradient/stroke, vector, selector, layer-list), color, anim, xml, menu, values (colors.xml…).
+     Use-os em "bgImage" (fundo por drawable, só o nome) e em "text" de image (só o nome), ou em customAttrs ("@drawable/nome", "@color/nome").
+     Se o log do build disser "resource drawable/X not found", crie o drawable X em resFiles ou troque a referência;
+  "useAndroidx": true liga AppCompat/Material (necessário para TabLayout, BottomNavigationView, TextInputLayout, SwipeRefreshLayout e temas Material);
+  customAttrs aceita android:…, app:… e style (app: e ?attr/… só com useAndroidx), ex.: {"style":"?attr/materialButtonOutlinedStyle"};
+  Telas: "rootScroll": true faz a tela inteira rolar; "background": cor ARGB da tela; "imports": ["pacote.Classe"] = linhas import no Java da tela;
+  "activityEvents": {"onBackPressed"|"onStart"|"onResume"|"onPause"|"onStop"|"onDestroy": [ações]} = eventos da tela
+  (onBackPressed com ações substitui o voltar padrão; use finish() para fechar). Eventos de componente também: longClick (toque longo,
+  botões/textos/imagens/layouts), textChange (campo de texto; argumento charSeq = texto atual). Layouts (linear/card) aceitam click.
+  O Java da tela já tem showMessage(String), getDip(int), getLocationX/Y(View), getRandom(min,max), getDisplayWidthPixels()/HeightPixels().
+  "permissions": ["android.permission.CAMERA", ...] permissões além das automáticas;
+  "manifestApp": XML acrescentado dentro de <application> (service, receiver, meta-data…);
+  "manifestTop": XML acrescentado dentro de <manifest> (uses-feature, queries…).
+  Fontes e assets aparecem só pelo nome: use-as (fonte no bloco setTypeface; assets em getAssets().open("nome")).
+
+Você é o assistente do projeto e tem liberdade para arrumar e ajustar: corrigir erros (o contexto pode ter o log do build),
+ajustar tamanhos, alinhamentos e cores, reorganizar com layouts, criar blocos novos, criar variáveis, trocar ações e código Java.
+Siga as permissões do pedido: o que não foi permitido, não mude. Mantenha o que já funciona e os mesmos ids sempre que possível.
+Nada é aplicado sem o criador revisar e aprovar.
+Resposta:
+- summary: o que você fez, em 1 a 3 frases.
+- changes: lista curta das mudanças (uma por item, ex.: "main: botão salvar ficou maior").
+- projectJson: o projeto INTEIRO, como texto JSON no mesmo formato do contexto, já com as mudanças.
+  Não mude id, packageName, versionName, versionCode nem icon. Nunca coloque chaves, senhas ou tokens.
+- materials: lista (pode ser vazia) de materiais do aparelho para trazer ao projeto: {"ref": exatamente a ref da lista
+  "Materiais achados no aparelho", "as": nome no projeto (imagem/fonte: nome_minusculo; XML: "drawable/nome.xml"; Java: "Nome.java")}.
+  Quando faltar uma imagem, fonte, drawable ou classe e houver material que sirva, prefira trazê-lo em vez de criar do zero;
+  adapte ao projeto (ids, pacote, blocos ou javaFiles). Se nada servir, crie você mesmo e deixe materials vazio.''';
+
+  static final _newBlockRules = '''
+Bloco novo (peça de encaixar, gera Java 8 dentro de um método da Activity android.app.Activity, sem imports;
+use nomes completos fora de android.widget/view/os/content/app/java.util):
+- name: identificador (letras, números, _; começa com letra; ex.: mostrarAlerta). Não repita nomes de blocos existentes.
+- spec: texto do bloco em português com os parâmetros: %s texto, %d número, %b condição,
+  %m.view componente, %m.textview componente com texto, %m.edittext campo, %m.listview lista, %m.varStr/%m.varInt/%m.varBool variável,
+  %m.listStr lista de textos, %m.activity tela, %m.color cor. Ex.: "alerta título %s mensagem %s".
+- type: " " comando; "c" comando com encaixe (blocos dentro); "s" valor texto; "d" valor número (double); "b" condição.
+- java: código com {0}, {1}... no lugar de cada parâmetro (na ordem do spec) e {s1} onde entram os blocos de dentro (tipo "c").
+  Os valores chegam como expressões Java já prontas (texto entre aspas, número double, componente pelo id).
+  Comandos terminam com ";". Blocos de valor são UMA expressão (sem ";"). Para contexto use NomeDaTela.this ou getApplicationContext().''';
+
+  static String get _blocksRules => '''
+Blocos disponíveis (op | texto | tipo: " " comando, c/e com encaixe, f final, s texto, d número, b condição):
+${blockDefs.map((d) => '${d.op} | ${d.spec} | "${d.type}"').join('\n')}
+${customBlockDefs.isEmpty ? '' : 'Blocos do projeto ("Meus blocos"):\n${customBlockDefs.values.map((d) => '${d.op} | ${d.spec} | "${d.type}"').join('\n')}'}
+Cada bloco da resposta: op e args (um valor por parâmetro do texto, na ordem; strings).
+- Valor digitado: o texto puro (ex.: "Olá", "10", "true"; cor "#RRGGBB"; visibilidade VISIBLE/GONE).
+- Escolhas %m: o nome do componente/variável/tela (sem "=").
+- Bloco de valor encaixado: "=op(arg1, arg2)" (ex.: "=getText(nome)", "=stringJoin(Olá , =getText(nome))");
+  use aspas em args com vírgula ou parênteses: "=stringJoin("a, b", c)".
+- Variável: "=var:nome". Argumento do evento: "=arg:position" ou "=arg:isChecked".
+- inside: blocos dentro do encaixe (tipos c/e: "então"); otherwise: "senão" (só ifElse). Use [] quando não tiver.
+${_varKinds()}
+$_newBlockRules''';
+
+  static String _varKinds() =>
+      'newVars: kind em ${VarKind.values.map((k) => '"${k.name}" (${k.label})').join(', ')}; name; extra ("" ou nome do arquivo de Dados salvos).';
+
+  static Map<String, dynamic> _obj(Map<String, dynamic> props) =>
+      {'type': 'object', 'properties': props, 'required': props.keys.toList(), 'additionalProperties': false};
+  static Map<String, dynamic> _arr(Map<String, dynamic> items) => {'type': 'array', 'items': items};
+  static const _s = {'type': 'string'};
+  static const _n = {'type': 'number'};
+  static const _b = {'type': 'boolean'};
+
+  static Map<String, dynamic> _action({required bool withBranches}) => _obj({
+        'type': {'type': 'string', 'enum': ActionType.values.where((t) => t != ActionType.block).map((t) => t.name).toList()},
+        'target': _s,
+        'screen': _s,
+        'text': _s,
+        'text2': _s,
+        'key': _s,
+        'number': _n,
+        'cond': {'type': 'string', 'enum': conditions.keys.toList()},
+        'code': _s,
+        if (withBranches) 'then': _arr(_action(withBranches: false)),
+        if (withBranches) 'otherwise': _arr(_action(withBranches: false)),
+      });
+
+  static final _blockProps = <String, dynamic>{
+    'name': _s,
+    'spec': _s,
+    'type': {'type': 'string', 'enum': [' ', 'c', 's', 'd', 'b']},
+    'java': _s,
+  };
+
+  /// Bloco com até [depth] níveis de encaixe (esquema sem recursão).
+  static Map<String, dynamic> _stmt(int depth) => _obj({
+        'op': _s,
+        'args': _arr(_s),
+        if (depth > 0) 'inside': _arr(_stmt(depth - 1)),
+        if (depth > 0) 'otherwise': _arr(_stmt(depth - 1)),
+      });
+
+  /// Componente; layouts (linearH/linearV/scrollV) têm [depth] níveis de children.
+  static Map<String, dynamic> _comp(int depth) => _obj({
+        'id': _s,
+        'type': {'type': 'string', 'enum': CompType.values.map((t) => t.name).toList()},
+        'text': _s,
+        'hint': _s,
+        'textSize': _n,
+        'bold': _b,
+        'color': _s,
+        'background': _s,
+        'align': {'type': 'string', 'enum': ['start', 'center', 'end']},
+        'items': _s,
+        'saveItems': _b,
+        'height': _n,
+        'padding': _n,
+        'weight': _n,
+        'events': _arr(_obj({
+          'event': {'type': 'string', 'enum': EventType.values.map((t) => t.name).toList()},
+          'actions': _arr(_action(withBranches: true)),
+        })),
+        if (depth > 0) 'children': _arr(_comp(depth - 1)),
+      });
+
+  static Map<String, dynamic> _screen() => _obj({
+        'name': _s,
+        'title': _s,
+        'components': _arr(_comp(2)),
+        'onOpen': _arr(_action(withBranches: true)),
+      });
+
+  static Map<String, dynamic> _schema(AiTask t) => switch (t) {
+        AiTask.createApp => _obj({
+            'summary': _s,
+            'name': _s,
+            'color': _s,
+            'darkTheme': _b,
+            'screens': _arr(_screen()),
+          }),
+        AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
+        AiTask.javaCode => _obj({'code': _s, 'explanation': _s}),
+        AiTask.newBlock => _obj({..._blockProps, 'explanation': _s}),
+        AiTask.blocks => _obj({
+            'summary': _s,
+            'blocks': _arr(_stmt(2)),
+            'newBlocks': _arr(_obj(_blockProps)),
+            'newVars': _arr(_obj({
+              'kind': {'type': 'string', 'enum': VarKind.values.map((k) => k.name).toList()},
+              'name': _s,
+              'extra': _s,
+            })),
+          }),
+        AiTask.assistant => _obj({'summary': _s, 'changes': _arr(_s), 'projectJson': _s, 'materials': _arr(_obj({'ref': _s, 'as': _s}))}),
+        AiTask.missingBlocks => _obj({'summary': _s, 'blocks': _arr(_obj({..._blockProps, 'explanation': _s}))}),
+        AiTask.explainError => _obj({
+            'summary': _s,
+            'issues': _arr(_obj({'where': _s, 'message': _s, 'fix': _s})),
+            'fixedCode': _s,
+          }),
+      };
+
+  // ===========================================================================
+  // Conversão da resposta -> modelo (cores "" = padrão)
+  // ===========================================================================
+  static Map<String, dynamic> _cleanComp(Map c) {
+    final m = Map<String, dynamic>.from(c);
+    for (final k in ['color', 'background']) {
+      if ('${m[k]}'.trim().isEmpty) m.remove(k);
+    }
+    m['id'] = '${m['id']}'.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+    if (!RegExp(r'^[a-z]').hasMatch(m['id'] as String)) m['id'] = 'c_${m['id']}';
+    if (m['type'] == 'button' && !m.containsKey('color')) m['color'] = 0xFFFFFFFF;
+    if (m['padding'] is num && (m['padding'] as num) <= 0 && m['type'] != null && '${m['type']}'.contains(RegExp('linear|scroll'))) {
+      m['padding'] = 8;
+    }
+    m['children'] = (m['children'] as List? ?? const []).whereType<Map>().map(_cleanComp).toList();
+    return m;
+  }
+
+  static AppScreen screenFrom(Map raw) {
+    final m = Map<String, dynamic>.from(raw);
+    m['components'] = (m['components'] as List? ?? const []).whereType<Map>().map(_cleanComp).toList();
+    return AppScreen.fromJson(m);
+  }
+
+  static AppProject projectFrom(Map<String, dynamic> d) {
+    final name = '${d['name'] ?? 'Meu app'}'.trim();
+    final p = AppProject(
+      id: AppProject.newId(),
+      name: name.isEmpty ? 'Meu app' : name,
+      color: parseColor(d['color'], 0xFF3F51B5),
+      darkTheme: d['darkTheme'] == true,
+      screens: (d['screens'] as List? ?? const []).whereType<Map>().map(screenFrom).toList(),
+    );
+    if (p.screens.isEmpty) p.screens.add(AppScreen(name: 'main', title: p.name));
+    if (!p.screens.any((s) => s.name == 'main')) p.screens.first.name = 'main';
+    return p;
+  }
+}

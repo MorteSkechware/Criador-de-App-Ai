@@ -1,0 +1,709 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models/app_project.dart';
+import '../services/codegen.dart';
+import '../models/widget_collection.dart';
+import 'images_page.dart';
+import '../services/storage.dart';
+
+IconData compIcon(CompType t) => switch (t) {
+      CompType.text => Icons.text_fields,
+      CompType.button => Icons.smart_button,
+      CompType.input => Icons.input,
+      CompType.checkbox => Icons.check_box_outlined,
+      CompType.toggle => Icons.toggle_on_outlined,
+      CompType.list => Icons.list,
+      CompType.web => Icons.public,
+      CompType.divider => Icons.horizontal_rule,
+      CompType.space => Icons.space_bar,
+      CompType.linearH => Icons.view_column_outlined,
+      CompType.linearV => Icons.view_agenda_outlined,
+      CompType.scrollV => Icons.swap_vert,
+      CompType.scrollH => Icons.swap_horiz,
+      CompType.image => Icons.image_outlined,
+      CompType.progress => Icons.linear_scale,
+      CompType.seek => Icons.tune,
+      CompType.spinner => Icons.arrow_drop_down_circle_outlined,
+      CompType.radio => Icons.radio_button_checked,
+      CompType.radioGroup => Icons.radio_button_checked_outlined,
+      CompType.card => Icons.crop_square,
+      CompType.grid => Icons.grid_view,
+      CompType.rating => Icons.star_border,
+      CompType.relative => Icons.picture_in_picture_alt_outlined,
+      CompType.autoComplete => Icons.manage_search,
+      CompType.multiAutoComplete => Icons.playlist_add,
+      CompType.materialButton => Icons.smart_button_outlined,
+      CompType.circleImage => Icons.account_circle_outlined,
+      CompType.search => Icons.search,
+      CompType.video => Icons.movie_outlined,
+      CompType.textInput => Icons.edit_note,
+      CompType.tabLayout => Icons.tab_outlined,
+      CompType.bottomNav => Icons.space_dashboard_outlined,
+      CompType.swipeRefresh => Icons.refresh,
+      CompType.recycler => Icons.view_list_outlined,
+      CompType.viewPager => Icons.view_carousel_outlined,
+    };
+
+/// Etiqueta que segue o dedo enquanto arrasta.
+Widget dragChip(BuildContext context, IconData icon, String label) {
+  final cs = Theme.of(context).colorScheme;
+  return Transform.translate(
+    offset: const Offset(-24, -44),
+    child: Material(
+      elevation: 6,
+      color: cs.primary,
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 18, color: cs.onPrimary),
+          const SizedBox(width: 6),
+          Text(label, style: TextStyle(color: cs.onPrimary, fontSize: 14)),
+        ]),
+      ),
+    ),
+  );
+}
+
+/// Desenha a tela como ela vai ficar no Android (aproximado).
+/// Com [onMove]/[onDropNew], dá para segurar e arrastar os componentes na própria tela,
+/// colocar dentro de Linear/Scroll e soltar componentes novos (dado [CompType]).
+class PhonePreview extends StatefulWidget {
+  const PhonePreview({
+    super.key,
+    required this.project,
+    required this.screen,
+    this.selected,
+    this.onTap,
+    this.onMove,
+    this.onDropNew,
+    this.onDropTemplate,
+    this.onDragging,
+  });
+  final AppProject project;
+  final AppScreen screen;
+  final String? selected;
+  final void Function(AppComponent c)? onTap;
+
+  /// Mover [c] para a lista [into] (da tela ou de um layout), antes da posição [index].
+  final void Function(AppComponent c, List<AppComponent> into, int index)? onMove;
+
+  /// Um componente novo foi solto em [into] na posição [index].
+  final void Function(CompType type, List<AppComponent> into, int index)? onDropNew;
+
+  /// Widget da coleção solto na tela.
+  final void Function(WidgetTemplate t, List<AppComponent> into, int index)? onDropTemplate;
+
+  /// Avisa quando começa/termina de arrastar um componente da tela.
+  final ValueChanged<bool>? onDragging;
+
+  @override
+  State<PhonePreview> createState() => _PhonePreviewState();
+}
+
+class _PhonePreviewState extends State<PhonePreview> {
+  List<AppComponent>? _hoverList; // onde a linha de "soltar aqui" aparece
+  int? _hoverAt;
+  final _keys = <AppComponent, GlobalKey>{};
+
+  AppProject get project => widget.project;
+  AppScreen get screen => widget.screen;
+  String? get selected => widget.selected;
+  bool get _editable => widget.onMove != null || widget.onDropNew != null;
+
+  late Color _fg, _primary;
+  late bool _dark;
+
+  @override
+  Widget build(BuildContext context) {
+    _dark = project.darkTheme;
+    final bg = _dark ? const Color(0xFF121212) : Colors.white;
+    _fg = _dark ? Colors.white : const Color(0xFF1C1B1F);
+    _primary = Color(project.color);
+    final free = project.freeLayout;
+    final fills = !free && screen.components.any((c) => _fill(c) || c.type == CompType.scrollV);
+    final top = screen.components;
+    final children = [
+      for (var i = 0; i < top.length; i++) _target(top, i, expand: fills && (_fill(top[i]) || top[i].type == CompType.scrollV)),
+      if (_editable) _endTarget(top, false),
+    ];
+    return AspectRatio(
+      aspectRatio: 9 / 17,
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.black,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 12, offset: Offset(0, 4))],
+        ),
+        padding: const EdgeInsets.all(6),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: FittedBox(
+            fit: BoxFit.contain,
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: 360,
+              height: 680,
+              child: Material(
+                color: bg,
+                child: DefaultTextStyle(
+                  style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: _fg, fontSize: 16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Container(height: 24, color: Color.lerp(_primary, Colors.black, 0.2)),
+                    Container(
+                      height: 56,
+                      color: _dark ? const Color(0xFF212121) : _primary,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      alignment: Alignment.centerLeft,
+                      child: Text(screen.title.isEmpty ? project.name : screen.title,
+                          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w500)),
+                    ),
+                    Expanded(
+                      child: Stack(children: [
+                        Positioned.fill(
+                          child: fills
+                              ? Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+                                )
+                              : SingleChildScrollView(
+                                  padding: EdgeInsets.all(free ? 0 : 16),
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+                                ),
+                        ),
+                        if (screen.fab)
+                          Positioned(
+                            right: 16,
+                            bottom: 16,
+                            child: Container(
+                              width: 56,
+                              height: 56,
+                              decoration: BoxDecoration(
+                                color: _primary,
+                                shape: BoxShape.circle,
+                                boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 6, offset: Offset(0, 3))],
+                              ),
+                              child: const Icon(Icons.add, color: Colors.white),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// [c] contém a lista [l] (ele mesmo ou um layout de dentro)?
+  static bool _owns(AppComponent c, List<AppComponent> l) {
+    if (identical(c.children, l)) return true;
+    return c.children.any((x) => _owns(x, l));
+  }
+
+  bool _accepts(Object? d, List<AppComponent> into) {
+    if (d is CompType) return widget.onDropNew != null;
+    if (d is WidgetTemplate) return widget.onDropTemplate != null;
+    if (d is AppComponent) return widget.onMove != null && !_owns(d, into);
+    return false;
+  }
+
+  void _drop(Object data, List<AppComponent> into, int at) {
+    Storage.instance.tick();
+    setState(() {
+      _hoverList = null;
+      _hoverAt = null;
+    });
+    if (data is AppComponent) {
+      widget.onMove?.call(data, into, at);
+    } else if (data is WidgetTemplate) {
+      widget.onDropTemplate?.call(data, into, at);
+    } else if (data is CompType) {
+      widget.onDropNew?.call(data, into, at);
+    }
+  }
+
+  void _hover(List<AppComponent>? l, int? at) {
+    if (identical(l, _hoverList) && at == _hoverAt) return;
+    setState(() {
+      _hoverList = l;
+      _hoverAt = at;
+    });
+  }
+
+  bool _isHover(List<AppComponent> l, int at) => identical(_hoverList, l) && _hoverAt == at;
+
+  Widget _line(bool horizontal) => horizontal
+      ? Container(
+          width: 4,
+          height: 40,
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          decoration: BoxDecoration(color: Colors.orange, borderRadius: BorderRadius.circular(2)))
+      : Container(
+          height: 4,
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          decoration: BoxDecoration(color: Colors.orange, borderRadius: BorderRadius.circular(2)));
+
+  /// Componente [i] da lista [list]: alvo (metade de cima/esquerda = antes, de baixo/direita = depois).
+  Widget _target(List<AppComponent> list, int i, {bool horizontal = false, bool expand = false}) {
+    final c = list[i];
+    final child = _comp(c, horizontal);
+    if (!_editable) return expand ? Expanded(child: child) : child;
+    final key = _keys.putIfAbsent(c, GlobalKey.new);
+    final draggable = widget.onMove == null
+        ? child
+        : LongPressDraggable<Object>(
+            data: c,
+            dragAnchorStrategy: pointerDragAnchorStrategy,
+            feedback: dragChip(context, compIcon(c.type), c.id),
+            childWhenDragging: Opacity(opacity: 0.3, child: child),
+            onDragStarted: () => widget.onDragging?.call(true),
+            onDragEnd: (_) {
+              widget.onDragging?.call(false);
+              if (mounted) _hover(null, null);
+            },
+            child: child,
+          );
+    final t = DragTarget<Object>(
+      key: key,
+      onWillAcceptWithDetails: (d) => _accepts(d.data, list),
+      onMove: (d) {
+        if (!_accepts(d.data, list)) return;
+        final box = key.currentContext?.findRenderObject() as RenderBox?;
+        if (box == null) return;
+        final pos = box.globalToLocal(d.offset);
+        final before = horizontal ? pos.dx < box.size.width / 2 : pos.dy < box.size.height / 2;
+        _hover(list, before ? i : i + 1);
+      },
+      onLeave: (_) {
+        if (identical(_hoverList, list)) _hover(null, null);
+      },
+      onAcceptWithDetails: (d) => _drop(d.data, list, identical(_hoverList, list) ? _hoverAt ?? i : i),
+      builder: (context, cand, rej) {
+        final parts = <Widget>[
+          if (_isHover(list, i) && cand.isNotEmpty) _line(horizontal),
+          if (horizontal) Flexible(fit: FlexFit.loose, child: draggable) else if (expand) Expanded(child: draggable) else draggable,
+          if (_isHover(list, i + 1) && cand.isNotEmpty) _line(horizontal),
+        ];
+        return horizontal
+            ? Row(mainAxisSize: MainAxisSize.min, children: parts)
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min, children: parts);
+      },
+    );
+    if (horizontal) return c.weight > 0 ? Expanded(flex: c.weight.round().clamp(1, 20), child: t) : Flexible(fit: FlexFit.loose, child: t);
+    return expand ? Expanded(child: t) : t;
+  }
+
+  /// Área depois do último componente de uma lista (soltar no fim).
+  Widget _endTarget(List<AppComponent> list, bool horizontal, {bool inside = false}) => DragTarget<Object>(
+        onWillAcceptWithDetails: (d) => _accepts(d.data, list),
+        onMove: (_) => _hover(list, list.length),
+        onLeave: (_) {
+          if (identical(_hoverList, list)) _hover(null, null);
+        },
+        onAcceptWithDetails: (d) => _drop(d.data, list, list.length),
+        builder: (context, cand, rej) {
+          final empty = list.isEmpty;
+          final on = cand.isNotEmpty;
+          return Container(
+            height: inside ? (empty ? 44 : (horizontal ? 40 : 18)) : (empty ? 200 : 48),
+            width: horizontal ? (empty ? 120 : 26) : null,
+            margin: EdgeInsets.only(top: horizontal ? 0 : 4),
+            alignment: Alignment.center,
+            decoration: on || empty
+                ? BoxDecoration(
+                    border: Border.all(color: on ? Colors.orange : Colors.grey.withValues(alpha: 0.4), width: 2),
+                    borderRadius: BorderRadius.circular(6),
+                  )
+                : null,
+            child: empty || (on && !inside)
+                ? Text(on ? 'Soltar aqui' : (inside ? 'Solte aqui' : 'Arraste componentes para cá'),
+                    style: TextStyle(color: Colors.grey.shade500, fontSize: inside ? 12 : 14))
+                : null,
+          );
+        },
+      );
+
+  static EdgeInsets _pads(AppComponent c) {
+    final p = c.pads;
+    return EdgeInsets.fromLTRB(p[0].toDouble(), p[1].toDouble(), p[2].toDouble(), p[3].toDouble());
+  }
+
+  static bool _fill(AppComponent c) => (c.type.hasItemLayout || c.type == CompType.web) && c.height <= 0;
+
+  Widget _comp(AppComponent c, bool inRow) {
+    final fg = _fg, primary = _primary, dark = _dark;
+    final color = c.color == 0 ? fg : Color(c.color);
+    final style = TextStyle(
+      color: color,
+      fontSize: c.textSize,
+      fontWeight: c.bold ? FontWeight.bold : FontWeight.normal,
+      fontStyle: c.italic ? FontStyle.italic : FontStyle.normal,
+    );
+    final align = switch (c.alignH) { 'center' => TextAlign.center, 'end' => TextAlign.end, _ => TextAlign.start };
+    final shown = c.text.replaceAllMapped(RegExp(r'\{[^}]+\}'), (m) => '«${m.group(0)!.substring(1, m.group(0)!.length - 1)}»');
+    Widget w;
+    switch (c.type) {
+      case CompType.text:
+        w = Container(
+          color: c.background == 0 ? null : Color(c.background),
+          padding: c.background == 0 ? EdgeInsets.zero : const EdgeInsets.all(8),
+          child: Text(shown.isEmpty ? ' ' : shown, style: style, textAlign: align),
+        );
+      case CompType.button:
+        w = Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+          decoration: BoxDecoration(
+            color: c.background == 0 ? primary : Color(c.background),
+            borderRadius: BorderRadius.circular(4),
+            boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2, offset: Offset(0, 1))],
+          ),
+          child: Text(shown.toUpperCase(), textAlign: TextAlign.center,
+              style: style.copyWith(color: c.color == 0 ? Colors.white : color, fontWeight: FontWeight.w500, fontSize: 14)),
+        );
+      case CompType.materialButton:
+        w = Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
+          decoration: BoxDecoration(
+            color: c.background == 0 ? primary : Color(c.background),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(shown, textAlign: TextAlign.center,
+              style: style.copyWith(color: c.color == 0 ? Colors.white : color, fontWeight: FontWeight.w500, fontSize: 14)),
+        );
+      case CompType.autoComplete || CompType.multiAutoComplete:
+        w = Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: primary, width: 2))),
+          child: Row(children: [
+            Expanded(
+              child: Text(shown.isNotEmpty ? shown : (c.hint.isEmpty ? ' ' : c.hint),
+                  style: style.copyWith(color: shown.isEmpty ? fg.withValues(alpha: 0.45) : color), textAlign: align),
+            ),
+            Icon(c.type == CompType.autoComplete ? Icons.manage_search : Icons.playlist_add, size: 18, color: fg.withValues(alpha: 0.4)),
+          ]),
+        );
+      case CompType.textInput:
+        w = Container(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+          decoration: BoxDecoration(
+            color: c.background == 0 ? fg.withValues(alpha: 0.06) : Color(c.background),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+            border: Border(bottom: BorderSide(color: primary, width: 2)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(c.hint.isEmpty ? ' ' : c.hint, style: TextStyle(color: primary, fontSize: 12)),
+            Text(shown.isEmpty ? ' ' : shown, style: style),
+          ]),
+        );
+      case CompType.tabLayout:
+        final tabs = c.items.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+        w = Container(
+          color: c.background == 0 ? (dark ? const Color(0xFF212121) : primary) : Color(c.background),
+          child: Row(children: [
+            for (var i = 0; i < tabs.length; i++)
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(
+                    border: i == 0 ? const Border(bottom: BorderSide(color: Colors.white, width: 2)) : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(tabs[i].toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Colors.white.withValues(alpha: i == 0 ? 1 : 0.7), fontSize: 13, fontWeight: FontWeight.w500)),
+                ),
+              ),
+            if (tabs.isEmpty) const Expanded(child: SizedBox(height: 44)),
+          ]),
+        );
+      case CompType.bottomNav:
+        const icons = [Icons.home_outlined, Icons.search, Icons.place_outlined, Icons.settings_outlined, Icons.info_outline];
+        final its = c.items.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).take(5).toList();
+        w = Container(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: c.background == 0 ? (dark ? const Color(0xFF212121) : Colors.white) : Color(c.background),
+            boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, -1))],
+          ),
+          child: Row(children: [
+            for (var i = 0; i < its.length; i++)
+              Expanded(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(icons[i], color: i == 0 ? primary : fg.withValues(alpha: 0.55)),
+                  Text(its[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: i == 0 ? primary : fg.withValues(alpha: 0.55))),
+                ]),
+              ),
+            if (its.isEmpty) const Expanded(child: SizedBox(height: 44)),
+          ]),
+        );
+      case CompType.search:
+        w = Container(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+          decoration: BoxDecoration(
+            color: c.background == 0 ? fg.withValues(alpha: 0.05) : Color(c.background),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Row(children: [
+            Icon(Icons.search, color: fg.withValues(alpha: 0.6)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(c.hint.isEmpty ? ' ' : c.hint, style: TextStyle(color: fg.withValues(alpha: 0.45), fontSize: 15))),
+          ]),
+        );
+      case CompType.video:
+        w = Container(
+          height: c.height > 0 ? c.height : 180,
+          color: Colors.black,
+          alignment: Alignment.center,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.play_circle_outline, size: 48, color: Colors.white70),
+            Text(c.text.isEmpty ? 'VideoView' : c.text,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 11)),
+          ]),
+        );
+      case CompType.circleImage:
+        final hasC = c.text.isNotEmpty && widget.project.images.containsKey(c.text);
+        final sz = c.height > 0 ? c.height : 80.0;
+        w = Align(
+          alignment: switch (c.alignH) { 'center' => Alignment.center, 'end' => Alignment.centerRight, _ => Alignment.centerLeft },
+          child: ClipOval(
+            child: Container(
+              width: sz,
+              height: sz,
+              color: c.background == 0 ? fg.withValues(alpha: 0.08) : Color(c.background),
+              child: hasC
+                  ? projectImage(widget.project, c.text, fit: BoxFit.cover)
+                  : Icon(Icons.person, size: sz * 0.6, color: fg.withValues(alpha: 0.4)),
+            ),
+          ),
+        );
+      case CompType.input:
+        w = Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: primary, width: 2))),
+          child: Text(shown.isNotEmpty ? shown : (c.hint.isEmpty ? ' ' : c.hint),
+              style: style.copyWith(color: shown.isEmpty ? fg.withValues(alpha: 0.45) : color), textAlign: align),
+        );
+      case CompType.checkbox:
+        w = Row(children: [
+          Icon(Icons.check_box_outline_blank, color: fg.withValues(alpha: 0.6)),
+          const SizedBox(width: 8),
+          Expanded(child: Text(shown, style: style)),
+        ]);
+      case CompType.radio:
+        w = Row(children: [
+          Icon(Icons.radio_button_unchecked, color: fg.withValues(alpha: 0.6)),
+          const SizedBox(width: 8),
+          Expanded(child: Text(shown, style: style)),
+        ]);
+      case CompType.image:
+        final has = c.text.isNotEmpty && widget.project.images.containsKey(c.text);
+        w = Container(
+          height: c.height > 0 ? c.height : (has ? null : 90),
+          color: c.background == 0 ? null : Color(c.background),
+          alignment: Alignment.center,
+          child: has
+              ? projectImage(widget.project, c.text, fit: BoxFit.contain)
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.image_outlined, size: 40, color: fg.withValues(alpha: 0.4)),
+                  Text('ImageView', style: TextStyle(color: fg.withValues(alpha: 0.4), fontSize: 11)),
+                ]),
+        );
+      case CompType.progress:
+        w = Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: LinearProgressIndicator(value: c.max <= 0 ? 0 : (c.value / c.max).clamp(0.0, 1.0), color: primary, backgroundColor: primary.withValues(alpha: 0.2)),
+        );
+      case CompType.seek:
+        final v = c.max <= 0 ? 0.0 : (c.value / c.max).clamp(0.0, 1.0);
+        w = SizedBox(
+          height: 28,
+          child: LayoutBuilder(builder: (_, box) {
+            final wdt = box.maxWidth.isFinite ? box.maxWidth : 120.0;
+            return Stack(alignment: Alignment.centerLeft, children: [
+              Container(height: 2, color: primary.withValues(alpha: 0.3)),
+              Container(height: 2, width: wdt * v, color: primary),
+              Positioned(left: (wdt - 14) * v, child: Container(width: 14, height: 14, decoration: BoxDecoration(color: primary, shape: BoxShape.circle))),
+            ]);
+          }),
+        );
+      case CompType.spinner:
+        final items = c.items.split('\n').where((e) => e.trim().isNotEmpty).toList();
+        w = Container(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+          color: c.background == 0 ? null : Color(c.background),
+          child: Row(children: [
+            Expanded(child: Text(items.isEmpty ? ' ' : items.first, style: TextStyle(color: fg, fontSize: 16), overflow: TextOverflow.ellipsis)),
+            Icon(Icons.arrow_drop_down, color: fg.withValues(alpha: 0.6)),
+          ]),
+        );
+      case CompType.rating:
+        final stars = c.max <= 0 || c.max > 10 ? 5 : c.max;
+        w = Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < stars; i++) Icon(i < c.value ? Icons.star : Icons.star_border, color: primary, size: 30),
+        ]);
+      case CompType.grid:
+        final items = c.items.split('\n').where((e) => e.trim().isNotEmpty).toList();
+        final cols = c.columns.clamp(1, 12);
+        final shownItems = items.isEmpty ? ['(grade vazia)'] : items;
+        w = Container(
+          height: c.height > 0 ? c.height : null,
+          constraints: const BoxConstraints(minHeight: 60),
+          decoration: BoxDecoration(border: Border.all(color: fg.withValues(alpha: 0.08))),
+          padding: const EdgeInsets.all(4),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (var r = 0; r < shownItems.length; r += cols)
+              Row(children: [
+                for (var k = r; k < r + cols; k++)
+                  Expanded(
+                    child: k < shownItems.length
+                        ? Container(
+                            margin: const EdgeInsets.all(4),
+                            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+                            color: fg.withValues(alpha: 0.05),
+                            child: Text(shownItems[k], textAlign: TextAlign.center, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: items.isEmpty ? fg.withValues(alpha: 0.4) : fg, fontSize: 14)),
+                          )
+                        : const SizedBox(),
+                  ),
+              ]),
+          ]),
+        );
+      case CompType.toggle:
+        w = Row(children: [
+          Expanded(child: Text(shown, style: style)),
+          Icon(Icons.toggle_off, size: 36, color: fg.withValues(alpha: 0.5)),
+        ]);
+      case CompType.recycler || CompType.viewPager:
+        final pager = c.type == CompType.viewPager;
+        final what = c.itemLayout.isEmpty ? 'escolha a Custom View' : '${c.itemLayout}.xml';
+        w = Container(
+          height: c.height > 0 ? c.height : (pager ? 160 : null),
+          constraints: const BoxConstraints(minHeight: 60),
+          decoration: BoxDecoration(border: Border.all(color: fg.withValues(alpha: 0.08))),
+          padding: const EdgeInsets.all(12),
+          child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(pager ? Icons.view_carousel_outlined : Icons.view_list_outlined, color: fg.withValues(alpha: 0.4), size: 32),
+            const SizedBox(height: 4),
+            Text('${pager ? 'ViewPager' : 'RecyclerView'} · $what',
+                textAlign: TextAlign.center, style: TextStyle(color: fg.withValues(alpha: 0.5), fontSize: 13)),
+          ]),
+        );
+      case CompType.list:
+        final items = c.items.split('\n').where((e) => e.trim().isNotEmpty).toList();
+        w = Container(
+          height: c.height > 0 ? c.height : null,
+          constraints: const BoxConstraints(minHeight: 60),
+          decoration: BoxDecoration(border: Border.all(color: fg.withValues(alpha: 0.08))),
+          child: ListView(
+            physics: const NeverScrollableScrollPhysics(),
+            shrinkWrap: true,
+            children: [
+              for (final i in items.isEmpty ? ['(lista vazia)'] : items)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: fg.withValues(alpha: 0.08)))),
+                  child: Text(i, style: TextStyle(color: items.isEmpty ? fg.withValues(alpha: 0.4) : fg, fontSize: 16)),
+                ),
+            ],
+          ),
+        );
+      case CompType.web:
+        w = Container(
+          height: c.height > 0 ? c.height : null,
+          constraints: const BoxConstraints(minHeight: 120),
+          color: dark ? const Color(0xFF2A2A2A) : const Color(0xFFF1F3F4),
+          alignment: Alignment.center,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.public, size: 40, color: fg.withValues(alpha: 0.5)),
+            const SizedBox(height: 6),
+            Text(c.text.isEmpty ? 'Página web' : c.text, style: TextStyle(color: fg.withValues(alpha: 0.6), fontSize: 13)),
+          ]),
+        );
+      case CompType.divider:
+        w = Container(
+            height: inRow ? 32 : 1,
+            width: inRow ? 1 : null,
+            margin: const EdgeInsets.only(top: 4, bottom: 4),
+            color: c.background == 0 ? fg.withValues(alpha: 0.12) : Color(c.background));
+      case CompType.space:
+        w = inRow ? SizedBox(width: c.height <= 0 ? 16 : c.height, height: 1) : SizedBox(height: c.height <= 0 ? 16 : c.height);
+      case CompType.linearH || CompType.linearV || CompType.scrollV || CompType.scrollH || CompType.radioGroup || CompType.card || CompType.relative || CompType.swipeRefresh:
+        final h = c.type.isRow;
+        final kids = [
+          for (var i = 0; i < c.children.length; i++) _target(c.children, i, horizontal: h),
+          if (_editable) _endTarget(c.children, h, inside: true),
+        ];
+        Widget body = h
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisAlignment: switch (c.alignH) { 'center' => MainAxisAlignment.center, 'end' => MainAxisAlignment.end, _ => MainAxisAlignment.start },
+                children: kids)
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: kids);
+        if (c.type == CompType.scrollV) {
+          body = ConstrainedBox(constraints: BoxConstraints(maxHeight: c.height > 0 ? c.height : 260), child: ClipRect(child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: body)));
+        } else if (c.height > 0) {
+          body = SizedBox(height: c.height, child: body);
+        }
+        final card = c.type == CompType.card;
+        w = Container(
+          padding: _pads(c),
+          decoration: BoxDecoration(
+            color: c.background == 0 ? (card ? (dark ? const Color(0xFF2C2C2C) : Colors.white) : null) : Color(c.background),
+            borderRadius: card ? BorderRadius.circular(12) : null,
+            boxShadow: card ? const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))] : null,
+            border: _editable && !card ? Border.all(color: fg.withValues(alpha: 0.18)) : null,
+          ),
+          child: body,
+        );
+    }
+    // propriedades do painel Básico: fundo com imagem, largura, transparência e transformações
+    if (c.bgImage.isNotEmpty && widget.project.images.containsKey(c.bgImage)) {
+      w = Stack(children: [Positioned.fill(child: projectImage(widget.project, c.bgImage, fit: BoxFit.cover)), w]);
+    }
+    if (!c.type.isContainer && (c.padding != 8 || c.paddingSides != null)) w = Padding(padding: _pads(c), child: w);
+    final wd = int.tryParse(c.width);
+    if (wd != null && c.weight <= 0) {
+      w = Align(alignment: AlignmentDirectional.centerStart, widthFactor: inRow ? 1 : null, child: SizedBox(width: wd.toDouble(), child: w));
+    } else if (c.width == 'wrap' && !inRow) {
+      w = Align(alignment: AlignmentDirectional.centerStart, child: w);
+    }
+    if (c.alpha != 1) w = Opacity(opacity: c.alpha.clamp(0, 1).toDouble(), child: w);
+    if (c.rotation != 0 || c.scaleX != 1 || c.scaleY != 1 || c.translationX != 0 || c.translationY != 0) {
+      w = Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.identity()
+          ..translateByDouble(c.translationX, c.translationY, 0, 1)
+          ..rotateZ(c.rotation * 3.141592653589793 / 180)
+          ..scaleByDouble(c.scaleX, c.scaleY, 1, 1),
+        child: w,
+      );
+    }
+    if (project.freeLayout && c.width.isEmpty && c.weight <= 0 && !inRow && CodeGen.freeWrap(c.type)) {
+      w = Align(alignment: AlignmentDirectional.centerStart, child: w);
+    }
+    final m = c.margin >= 0 ? c.margin.toDouble() : (project.freeLayout ? 0.0 : null);
+    final sel = selected == c.id;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap == null ? null : () => widget.onTap!(c),
+      child: Container(
+        margin: c.marginSides != null
+            ? EdgeInsets.fromLTRB(c.marginSides![0].toDouble(), c.marginSides![1].toDouble(), c.marginSides![2].toDouble(), c.marginSides![3].toDouble())
+            : m != null
+            ? EdgeInsets.all(m)
+            : inRow
+            ? EdgeInsets.only(right: c.type == CompType.divider || c.type == CompType.space ? 0 : 8)
+            : EdgeInsets.only(top: c.type == CompType.divider || c.type == CompType.space ? 0 : 8),
+        decoration: sel
+            ? BoxDecoration(border: Border.all(color: Colors.orange, width: 2), borderRadius: BorderRadius.circular(4))
+            : null,
+        child: w,
+      ),
+    );
+  }
+}

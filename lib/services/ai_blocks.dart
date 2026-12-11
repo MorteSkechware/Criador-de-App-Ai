@@ -1,0 +1,250 @@
+import 'dart:convert';
+
+import '../models/app_project.dart';
+import '../models/blocks.dart';
+
+/// Proposta de blocos da IA (ainda não aplicada).
+class AiBlocksDraft {
+  AiBlocksDraft(this.summary, this.actions, this.newBlocks, this.newVars, this.issues);
+  final String summary;
+  final List<AppAction> actions;
+  final List<CustomBlock> newBlocks;
+  final List<ScreenVar> newVars;
+  final List<String> issues;
+}
+
+/// Lê a resposta da IA (blocos com args "=op(...)") e monta os blocos do app.
+class AiBlocks {
+  AiBlocks._();
+
+  static CustomBlock? customFrom(Map m) {
+    final c = CustomBlock(
+      name: '${m['name'] ?? ''}'.trim(),
+      spec: '${m['spec'] ?? ''}'.trim(),
+      type: CustomBlock.types.containsKey(m['type']) ? '${m['type']}' : ' ',
+      java: '${m['java'] ?? ''}',
+    );
+    return c.name.isEmpty ? null : c;
+  }
+
+  static AiBlocksDraft parse(Map<String, dynamic> r, AppProject p, AppScreen s) {
+    final issues = <String>[];
+    final newBlocks = <CustomBlock>[];
+    for (final m in (r['newBlocks'] as List? ?? const []).whereType<Map>()) {
+      final c = customFrom(m);
+      if (c == null) continue;
+      if (p.customBlocks.any((x) => x.name == c.name)) {
+        issues.add('Bloco novo "${c.name}" já existe em Meus blocos: mantido o seu.');
+        continue;
+      }
+      final w = c.problem;
+      if (w != null) {
+        issues.add('Bloco novo "${c.name}": $w');
+        continue;
+      }
+      newBlocks.add(c);
+    }
+    final newVars = <ScreenVar>[];
+    for (final m in (r['newVars'] as List? ?? const []).whereType<Map>()) {
+      final v = ScreenVar(kind: VarKind.from(m['kind']), name: '${m['name'] ?? ''}'.trim(), extra: '${m['extra'] ?? ''}'.trim());
+      if (!ScreenVar.validName.hasMatch(v.name)) continue;
+      if (s.vars.any((x) => x.name == v.name) || s.all.any((c) => c.id == v.name) || newVars.any((x) => x.name == v.name)) continue;
+      newVars.add(v);
+    }
+    // registra os blocos novos para reconhecer os ops
+    final saved = Map.of(customBlockDefs);
+    for (final c in newBlocks) {
+      customBlockDefs[c.name] = c.def;
+    }
+    final actions = <AppAction>[];
+    try {
+      for (final m in (r['blocks'] as List? ?? const []).whereType<Map>()) {
+        final a = _stmt(m, issues);
+        if (a != null) actions.add(a);
+      }
+    } finally {
+      customBlockDefs
+        ..clear()
+        ..addAll(saved);
+    }
+    final vars = [...s.vars, ...newVars];
+    void fix(Block b) {
+      if (b.op == 'getVar') {
+        final v = vars.where((v) => v.name == b.spec).firstOrNull;
+        if (v == null) {
+          issues.add('Variável "${b.spec}" não existe nesta tela.');
+        } else {
+          b.type = v.kind.reporter.isEmpty ? 's' : v.kind.reporter;
+        }
+      }
+      for (final x in b.params) {
+        if (x is Block) fix(x);
+      }
+      for (final a in [...b.sub1, ...b.sub2]) {
+        if (a.block != null) fix(a.block!);
+      }
+    }
+
+    for (final a in actions) {
+      fix(a.block!);
+    }
+    return AiBlocksDraft('${r['summary'] ?? ''}', actions, newBlocks, newVars, issues);
+  }
+
+  static AppAction? _stmt(Map m, List<String> issues) {
+    final op = '${m['op'] ?? ''}'.trim();
+    final d = findBlockDef(op);
+    if (d == null) {
+      issues.add('Bloco "$op" não existe: ignorado.');
+      return null;
+    }
+    if (d.isReporter) {
+      issues.add('"$op" é bloco de valor e não pode ficar solto: ignorado.');
+      return null;
+    }
+    final b = Block(op: op, params: _args(m['args'], d, issues));
+    for (final x in (m['inside'] as List? ?? const []).whereType<Map>()) {
+      final a = _stmt(x, issues);
+      if (a != null) b.sub1.add(a);
+    }
+    for (final x in (m['otherwise'] as List? ?? const []).whereType<Map>()) {
+      final a = _stmt(x, issues);
+      if (a != null) b.sub2.add(a);
+    }
+    if (!d.hasSub1 && b.sub1.isNotEmpty) issues.add('"$op" não tem encaixe: blocos de dentro ignorados.');
+    if (!d.hasSub1) b.sub1.clear();
+    if (!d.hasSub2) b.sub2.clear();
+    return AppAction.ofBlock(b);
+  }
+
+  static List<Object?> _args(Object? raw, BlockDef d, List<String> issues) {
+    final list = (raw as List? ?? const []).map((e) => '${e ?? ''}').toList();
+    final toks = d.params;
+    return [
+      for (var i = 0; i < toks.length; i++) value(i < list.length ? list[i] : '', toks[i], issues),
+    ];
+  }
+
+  /// Um valor: texto puro, "=var:x", "=arg:x" ou "=op(a, b)".
+  static Object value(String v, String tok, List<String> issues) {
+    final t = v.trim();
+    if (t.startsWith(r'\=')) return v.replaceFirst(r'\=', '=');
+    if (!t.startsWith('=')) {
+      if (tok == 'm.color' && RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(t)) return '0xFF${t.substring(1).toUpperCase()}';
+      if (tok == 'b') return t.toLowerCase() == 'false' ? 'false' : 'true';
+      return tok.startsWith('m.') ? t : v;
+    }
+    try {
+      final p = _Parser(t.substring(1));
+      final b = p.reporter(issues);
+      return b;
+    } on FormatException catch (e) {
+      issues.add('Valor "$t" não entendido (${e.message}).');
+      return tok.startsWith('m.') ? '' : t;
+    }
+  }
+}
+
+class _Parser {
+  _Parser(this.src);
+  final String src;
+  int i = 0;
+
+  void _ws() {
+    while (i < src.length && src[i] == ' ') {
+      i++;
+    }
+  }
+
+  Block reporter(List<String> issues) {
+    _ws();
+    final m = RegExp(r'(var|arg):([A-Za-z_][A-Za-z0-9_]*)').matchAsPrefix(src, i);
+    if (m != null) {
+      i = m.end;
+      if (m.group(1) == 'arg') return Block(op: 'getArg', spec: m.group(2)!, type: switch (m.group(2)) { 'isChecked' => 'b', 'charSeq' => 's', _ => 'd' });
+      return Block(op: 'getVar', spec: m.group(2)!, type: 's');
+    }
+    final name = RegExp(r'[A-Za-z_<>=+\-*/%&|][A-Za-z0-9_&|]*').matchAsPrefix(src, i);
+    if (name == null) throw const FormatException('falta o nome do bloco');
+    i = name.end;
+    final op = name.group(0)!;
+    final d = findBlockDef(op);
+    if (d == null) throw FormatException('bloco "$op" não existe');
+    if (!d.isReporter) throw FormatException('"$op" não é bloco de valor');
+    final args = <String>[];
+    _ws();
+    if (i < src.length && src[i] == '(') {
+      i++;
+      while (true) {
+        _ws();
+        if (i < src.length && src[i] == ')') {
+          i++;
+          break;
+        }
+        args.add(_arg());
+        _ws();
+        if (i < src.length && src[i] == ',') {
+          i++;
+          continue;
+        }
+        if (i < src.length && src[i] == ')') {
+          i++;
+          break;
+        }
+        throw const FormatException('parênteses não fecham');
+      }
+    }
+    final toks = d.params;
+    return Block(op: op, params: [
+      for (var k = 0; k < toks.length; k++) AiBlocks.value(k < args.length ? args[k] : '', toks[k], issues),
+    ]);
+  }
+
+  /// Um argumento até "," ou ")" no mesmo nível (respeita aspas e parênteses).
+  String _arg() {
+    if (i < src.length && src[i] == '"') {
+      final end = _quoted();
+      return end;
+    }
+    final start = i;
+    var depth = 0;
+    var inStr = false;
+    while (i < src.length) {
+      final ch = src[i];
+      if (inStr) {
+        if (ch == r'\') {
+          i += 2;
+          continue;
+        }
+        if (ch == '"') inStr = false;
+      } else if (ch == '"') {
+        inStr = true;
+      } else if (ch == '(') {
+        depth++;
+      } else if (ch == ')') {
+        if (depth == 0) break;
+        depth--;
+      } else if (ch == ',' && depth == 0) {
+        break;
+      }
+      i++;
+    }
+    final raw = src.substring(start, i);
+    return raw.trim().startsWith('=') ? raw.trim() : raw.trim();
+  }
+
+  String _quoted() {
+    final start = i;
+    i++;
+    while (i < src.length && src[i] != '"') {
+      if (src[i] == r'\') i++;
+      i++;
+    }
+    i++;
+    try {
+      return jsonDecode(src.substring(start, i.clamp(0, src.length))) as String;
+    } catch (_) {
+      return src.substring(start + 1, (i - 1).clamp(start + 1, src.length));
+    }
+  }
+}

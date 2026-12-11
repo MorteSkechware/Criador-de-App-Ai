@@ -1,0 +1,380 @@
+import '../models/app_project.dart';
+import '../models/blocks.dart';
+import 'codegen.dart';
+
+class _Bad implements Exception {
+  _Bad(this.reason);
+  final String reason;
+}
+
+/// Converte blocos em Java para uma tela.
+class BlockJava {
+  BlockJava(this.p, this.s, this.writeActions);
+  final AppProject p;
+  final AppScreen s;
+
+  /// Escreve uma lista de ações (para os encaixes dos blocos).
+  final void Function(StringBuffer b, List<AppAction> list, int ind) writeActions;
+
+  /// Argumentos do evento atual (ex.: position -> _pos).
+  Map<String, String> args = const {};
+
+  /// Tipo de cada argumento (s, d, b ou '' para objetos). Sem tipo: número.
+  Map<String, String> argTypes = const {};
+
+  /// Dentro do corpo de um More Block: o que ele devolve ('' = nada). null = fora de More Block.
+  String? funcReturn;
+  final issues = <String>[];
+  int _u = 0;
+
+  static String _pad(int n) => ' ' * n;
+
+  /// Motivo de o bloco não gerar código (null = ok). Não escreve nada.
+  String? check(Block b) {
+    try {
+      final tmp = StringBuffer();
+      _stmt(tmp, b, 0);
+      return null;
+    } on _Bad catch (e) {
+      return e.reason;
+    }
+  }
+
+  void statement(StringBuffer out, Block b, int ind) {
+    final tmp = StringBuffer();
+    try {
+      _stmt(tmp, b, ind);
+      out.write(tmp);
+    } on _Bad catch (e) {
+      issues.add('${s.name}: bloco "${b.render()}": ${e.reason}');
+      out.writeln('${_pad(ind)}// bloco ignorado (${e.reason}): ${b.render().replaceAll('\n', ' ')}');
+    }
+  }
+
+  void _stmt(StringBuffer out, Block b, int ind) {
+    final d = b.def;
+    if (b.op == 'javaOff') throw _Bad('código desativado na importação');
+    if (b.op == 'definedFunc') {
+      final f = s.func(b.funcName);
+      if (f == null) throw _Bad('More Block "${b.funcName}" não existe nesta tela');
+      out.writeln('${_pad(ind)}${_call(f, b)};');
+      return;
+    }
+    if (b.op.startsWith('funcReturn')) {
+      final want = switch (b.op) { 'funcReturnBool' => 'b', 'funcReturnNum' => 'd', 'funcReturnStr' => 's', _ => '' };
+      final r = funcReturn;
+      if (r == null) throw _Bad('"devolver" só funciona dentro de um More Block');
+      if (r != want) {
+        throw _Bad(r.isEmpty
+            ? 'este More Block não devolve valor (use "sair do More Block")'
+            : 'este More Block devolve ${ScreenFunc.returnTypes[r]}: use o "devolver" desse tipo');
+      }
+    }
+    if (d == null) throw _Bad('bloco "${b.op}" ainda não é suportado');
+    if (d.isReporter) throw _Bad('bloco de valor solto (precisa ficar dentro de outro bloco)');
+    final need = _contextOnly[b.op];
+    if (need != null && !args.containsKey(need.$1)) throw _Bad(need.$2);
+    final values = _params(b, d);
+    final u = '${_u++}';
+    final pad = _pad(ind);
+    // {s1}/{s2} já vêm recuados; o que vem depois deles (ex.: "}") fica no recuo do bloco
+    final body = d.java
+        .split('\n')
+        .map((l) => RegExp(r'^\s*\{s[12]\}').hasMatch(l)
+            ? l.replaceFirstMapped(RegExp(r'^\s*(\{s[12]\})(.*)$'), (m) => '${m.group(1)}${m.group(2)!.isEmpty ? '' : '$pad${m.group(2)}'}')
+            : '$pad$l')
+        .join('\n');
+    final code = body.replaceAllMapped(RegExp(r'\{(\d+|s1|s2|u)\}'), (m) {
+      final k = m.group(1)!;
+      if (k == 'u') return u;
+      if (k == 's1' || k == 's2') {
+        final sb = StringBuffer();
+        writeActions(sb, k == 's1' ? b.sub1 : b.sub2, ind + 4);
+        return sb.toString();
+      }
+      return values[int.parse(k)];
+    });
+    out.writeln(code.trimRight());
+  }
+
+  /// Expressão Java de um bloco de valor, já convertida para o tipo [want] (s, d, b).
+  String expr(Block b, String want) {
+    final (code, type) = _expr(b);
+    return _coerce(code, type, want);
+  }
+
+  (String, String) _expr(Block b) {
+    if (b.op == 'getVar') {
+      final v = s.vars.where((v) => v.name == b.spec).firstOrNull;
+      if (v == null) throw _Bad('variável "${b.spec}" não existe nesta tela');
+      final t = v.kind.reporter.isEmpty ? 's' : v.kind.reporter;
+      return (v.kind.reporter.isEmpty ? 'String.valueOf(${v.name})' : v.name, t);
+    }
+    if (b.op == 'getArg') {
+      final a = args[b.spec];
+      if (a == null) throw _Bad('"${b.spec}" não existe neste evento');
+      final ty = argTypes[b.spec] ?? switch (b.spec) { 'isChecked' => 'b', 'charSeq' => 's', _ => 'd' };
+      if (ty.isEmpty) throw _Bad('"${b.spec}" é um componente/lista: use numa escolha, não como valor');
+      return (a, ty);
+    }
+    if (b.op == 'definedFunc') {
+      final f = s.func(b.funcName);
+      if (f == null) throw _Bad('More Block "${b.funcName}" não existe nesta tela');
+      if (f.returns.isEmpty) throw _Bad('More Block "${f.name}" não devolve valor');
+      return (_call(f, b), f.returns);
+    }
+    final d = b.def;
+    if (d == null) throw _Bad('bloco "${b.op}" ainda não é suportado');
+    if (!d.isReporter) throw _Bad('"${d.spec}" não é um bloco de valor');
+    final values = _params(b, d);
+    final code = d.java.replaceAllMapped(RegExp(r'\{(\d+)\}'), (m) => values[int.parse(m.group(1)!)]);
+    return (code, d.type);
+  }
+
+  /// Chamada de um More Block: _nome(valores…).
+  String _call(ScreenFunc f, Block b) {
+    final ps = f.params;
+    final vals = <String>[
+      for (var i = 0; i < ps.length; i++) _param(i < b.params.length ? b.params[i] : '', ps[i].$1),
+    ];
+    return '_${f.name}(${vals.join(', ')})';
+  }
+
+  static String _coerce(String code, String from, String want) {
+    if (from == want) return code;
+    return switch ((from, want)) {
+      ('d', 's') => '_fmt($code)',
+      ('b', 's') => 'String.valueOf($code)',
+      ('s', 'd') => '_num($code)',
+      ('b', 'd') => '(($code) ? 1 : 0)',
+      ('s', 'b') => 'Boolean.parseBoolean($code)',
+      ('d', 'b') => '(($code) != 0)',
+      _ => code,
+    };
+  }
+
+  List<String> _params(Block b, BlockDef d) {
+    final out = <String>[];
+    final toks = d.params;
+    for (var i = 0; i < toks.length; i++) {
+      final v = i < b.params.length ? b.params[i] : '';
+      final t = toks[i];
+      if (d.category == myBlocksCategory && t.startsWith('m.') && !_knownMenu(t.substring(2))) {
+        out.add(v is Block ? expr(v, 's') : '${v ?? ''}'); // escolha que só o Sketchware conhece: valor cru
+        continue;
+      }
+      out.add(_param(v, t));
+    }
+    return out;
+  }
+
+  String _param(Object? v, String tok) {
+    if (tok.startsWith('m.')) {
+      if (v is Block) {
+        if (v.op == 'getVar') return _menu(tok.substring(2), v.spec);
+        if (v.op == 'getArg' && args.containsKey(v.spec)) return args[v.spec]!; // parâmetro do More Block
+        throw _Bad('escolha "${tok.substring(2)}" não aceita bloco');
+      }
+      return _menu(tok.substring(2), '${v ?? ''}'.trim());
+    }
+    if (tok == 's.inputOnly') return v is Block ? expr(v, 's') : '${v ?? ''}';
+    final want = tok.startsWith('s') ? 's' : tok;
+    if (v is Block) return expr(v, want);
+    final t = '${v ?? ''}';
+    switch (want) {
+      case 'd':
+        final n = double.tryParse(t.trim().replaceAll(',', '.'));
+        if (n == null) return '0';
+        return n == n.roundToDouble() && n.abs() < 1e15 ? '${n.toInt()}' : '$n';
+      case 'b':
+        return t.trim() == 'false' ? 'false' : (t.trim().isEmpty ? 'false' : 'true');
+      default:
+        return CodeGen.javaStr(t);
+    }
+  }
+
+  /// Blocos que só funcionam dentro de certos eventos (como no Sketchware).
+  static const _contextOnly = <String, (String, String)>{
+    'setRecyclerViewLayoutParams': ('@view', 'só funciona em "ao montar cada item" (onBindCustomView)'),
+    'menuAddItem': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
+    'menuAddSubmenu': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
+    'submenuAddItem': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
+    'menuClear': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
+  };
+
+  static const _compKinds = <String, Set<CompType>>{
+    'view': {...CompType.values},
+    'textview': {
+      CompType.text,
+      CompType.button,
+      CompType.input,
+      CompType.checkbox,
+      CompType.toggle,
+      CompType.radio,
+      CompType.autoComplete,
+      CompType.multiAutoComplete,
+      CompType.materialButton,
+      CompType.textInput,
+    },
+    'edittext': {CompType.input, CompType.autoComplete, CompType.multiAutoComplete, CompType.textInput},
+    'textinputlayout': {CompType.textInput},
+    'tablayout': {CompType.tabLayout},
+    'bottomnavigation': {CompType.bottomNav},
+    'swiperefreshlayout': {CompType.swipeRefresh},
+    'actv': {CompType.autoComplete},
+    'mactv': {CompType.multiAutoComplete},
+    'videoview': {CompType.video},
+    'searchview': {CompType.search},
+    'checkbox': {CompType.checkbox, CompType.toggle, CompType.radio},
+    'compoundButton': {CompType.checkbox, CompType.toggle, CompType.radio},
+    'imageview': {CompType.image, CompType.circleImage},
+    'seekbar': {CompType.seek, CompType.progress},
+    'progressbar': {CompType.progress, CompType.seek},
+    'spinner': {CompType.spinner},
+    'switch': {CompType.toggle},
+    'listview': {CompType.list, CompType.grid},
+    'webview': {CompType.web},
+    'cardview': {CompType.card},
+    'gridview': {CompType.grid},
+    'recyclerview': {CompType.recycler},
+    'viewpager': {CompType.viewPager},
+  };
+
+  /// Escolha de componente visual (ex.: %m.textview).
+  static bool isViewMenu(String k) => _compKinds.containsKey(k);
+
+  static bool _knownMenu(String k) =>
+      _compKinds.containsKey(k) ||
+      k == 'list' ||
+      VarKind.values.any((v) => v.menu == k) ||
+      fixedMenus.containsKey(k) ||
+      const {'activity', 'visible', 'color', 'calendarField', 'intentAction', 'resource', 'sound', 'font', 'submenu'}.contains(k);
+
+  /// Escolhas com opções fixas (os valores são os mesmos do Sketchware).
+  static const fixedMenus = <String, List<String>>{
+    'animatorproperty': ['rotation', 'alpha', 'translationX', 'translationY', 'scaleX', 'scaleY', 'rotationX', 'rotationY'],
+    'aniRepeatMode': ['RESTART', 'REVERSE'],
+    'aniInterpolator': ['Linear', 'Accelerate', 'Decelerate', 'AccelerateDeccelerate', 'Bounce'],
+    'intentFlags': ['CLEAR_TOP', 'NEW_TASK', 'SINGLE_TOP', 'CLEAR_TASK', 'NO_HISTORY'],
+    'cacheMode': ['LOAD_DEFAULT', 'LOAD_NO_CACHE', 'LOAD_CACHE_ONLY', 'LOAD_CACHE_ELSE_NETWORK'],
+    'method': ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+    'requestType': ['REQUEST_PARAM', 'REQUEST_BODY'],
+    'directoryType': [
+      'DIRECTORY_DOWNLOADS', 'DIRECTORY_PICTURES', 'DIRECTORY_DCIM', 'DIRECTORY_MUSIC', 'DIRECTORY_MOVIES',
+      'DIRECTORY_DOCUMENTS', 'DIRECTORY_ALARMS', 'DIRECTORY_NOTIFICATIONS', 'DIRECTORY_PODCASTS', 'DIRECTORY_RINGTONES',
+    ],
+    'typeface': ['normal', 'bold', 'italic', 'bold|italic'],
+    'fabVisible': ['show', 'hide'],
+    'LayoutParam': ['MATCH_PARENT', 'WRAP_CONTENT'],
+    'gridstretchmode': ['NO_STRETCH', 'STRETCH_SPACING', 'STRETCH_COLUMN_WIDTH', 'STRETCH_SPACING_UNIFORM'],
+  };
+
+  /// Opções possíveis para um parâmetro `%m.kind` nesta tela.
+  static List<String> options(AppProject p, AppScreen s, String kind) {
+    final ck = _compKinds[kind];
+    if (ck != null) return [for (final c in s.all) if (ck.contains(c.type)) c.id];
+    if (kind == 'list') {
+      return [for (final v in s.vars) if (const {VarKind.listNum, VarKind.listStr, VarKind.listMap}.contains(v.kind)) v.name];
+    }
+    final vk = VarKind.values.where((k) => k.menu == kind).firstOrNull;
+    if (vk != null) return [for (final v in s.vars) if (v.kind == vk) v.name];
+    return switch (kind) {
+      'activity' => [for (final x in p.screens) x.name],
+      'resource' => [...p.images.keys],
+      'sound' => [...p.sounds.keys],
+      'font' => ['default_font', ...p.fonts.keys],
+      _ when fixedMenus.containsKey(kind) => fixedMenus[kind]!,
+      'visible' => const ['VISIBLE', 'INVISIBLE', 'GONE'],
+      'submenu' => const ['submenu1', 'submenu2', 'submenu3'],
+      'color' => const [
+          '0xFF000000', '0xFFFFFFFF', '0xFF9E9E9E', '0xFFF44336', '0xFFE91E63', '0xFF9C27B0', '0xFF3F51B5',
+          '0xFF2196F3', '0xFF009688', '0xFF4CAF50', '0xFFFFEB3B', '0xFFFF9800', '0xFF795548', '0x00000000',
+        ],
+      'calendarField' => const ['YEAR', 'MONTH', 'DAY_OF_MONTH', 'HOUR_OF_DAY', 'MINUTE', 'SECOND', 'MILLISECOND'],
+      'intentAction' => const ['ACTION_VIEW', 'ACTION_SEND', 'ACTION_DIAL', 'ACTION_CALL', 'ACTION_EDIT'],
+      _ => const [],
+    };
+  }
+
+  String _menu(String kind, String v) {
+    if (v.isEmpty) throw _Bad('falta escolher "$kind"');
+    final ck = _compKinds[kind];
+    if (ck != null) {
+      final c = s.all.where((c) => c.id == v).firstOrNull;
+      if (c == null) throw _Bad('componente "$v" não existe nesta tela');
+      if (!ck.contains(c.type)) throw _Bad('"$v" (${c.type.label}) não serve aqui');
+      return v;
+    }
+    switch (kind) {
+      case 'activity':
+        final name = v.endsWith('Activity') ? v.substring(0, v.length - 8).toLowerCase() : v;
+        final sc = p.screen(name) ?? p.screens.where((x) => x.activity == v).firstOrNull;
+        if (sc == null) throw _Bad('tela "$v" não existe');
+        return sc.activity;
+      case 'color':
+        return _color(v);
+      case 'visible':
+        if (!const {'VISIBLE', 'INVISIBLE', 'GONE'}.contains(v)) throw _Bad('visibilidade "$v"');
+        return v;
+      case 'resource':
+        if (!p.images.containsKey(v)) throw _Bad('imagem "$v" não está no projeto (adicione em Imagens)');
+        return CodeGen.drawableName(v);
+      case 'sound':
+        if (!p.sounds.containsKey(v)) throw _Bad('som "$v" não está no projeto (adicione em Sons do projeto)');
+        return v;
+      case 'font':
+        if (v != 'default_font' && !p.fonts.containsKey(v)) throw _Bad('fonte "$v" não está no projeto (adicione em Fontes)');
+        return '"$v"';
+      case 'typeface':
+        return switch (v) {
+          'bold' => 'Typeface.BOLD',
+          'italic' => 'Typeface.ITALIC',
+          'bold|italic' => 'Typeface.BOLD_ITALIC',
+          _ => 'Typeface.NORMAL',
+        };
+      case 'submenu':
+        if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(v)) throw _Bad('nome de submenu "$v" inválido');
+        return v;
+      case 'fabVisible':
+        return v == 'hide' ? 'GONE' : 'VISIBLE';
+      case 'aniInterpolator':
+        return switch (v) {
+          'Accelerate' => 'new android.view.animation.AccelerateInterpolator()',
+          'Decelerate' => 'new android.view.animation.DecelerateInterpolator()',
+          'AccelerateDeccelerate' => 'new android.view.animation.AccelerateDecelerateInterpolator()',
+          'Bounce' => 'new android.view.animation.BounceInterpolator()',
+          _ => 'new android.view.animation.LinearInterpolator()',
+        };
+      case _ when fixedMenus.containsKey(kind):
+        if (!fixedMenus[kind]!.contains(v)) throw _Bad('opção "$v" inválida para "$kind"');
+        return v;
+      case 'calendarField' || 'intentAction':
+        if (!RegExp(r'^[A-Z_]+$').hasMatch(v)) throw _Bad('valor "$v" inválido');
+        return v;
+    }
+    final names = options(p, s, kind);
+    if (names.isEmpty && !VarKind.values.any((k) => k.menu == kind) && kind != 'list') {
+      throw _Bad('escolha "$kind" ainda não é suportada');
+    }
+    if (!names.contains(v)) throw _Bad('"$v" não existe nas variáveis desta tela');
+    return v;
+  }
+
+  static String _color(String v) {
+    final t = v.trim();
+    if (RegExp(r'^0x[0-9A-Fa-f]{8}$').hasMatch(t)) return t.toUpperCase().replaceFirst('0X', '0x');
+    if (RegExp(r'^0x[0-9A-Fa-f]{6}$').hasMatch(t)) return '0xFF${t.substring(2).toUpperCase()}';
+    if (RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(t)) return '0xFF${t.substring(1).toUpperCase()}';
+    if (RegExp(r'^#[0-9A-Fa-f]{8}$').hasMatch(t)) return '0x${t.substring(1).toUpperCase()}';
+    if (RegExp(r'^Color\.[A-Z_]+$').hasMatch(t)) return t;
+    final n = int.tryParse(t);
+    if (n != null) return '0x${(n & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0').toUpperCase()}';
+    throw _Bad('cor "$v" inválida');
+  }
+
+  /// Ações dentro dos blocos (para varrer o projeto).
+  static Iterable<AppAction> nested(Block b) sync* {
+    yield* b.sub1;
+    yield* b.sub2;
+  }
+}
