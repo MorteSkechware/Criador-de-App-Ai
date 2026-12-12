@@ -1613,7 +1613,7 @@ class _ScreenEditorState extends State<ScreenEditor> {
   Future<void> _openCompEvent(AppComponent c, EventType e) => _openEvent(
     '${c.id} · ${e.label}',
     c.events.putIfAbsent(e, () => []),
-    inItem: e == EventType.itemClick || e == EventType.itemSelect,
+    inItem: e == EventType.itemClick || e == EventType.itemLongClick || e == EventType.itemSelect,
     screen: e == EventType.bindItem ? p.bindScreen(s, c) : null,
     args: switch (e) {
       EventType.change => const ['isChecked'],
@@ -2072,6 +2072,7 @@ class _ScreenEditorState extends State<ScreenEditor> {
                   EventType.textChange => 'onTextChanged',
                   EventType.change => 'onCheckedChange',
                   EventType.itemClick => 'onItemClicked',
+                  EventType.itemLongClick => 'onItemLongClicked',
                   EventType.progress => 'onProgressChanged',
                   EventType.itemSelect => 'onItemSelected',
                   EventType.querySubmit => 'onQueryTextSubmit',

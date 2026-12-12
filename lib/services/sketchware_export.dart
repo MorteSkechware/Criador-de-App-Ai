@@ -384,7 +384,7 @@ class _Screen {
     s.onOpen = [...init, ..._acts(s.onOpen, false, null)];
     for (final c in s.all.where((c) => !c.isIncluded)) {
       for (final e in c.events.entries) {
-        c.events[e.key] = _acts(e.value, e.key == EventType.itemClick, c.id);
+        c.events[e.key] = _acts(e.value, e.key == EventType.itemClick || e.key == EventType.itemLongClick, c.id);
       }
     }
     for (final v in s.vars) {
@@ -392,6 +392,11 @@ class _Screen {
         v.events[e.key] = _acts(e.value, false, null);
       }
     }
+    // eventos da tela (onResume, onBackPressed, onActivityResult...): ações simples também viram blocos
+    for (final k in [...s.activityEvents.keys]) {
+      s.activityEvents[k] = _acts(s.activityEvents[k]!, false, null);
+    }
+    s.onFab = _acts(s.onFab, false, null);
   }
 
   static AppAction _b(String op, List<Object?> params, {List<AppAction>? sub1, List<AppAction>? sub2}) =>
@@ -853,6 +858,7 @@ class _Screen {
           EventType.textChange => 'onTextChanged',
           EventType.change => 'onCheckedChange',
           EventType.itemClick => 'onItemClicked',
+          EventType.itemLongClick => 'onItemLongClicked',
           EventType.progress => c.type == CompType.rating ? 'onRatingChanged' : 'onProgressChanged',
           EventType.itemSelect => 'onItemSelected',
           EventType.bindItem => 'onBindCustomView',

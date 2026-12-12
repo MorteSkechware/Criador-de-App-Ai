@@ -59,10 +59,6 @@ const blockDefs = <BlockDef>[
   BlockDef(moreBlocksCategory, 'funcReturnNum', 'devolver %d', 'f', 'if (true) return {0};'),
   BlockDef(moreBlocksCategory, 'funcReturnStr', 'devolver %s', 'f', 'if (true) return {0};'),
   BlockDef(moreBlocksCategory, 'funcReturnVoid', 'sair do More Block', 'f', 'if (true) return;'),
-  BlockDef('Controle', 'addSourceDirectly', 'código Java %s.inputOnly', ' ', '{0}'),
-  BlockDef('Controle', 'asdString', 'código Java (texto) %s.inputOnly', 's', '({0})'),
-  BlockDef('Controle', 'asdNumber', 'código Java (número) %s.inputOnly', 'd', '({0})'),
-  BlockDef('Controle', 'asdBoolean', 'código Java (lógico) %s.inputOnly', 'b', '({0})'),
   BlockDef('Controle', 'finishActivity', 'fechar tela', 'f', 'finish();'),
   // blocos extras do Sketchware Pro (mesmo nome de op, para os projetos importados funcionarem)
   BlockDef('Controle', 'tryCatch', 'tentar', 'e', 'try {\n{s1}} catch (Exception e) {\n{s2}}'),
@@ -144,6 +140,11 @@ const blockDefs = <BlockDef>[
   BlockDef('Operadores', 'strParseInteger', 'número inteiro de %s', 'd', '(double) Integer.parseInt({0}.trim())'),
   BlockDef('Operadores', 'stringSubSingle', 'pedaço de %s a partir de %d', 's', '{0}.substring((int)({1}))'),
   BlockDef('Operadores', 'stringReplaceAll', 'em %s trocar todos (regex) %s por %s', 's', '{0}.replaceAll({1}, {2})'),
+  // bloco verde do Sketchware Pro: adicionar código Java direto (no fim dos Operadores, como lá)
+  BlockDef('Operadores', 'addSourceDirectly', 'adicionar código direto %s.inputOnly', ' ', '{0}'),
+  BlockDef('Operadores', 'asdBoolean', 'código direto (lógico) %s.inputOnly', 'b', '({0})'),
+  BlockDef('Operadores', 'asdNumber', 'código direto (número) %s.inputOnly', 'd', '({0})'),
+  BlockDef('Operadores', 'asdString', 'código direto (texto) %s.inputOnly', 's', '({0})'),
   // ---------------- Internet (como o RequestNetwork do Sketchware, sem biblioteca)
   BlockDef('Internet', 'httpRequest', 'internet método %s url %s corpo %s cabeçalhos %s ao responder', 'c',
       '_internet({0}, {1}, {2}, {3}, new _Resposta() {\n@Override\npublic void ok(final String _resposta, final double _codigo, final String _erro) {\n{s1}}\n});'),
