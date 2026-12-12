@@ -42,6 +42,8 @@ São duas assinaturas diferentes:
 3. **Teste a atualização:** mude um texto, aumente a versão nas configurações do projeto (ex.: 1.0 (1) → 1.1 (2)), gere de novo e instale. O app deve **atualizar por cima**, sem pedir para desinstalar, o que mostra que a assinatura é a mesma.
 4. **Faça backup:** na mesma tela, toque em **Fazer backup (.p12)**. Sem essa chave você não consegue atualizar os apps já instalados.
 
+📖 **Documentação completa na [Wiki](docs/wiki/README.md)**: instalação, guia de uso e perguntas frequentes.
+
 ## Como compilar
 
 Requisitos: Flutter (canal stable, Dart 3.14 ou mais novo), Android SDK e JDK 17.
