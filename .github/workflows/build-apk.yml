@@ -13,6 +13,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Um push novo cancela a build antiga que ainda estiver rodando.
+    concurrency:
+      group: build-apk-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
 
@@ -33,10 +37,18 @@ jobs:
         run: |
           mkdir -p ~/.gradle
           echo "org.gradle.jvmargs=-Xmx4G -XX:MaxMetaspaceSize=1G -XX:+HeapDumpOnOutOfMemoryError" >> ~/.gradle/gradle.properties
+          # Sem daemon e sem rodar tudo em paralelo: evita o Gradle ficar parado
+          # esperando para sempre no "flutter build apk --release".
+          echo "org.gradle.daemon=false" >> ~/.gradle/gradle.properties
+          echo "org.gradle.parallel=false" >> ~/.gradle/gradle.properties
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - run: flutter pub get
       - run: flutter test
+        timeout-minutes: 15
+      # Se travar, o passo para sozinho em 25 minutos (antes rodava até 45).
       - run: flutter build apk --release
+        timeout-minutes: 25
 
       - uses: actions/upload-artifact@v4
         with:
