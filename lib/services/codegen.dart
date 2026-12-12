@@ -153,6 +153,11 @@ class CodeGen {
     return ('src/${pkg.replaceAll('.', '/')}/$name', body);
   }
 
+  static bool _usesOps(Block b, Set<String> ops) =>
+      ops.contains(b.op) ||
+      b.params.any((x) => x is Block && _usesOps(x, ops)) ||
+      [...b.sub1, ...b.sub2].any((a) => a.block != null && _usesOps(a.block!, ops));
+
   static Iterable<AppAction> _all(List<AppAction> l) sync* {
     for (final a in l) {
       yield a;
@@ -274,7 +279,12 @@ class CodeGen {
 
   /// O app gerado leva AppCompat/Material (AndroidX)?
   static bool usesAndroidx(AppProject p) =>
-      p.useAndroidx || [...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type.needsAndroidx));
+      p.useAndroidx ||
+      p.screens.any((s) => s.drawer.isNotEmpty) ||
+      [...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type.needsAndroidx));
+
+  /// A tela tem menu lateral (Drawer) com a Custom View existente.
+  static bool hasDrawer(AppProject p, AppScreen s) => s.drawer.isNotEmpty && p.customView(s.drawer) != null;
 
   static String styles(AppProject p) {
     if (usesAndroidx(p)) {
@@ -321,9 +331,38 @@ class CodeGen {
     return 'png';
   }
 
-  static bool fills(AppComponent c) => (c.type.hasItemLayout || c.type == CompType.web) && c.height <= 0;
+  static bool fills(AppComponent c) => ((c.type.hasItemLayout && c.type != CompType.spinner) || c.type == CompType.web) && c.height <= 0;
 
   static String layout(AppProject p, AppScreen s, {bool item = false}) {
+    final body = _layoutBody(p, s, item: item);
+    if (item || !hasDrawer(p, s)) return body;
+    // Menu lateral (como o Sketchware Pro): DrawerLayout com a tela e o _nav_view com a Custom View do menu
+    final m = RegExp(r'^<([A-Za-z.]+) (xmlns:android="[^"]*"(?: xmlns:app="[^"]*")?)').firstMatch(body.replaceFirst('<?xml version="1.0" encoding="utf-8"?>\n', ''));
+    final inner = body.replaceFirst('<?xml version="1.0" encoding="utf-8"?>\n', '').replaceFirst(' ${m?.group(2) ?? ''}', '');
+    final ns = m?.group(2) ?? 'xmlns:android="http://schemas.android.com/apk/res/android"';
+    final bg = p.darkTheme ? '#FF1B1C1E' : '#FFFFFFFF';
+    return '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<androidx.drawerlayout.widget.DrawerLayout $ns\n'
+        '    android:id="@+id/_drawer"\n'
+        '    android:layout_width="match_parent"\n'
+        '    android:layout_height="match_parent">\n'
+        '$inner'
+        '<LinearLayout\n'
+        '    android:id="@+id/${AppScreen.navViewId}"\n'
+        '    android:layout_width="320dp"\n'
+        '    android:layout_height="match_parent"\n'
+        '    android:layout_gravity="start"\n'
+        '    android:background="$bg"\n'
+        '    android:orientation="vertical">\n'
+        '    <include\n'
+        '        android:layout_width="match_parent"\n'
+        '        android:layout_height="match_parent"\n'
+        '        layout="@layout/${s.drawer}" />\n'
+        '</LinearLayout>\n'
+        '</androidx.drawerlayout.widget.DrawerLayout>\n';
+  }
+
+  static String _layoutBody(AppProject p, AppScreen s, {bool item = false}) {
     p.link();
     final free = p.freeLayout;
     final scroll = !item && (s.rootScroll || (!free && !s.components.any((c) => fills(c) || c.type == CompType.scrollV)));
@@ -768,6 +807,15 @@ class CodeGen {
     for (final (label, x) in [('dentro de <manifest>', p.manifestTop), ('dentro de <application>', p.manifestApp)]) {
       final w = manifestXmlProblem(x);
       if (w != null) out.add('Manifesto ($label): $w');
+    }
+    for (final s in p.screens) {
+      if (s.drawer.isNotEmpty && p.customView(s.drawer) == null) {
+        out.add('${s.name}: o menu lateral usa a Custom View "${s.drawer}", que não existe');
+      }
+      if (!hasDrawer(p, s) &&
+          actionsOf(s).any((a) => a.block != null && _usesOps(a.block!, const {'openDrawer', 'closeDrawer', 'isDrawerOpen'}))) {
+        out.add('${s.name}: os blocos do menu lateral precisam do menu lateral ligado na tela (Opções da tela > Menu lateral)');
+      }
     }
     for (final e in p.javaFiles.entries) {
       final cls = e.key.replaceAll('.java', '');
@@ -1824,6 +1872,11 @@ class _JavaScreen {
       ..writeln()
       ..writeln('    private SharedPreferences _prefs;')
       ..writeln('    private ImageButton _fab;');
+    if (CodeGen.hasDrawer(p, s)) {
+      b
+        ..writeln('    private androidx.drawerlayout.widget.DrawerLayout _drawer;')
+        ..writeln('    private androidx.appcompat.app.ActionBarDrawerToggle _toggle;');
+    }
     for (final c in s.all) {
       b.writeln('    private ${c.type.javaClass} ${c.id};');
     }
@@ -1832,7 +1885,7 @@ class _JavaScreen {
         ..writeln('    private ArrayList<String> ${c.id}_itens = new ArrayList<String>();')
         ..writeln('    private ArrayAdapter<String> ${c.id}_adapter;');
     }
-    for (final c in lists.where((c) => c.type.isList)) {
+    for (final c in lists.where((c) => c.type.hasItemLayout)) {
       b
         ..writeln('    private ArrayList<HashMap<String, Object>> ${c.id}_dados = new ArrayList<HashMap<String, Object>>();')
         ..writeln('    private BaseAdapter ${c.id}_custom;');
@@ -1873,6 +1926,14 @@ class _JavaScreen {
       final from = c.isIncluded ? 'findViewById(R.id.${c.includeOf}).' : '';
       b.writeln('        ${c.id} = (${c.type.javaClass}) ${from}findViewById(R.id.${c.isIncluded ? c.innerId : c.id});');
     }
+    if (CodeGen.hasDrawer(p, s)) {
+      b
+        ..writeln('        _drawer = (androidx.drawerlayout.widget.DrawerLayout) findViewById(R.id._drawer);')
+        ..writeln('        _toggle = new androidx.appcompat.app.ActionBarDrawerToggle(this, _drawer, R.string.app_name, R.string.app_name);')
+        ..writeln('        _drawer.addDrawerListener(_toggle);')
+        ..writeln('        _toggle.syncState();')
+        ..writeln('        if (getSupportActionBar() != null) getSupportActionBar().setDisplayHomeAsUpEnabled(true);');
+    }
     if (s.fab) {
       _event(const {});
       b
@@ -1911,7 +1972,7 @@ class _JavaScreen {
             }
           }
           b.writeln('        ${c.id}_adapter.notifyDataSetChanged();');
-          if (c.type.isList) _customAdapter(b, c);
+          if (c.type.isList || c.type == CompType.spinner) _customAdapter(b, c);
         case CompType.recycler:
           b.writeln('        ${c.id}.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(this));');
           _recyclerAdapter(b, c);
@@ -2167,9 +2228,10 @@ class _JavaScreen {
     }
     _activityResult(b);
     _event(const {});
+    final drawer = CodeGen.hasDrawer(p, s);
     for (final n in const ['onCreateOptionsMenu', 'onOptionsItemSelected']) {
       final acts = s.activityEvents[n] ?? const <AppAction>[];
-      if (acts.isEmpty) continue;
+      if (acts.isEmpty && !(drawer && n == 'onOptionsItemSelected')) continue;
       _event(AppScreen.activityEventArgs(n), types: const {'title': 's'});
       b.writeln('    @Override');
       if (n == 'onCreateOptionsMenu') {
@@ -2179,6 +2241,7 @@ class _JavaScreen {
       } else {
         b
           ..writeln('    public boolean onOptionsItemSelected(MenuItem _item) {')
+          ..write(drawer ? '        if (_toggle != null && _toggle.onOptionsItemSelected(_item)) return true;\n' : '')
           ..writeln('        final double _id = _item.getItemId();')
           ..writeln('        final String _title = String.valueOf(_item.getTitle());');
         actions(b, acts, 8);
@@ -2199,6 +2262,13 @@ class _JavaScreen {
         ..writeln('    ${n == 'onBackPressed' ? 'public' : 'protected'} void $n(${n == 'onPostCreate' ? 'Bundle _savedInstanceState' : ''}) {');
       if (n == 'onDestroy') b.writeln('        _timer.cancel();');
       if (n == 'onBackPressed') {
+        if (drawer) {
+          b
+            ..writeln('        if (_drawer.isDrawerOpen(androidx.core.view.GravityCompat.START)) {')
+            ..writeln('            _drawer.closeDrawer(androidx.core.view.GravityCompat.START);')
+            ..writeln('            return;')
+            ..writeln('        }');
+        }
         if (acts.isEmpty) b.writeln('        super.onBackPressed();');
       } else {
         b.writeln('        super.$n(${n == 'onPostCreate' ? '_savedInstanceState' : ''});');

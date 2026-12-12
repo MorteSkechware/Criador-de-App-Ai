@@ -1,4 +1,5 @@
 import 'app_project.dart';
+import 'sketchware_pro_blocks.dart';
 
 /// Blocos visuais (estilo "peças de encaixar"). Os nomes de operação (op) seguem os do
 /// formato .swb para que projetos importados sejam reconhecidos; textos e código Java são
@@ -60,6 +61,9 @@ const blockDefs = <BlockDef>[
   BlockDef(moreBlocksCategory, 'funcReturnStr', 'devolver %s', 'f', 'if (true) return {0};'),
   BlockDef(moreBlocksCategory, 'funcReturnVoid', 'sair do More Block', 'f', 'if (true) return;'),
   BlockDef('Controle', 'finishActivity', 'fechar tela', 'f', 'finish();'),
+  BlockDef('Componentes', 'openDrawer', 'abrir menu lateral', ' ', '_drawer.openDrawer(androidx.core.view.GravityCompat.START);'),
+  BlockDef('Componentes', 'closeDrawer', 'fechar menu lateral', ' ', '_drawer.closeDrawer(androidx.core.view.GravityCompat.START);'),
+  BlockDef('Componentes', 'isDrawerOpen', 'menu lateral está aberto', 'b', '_drawer.isDrawerOpen(androidx.core.view.GravityCompat.START)'),
   // blocos extras do Sketchware Pro (mesmo nome de op, para os projetos importados funcionarem)
   BlockDef('Controle', 'tryCatch', 'tentar', 'e', 'try {\n{s1}} catch (Exception e) {\n{s2}}'),
   BlockDef('Controle', 'isEmpty', '%s está vazio', 'b', '{0}.isEmpty()'),
@@ -316,6 +320,7 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'gridSetHorizontalSpacing', '%m.gridview espaço horizontal %d', ' ', '{0}.setHorizontalSpacing((int)({1}));'),
   BlockDef('Views', 'ListViewAddHeader', '%m.listview adicionar cabeçalho %m.view dados %s selecionável %b', ' ', 'if ((View) {0} instanceof ListView) ((ListView) (View) {0}).addHeaderView({1}, {2}, {3});'),
   // listas com Custom View (RecyclerView, ViewPager, GridView), como no Sketchware Pro
+  BlockDef('Views', 'spnSetCustomViewData', '%m.spinner mostrar dados personalizados de %m.listMap', ' ', '{0}_dados = {1};\n{0}.setAdapter({0}_custom);'),
   BlockDef('Views', 'gridSetCustomViewData', '%m.gridview mostrar dados personalizados de %m.listMap', ' ', '{0}_dados = {1};\n{0}.setAdapter({0}_custom);'),
   BlockDef('Views', 'gridSetColumnWidth', '%m.gridview largura da coluna %d', ' ', '{0}.setColumnWidth((int)({1}));'),
   BlockDef('Views', 'gridSetStretchMode', '%m.gridview esticar %m.gridstretchmode', ' ', '{0}.setStretchMode(GridView.{1});'),
@@ -529,7 +534,32 @@ void useProjectBlocks(List<CustomBlock> list) {
     ..addAll({for (final c in list) c.name: c.color});
 }
 
-BlockDef? findBlockDef(String op) => blockDefByOp[op] ?? customBlockDefs[op];
+BlockDef? findBlockDef(String op) => blockDefByOp[op] ?? customBlockDefs[op] ?? sketchwareProBlockDefs[op];
+
+/// Blocos extras do Sketchware Pro (lista oficial, ver sketchware_pro_blocks.dart) que o Criador
+/// reconhece ao importar. O código Java é o mesmo do Sketchware Pro (formato %s → {0}, {1}…).
+final Map<String, BlockDef> sketchwareProBlockDefs = {
+  for (final (op, cat, spec, type, code, _) in sketchwareProExtraBlocks)
+    if (code.isNotEmpty && type != 'h') op: BlockDef(cat, op, spec, _swType(type), swFormatToJava(code, BlockDef.specToken.allMatches(spec).length, _swType(type))),
+};
+
+String _swType(String t) => switch (t) {
+      'v' || 'p' || 'l' || 'a' => 's', // view, objeto, lista e mapa entram como valor (código cru)
+      '' => ' ',
+      _ => t,
+    };
+
+/// Código no formato do Sketchware Pro (String.format: %s, %1$s, %%) → modelo do Criador ({0}, {1}, {s1}, {s2}).
+String swFormatToJava(String code, int params, String type) {
+  var seq = 0;
+  return code.replaceAllMapped(RegExp(r'%%|%(\d+)\$s|%s'), (m) {
+    if (m.group(0) == '%%') return '%';
+    final i = m.group(1) != null ? int.parse(m.group(1)!) - 1 : seq++;
+    if (i < params) return '{$i}';
+    if (i == params && (type == 'c' || type == 'e')) return '{s1}';
+    return type == 'e' && i == params + 1 ? '{s2}' : '';
+  });
+}
 
 /// Parâmetro de "More Block": %s.nome, %d.nome, %b.nome, %m.tipo.nome.
 final moreBlockParam = RegExp(r'%(m\.[A-Za-z0-9_]+|[sdb])\.([A-Za-z0-9_]+)');

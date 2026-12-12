@@ -336,7 +336,7 @@ class _PhonePreviewState extends State<PhonePreview> {
     return EdgeInsets.fromLTRB(p[0].toDouble(), p[1].toDouble(), p[2].toDouble(), p[3].toDouble());
   }
 
-  static bool _fill(AppComponent c) => (c.type.hasItemLayout || c.type == CompType.web) && c.height <= 0;
+  static bool _fill(AppComponent c) => ((c.type.hasItemLayout && c.type != CompType.spinner) || c.type == CompType.web) && c.height <= 0;
 
   Widget _comp(AppComponent c, bool inRow) {
     final fg = _fg, primary = _primary, dark = _dark;

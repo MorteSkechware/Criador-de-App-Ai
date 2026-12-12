@@ -91,7 +91,7 @@ enum CompType {
     CompType.viewPager => [EventType.bindItem, EventType.pageSelected],
     CompType.rating => [EventType.progress],
     CompType.seek => [EventType.progress],
-    CompType.spinner => [EventType.itemSelect],
+    CompType.spinner => [EventType.itemSelect, EventType.bindItem],
     _ => const [],
   };
 
@@ -130,7 +130,8 @@ enum CompType {
   bool get isList => this == CompType.list || this == CompType.grid;
 
   /// Usa uma Custom View para cada item (ListView, GridView, RecyclerView e ViewPager, como no Sketchware).
-  bool get hasItemLayout => isList || this == CompType.recycler || this == CompType.viewPager;
+  /// O Spinner também aceita Custom View (como o spnSetCustomViewData do Sketchware Pro).
+  bool get hasItemLayout => isList || this == CompType.recycler || this == CompType.viewPager || this == CompType.spinner;
 
   /// Layout que põe os filhos lado a lado.
   bool get isRow => this == CompType.linearH || this == CompType.scrollH;
@@ -671,7 +672,10 @@ class AppScreen {
     List<String>? imports,
     Map<String, List<AppAction>>? activityEvents,
     Map<String, List<LooseStack>>? looseBlocks,
+    this.drawer = '',
+    Map<String, Map<EventType, List<AppAction>>>? drawerEvents,
   }) : onFab = onFab ?? [],
+       drawerEvents = drawerEvents ?? {},
        looseBlocks = looseBlocks ?? {},
        activityEvents = activityEvents ?? {},
        imports = imports ?? [],
@@ -696,6 +700,19 @@ class AppScreen {
 
   /// A tela inteira rola (raiz ScrollView, como o "view_root" do Sketchware Pro), mesmo no layout livre.
   bool rootScroll;
+
+  /// Menu lateral (Drawer, como no Sketchware Pro): nome da Custom View que aparece ao deslizar da esquerda
+  /// ('' = sem menu lateral). Os widgets dela entram na tela como "_drawer_<id>", como no Sketchware Pro.
+  String drawer;
+
+  /// Eventos dos widgets do menu lateral (id do widget -> eventos).
+  Map<String, Map<EventType, List<AppAction>>> drawerEvents;
+
+  /// Id do container do menu lateral no layout gerado (o mesmo do Sketchware Pro).
+  static const navViewId = '_nav_view';
+
+  /// Os widgets do menu lateral aparecem na tela como "_drawer_<id>" (igual ao Java do Sketchware Pro).
+  static const drawerPrefix = '_drawer_';
 
   /// Cor de fundo da tela (0 = a do tema).
   int background;
@@ -770,6 +787,11 @@ class AppScreen {
         '${e.key}': [for (final m in (e.value as List? ?? const []).whereType<Map>()) LooseStack.fromJson(Map<String, dynamic>.from(m))]
           ..removeWhere((l) => l.actions.isEmpty),
     }..removeWhere((k, v) => v.isEmpty),
+    drawer: RegExp(r'^[a-z_][a-z0-9_]{0,60}$').hasMatch('${j['drawer'] ?? ''}') ? '${j['drawer']}' : '',
+    drawerEvents: {
+      for (final e in ((j['drawerEvents'] as Map?) ?? const {}).entries)
+        if (e.value is Map) '${e.key}': {for (final x in (e.value as Map).entries) EventType.from(x.key): _actions(x.value)},
+    },
   );
 
   Map<String, dynamic> toJson() => {
@@ -785,6 +807,13 @@ class AppScreen {
     if (rootId.isNotEmpty) 'rootId': rootId,
     if (onFab.isNotEmpty) 'onFab': onFab.map((a) => a.toJson()).toList(),
     if (imports.isNotEmpty) 'imports': imports,
+    if (drawer.isNotEmpty) 'drawer': drawer,
+    if (drawerEvents.values.any((m) => m.values.any((l) => l.isNotEmpty)))
+      'drawerEvents': {
+        for (final e in drawerEvents.entries)
+          if (e.value.values.any((l) => l.isNotEmpty))
+            e.key: {for (final x in e.value.entries) if (x.value.isNotEmpty) x.key.name: x.value.map((a) => a.toJson()).toList()},
+      },
     if (activityEvents.values.any((l) => l.isNotEmpty))
       'activityEvents': {
         for (final e in activityEvents.entries)
@@ -814,6 +843,31 @@ class AppScreen {
     }
 
     walk(components);
+    out.addAll(drawerWidgets());
+    return out;
+  }
+
+  /// Widgets do menu lateral (cópias com o id original; os eventos ficam em [drawerEvents]).
+  List<AppComponent> drawerWidgets() {
+    if (drawer.isEmpty) return const [];
+    final v = owner?.customView(drawer);
+    if (v == null || identical(v, this)) return const [];
+    final out = <AppComponent>[];
+    void walk(List<AppComponent> l) {
+      for (final c in l) {
+        final x = c.copy()
+          ..children = []
+          ..id = '$drawerPrefix${c.id}'
+          ..includeOf = navViewId
+          ..innerId = c.id;
+        x.events = drawerEvents.putIfAbsent(c.id, () => {});
+        out.add(x);
+        walk(c.children);
+      }
+    }
+
+    v.owner ??= owner;
+    walk(v.components);
     return out;
   }
 

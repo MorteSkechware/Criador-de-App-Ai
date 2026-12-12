@@ -491,6 +491,8 @@ class SketchwareImport {
 
     final usedNames = <String>{};
     final allLogic = logic.values.expand((l) => l).join('\n');
+    // nomes das telas primeiro (as telas têm prioridade sobre as Custom Views)
+    final screenNames = <String, String>{};
     for (final fileName in activities) {
       var sn = fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
       if (!RegExp(r'^[a-z]').hasMatch(sn)) sn = 'tela_$sn';
@@ -498,20 +500,57 @@ class SketchwareImport {
       while (!usedNames.add(sn)) {
         sn = '${sn}_2';
       }
-      final screen = AppScreen(name: sn, title: fileName == 'main' ? p.name : fileName);
+      screenNames[fileName] = sn;
+    }
+    // menu lateral (opção 4): layout "_drawer_<tela>" vira Custom View, mesmo se não estiver na lista
+    for (final fileName in activities) {
+      final d = '_drawer_$fileName';
+      if (((options[fileName] ?? 0) & 4) != 0 && views.containsKey('$d.xml') && !customs.contains(d)) customs.add(d);
+    }
+    // Custom Views (layouts de item e menus laterais): só o desenho; os eventos do menu lateral ficam na tela
+    final cvIds = <String, Map<String, String>>{};
+    for (final fileName in customs) {
+      var sn = fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+      if (!RegExp(r'^[a-z]').hasMatch(sn)) sn = 'item_$sn';
+      if (sn.length > 31) sn = sn.substring(0, 31);
+      while (!usedNames.add(sn)) {
+        sn = '${sn}_2';
+      }
+      final v = AppScreen(name: sn, title: fileName);
+      final ids = <String, String>{};
+      _views(v, views['$fileName.xml'] ?? const [], ids, notes, <String>{});
+      cvIds[fileName] = ids;
+      p.customViews.add(v);
+    }
+    p.link();
+    final cvNames = {for (var i = 0; i < customs.length && i < p.customViews.length; i++) customs[i]: p.customViews[i].name};
+    var drawers = 0;
+    for (final fileName in activities) {
+      final sn = screenNames[fileName]!;
+      final screen = AppScreen(name: sn, title: fileName == 'main' ? p.name : fileName)..owner = p;
       final ids = <String, String>{};
       final missing = <String>{};
       _views(screen, views['$fileName.xml'] ?? const [], ids, notes, missing, code: allLogic);
       // opção 8 = tela com botão flutuante (FAB)
       screen.fab = ((options[fileName] ?? 0) & 8) != 0;
       if (!screen.fab) missing.add('_fab');
-      // menu lateral (drawer) do Sketchware ainda não existe no Criador
-      missing.addAll(const ['_nav_view', '_drawer']);
+      // opção 4 = menu lateral (drawer) com o layout _drawer_<tela>
+      final dv = cvNames['_drawer_$fileName'];
+      if (((options[fileName] ?? 0) & 4) != 0 && dv != null) {
+        screen.drawer = dv;
+        drawers++;
+        for (final e in (cvIds['_drawer_$fileName'] ?? const <String, String>{}).entries) {
+          ids['${AppScreen.drawerPrefix}${e.key}'] = '${AppScreen.drawerPrefix}${e.value}';
+        }
+      } else {
+        missing.addAll(const ['_nav_view', '_drawer']);
+      }
       final act = _sectionPrefix(fileName, logic.keys);
       if (act != null) _logic(p, screen, act, logic, ids, notes, missing);
       _inferReturns(screen);
       p.screens.add(screen);
     }
+    if (drawers > 0) notes.add('$drawers menu(s) lateral(is) (Drawer) importado(s).');
     if (!p.screens.any((s) => s.name == 'main')) p.screens.first.name = 'main';
     // raiz da tela (Sketchware Pro novo): ScrollView com fundo
     final root = src.dataFiles['view_root'];
@@ -534,21 +573,8 @@ class SketchwareImport {
         }
       } catch (_) {}
     }
-    // Custom Views (layouts de item): só o desenho, sem lógica própria
-    for (final fileName in customs) {
-      var sn = fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
-      if (!RegExp(r'^[a-z]').hasMatch(sn)) sn = 'item_$sn';
-      if (sn.length > 31) sn = sn.substring(0, 31);
-      while (!usedNames.add(sn)) {
-        sn = '${sn}_2';
-      }
-      final v = AppScreen(name: sn, title: fileName);
-      _views(v, views['$fileName.xml'] ?? const [], <String, String>{}, notes, <String>{});
-      p.customViews.add(v);
-    }
-    final cvNames = {for (var i = 0; i < customs.length && i < p.customViews.length; i++) customs[i]: p.customViews[i].name};
     for (final sc in p.screens) {
-      for (final c in sc.all.where((c) => c.itemLayout.isNotEmpty)) {
+      for (final c in sc.all.where((c) => c.itemLayout.isNotEmpty && c.includeOf != AppScreen.navViewId)) {
         c.itemLayout = cvNames[c.itemLayout] ?? '';
       }
     }
@@ -833,7 +859,7 @@ class SketchwareImport {
       color: type == CompType.button && color == 0 ? 0xFFFFFFFF : color,
       background: bg,
       align: alignOf(g),
-      height: (type.hasItemLayout || type == CompType.web || type == CompType.image) ? (h > 0 ? h : 0) : 0,
+      height: ((type.hasItemLayout && type != CompType.spinner) || type == CompType.web || type == CompType.image) ? (h > 0 ? h : 0) : 0,
     );
     if (type.hasItemLayout) c.itemLayout = '${v['customView'] ?? ''}'.trim();
     _props(c, v, text, layout);
@@ -1028,7 +1054,8 @@ class SketchwareImport {
           cv.events.putIfAbsent(ev, () => []).addAll(acts);
           continue;
         }
-        final c = s.all.where((c) => c.id == ids[target]).firstOrNull;
+        // eventType 4 = widget do menu lateral
+        final c = s.all.where((c) => c.id == ((j['eventType'] as num?)?.toInt() == 4 ? ids['${AppScreen.drawerPrefix}$target'] : ids[target])).firstOrNull;
         final type = switch (ev.trim()) {
           'onClick' => EventType.click,
           'onLongClick' => EventType.longClick,
@@ -1144,6 +1171,8 @@ class SketchwareImport {
 
     Block block(Map<String, dynamic> j) {
       var op = '${j['opCode']}';
+      // Sketchware antigo grava os blocos do menu lateral com espaço no nome
+      op = const {'close drawer': 'closeDrawer', 'open drawer': 'openDrawer', 'is drawer open': 'isDrawerOpen'}[op] ?? op;
       final asd = op == 'addSourceDirectly' ? const {'s': 'asdString', 'd': 'asdNumber', 'b': 'asdBoolean'}['${j['type']}'.trim()] : null;
       if (op == 'getVar' || op == 'getArg') return Block(op: op, spec: '${j['spec']}', type: '${j['type']}'.trim());
       final params = <Object?>[];
