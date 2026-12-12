@@ -3,64 +3,179 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Criador de Apps IA</title>
+<title>Criador de Apps IA: crie apps Android no celular</title>
+<meta name="description" content="Crie apps Android de verdade direto no celular, com editor visual, blocos no estilo do Sketchware e um assistente de IA. Grátis e de código aberto.">
+<meta property="og:title" content="Criador de Apps IA">
+<meta property="og:description" content="Crie apps Android direto no celular, com telas visuais, blocos de encaixar e IA.">
+<meta property="og:image" content="https://raw.githubusercontent.com/MorteSkechware/Criador-de-App-Ai/main/docs/icon.png">
+<meta name="theme-color" content="#0f1220">
 <link rel="icon" href="icon.png">
 <style>
-  :root { --bg:#0f1220; --card:#181c2e; --text:#e8eaf3; --muted:#9aa1bd; --accent:#4f8cff; --accent2:#7c5cff; }
+  :root { --bg:#0f1220; --card:#181c2e; --line:#262b4a; --text:#e8eaf3; --muted:#9aa1bd; --accent:#4f8cff; --accent2:#7c5cff; }
   * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
   body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
-  .wrap { max-width:960px; margin:0 auto; padding:0 20px; }
-  header { padding:64px 0 40px; text-align:center; }
-  header img { width:96px; height:96px; border-radius:22px; box-shadow:0 8px 30px rgba(79,140,255,.35); }
-  h1 { font-size:2.4rem; margin:18px 0 8px; }
-  .sub { color:var(--muted); font-size:1.15rem; max-width:620px; margin:0 auto 28px; }
-  .btn { display:inline-block; padding:14px 28px; border-radius:12px; font-weight:600; text-decoration:none; color:#fff;
-         background:linear-gradient(135deg,var(--accent),var(--accent2)); margin:6px; }
-  .btn.alt { background:transparent; border:1px solid #2d3350; color:var(--text); }
-  .note { color:var(--muted); font-size:.9rem; margin-top:10px; }
-  section { padding:32px 0; }
-  h2 { font-size:1.6rem; margin:0 0 18px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
-  .card { background:var(--card); border:1px solid #23284a; border-radius:14px; padding:20px; }
-  .card h3 { margin:0 0 6px; font-size:1.1rem; }
-  .card p { margin:0; color:var(--muted); }
-  ol li { margin-bottom:8px; }
-  footer { padding:32px 0 48px; text-align:center; color:var(--muted); font-size:.9rem; }
   a { color:var(--accent); }
+  .wrap { max-width:1000px; margin:0 auto; padding:0 20px; }
+
+  nav { position:sticky; top:0; z-index:5; background:rgba(15,18,32,.85); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
+  nav .wrap { display:flex; align-items:center; gap:18px; height:56px; }
+  nav .brand { display:flex; align-items:center; gap:10px; font-weight:700; color:var(--text); text-decoration:none; margin-right:auto; }
+  nav .brand img { width:28px; height:28px; border-radius:7px; }
+  nav a.link { color:var(--muted); text-decoration:none; font-size:.95rem; }
+  nav a.link:hover { color:var(--text); }
+  @media (max-width:640px) { nav a.link { display:none; } }
+
+  header { padding:64px 0 32px; text-align:center; background:radial-gradient(600px 300px at 50% 0, rgba(124,92,255,.25), transparent); }
+  header img.icon { width:104px; height:104px; border-radius:24px; box-shadow:0 10px 36px rgba(79,140,255,.4); }
+  h1 { font-size:2.6rem; line-height:1.2; margin:20px 0 10px; }
+  .sub { color:var(--muted); font-size:1.15rem; max-width:640px; margin:0 auto 28px; }
+  .btn { display:inline-flex; align-items:center; gap:8px; padding:14px 28px; border-radius:12px; font-weight:600; text-decoration:none; color:#fff;
+         background:linear-gradient(135deg,var(--accent),var(--accent2)); margin:6px; font-size:1.05rem; }
+  .btn:hover { filter:brightness(1.1); }
+  .btn.alt { background:transparent; border:1px solid var(--line); color:var(--text); }
+  .chips { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:18px; }
+  .chip { font-size:.85rem; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:4px 12px; }
+
+  .shots { display:flex; gap:16px; overflow-x:auto; padding:12px 20px 24px; scroll-snap-type:x mandatory; justify-content:safe center; }
+  .shots figure { margin:0; flex:0 0 auto; scroll-snap-align:center; text-align:center; }
+  .shots img { width:190px; border-radius:18px; border:1px solid var(--line); box-shadow:0 8px 24px rgba(0,0,0,.4); display:block; }
+  .shots figcaption { color:var(--muted); font-size:.85rem; margin-top:8px; }
+
+  section { padding:40px 0; }
+  h2 { font-size:1.7rem; margin:0 0 8px; }
+  .lead { color:var(--muted); margin:0 0 22px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  .card .ico { font-size:1.6rem; }
+  .card h3 { margin:6px 0 6px; font-size:1.1rem; }
+  .card p { margin:0; color:var(--muted); }
+
+  .steps { counter-reset:s; display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; }
+  .step { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px 20px 20px 64px; position:relative; }
+  .step::before { counter-increment:s; content:counter(s); position:absolute; left:18px; top:18px; width:32px; height:32px; border-radius:50%;
+                  background:linear-gradient(135deg,var(--accent),var(--accent2)); display:grid; place-items:center; font-weight:700; }
+  .step h3 { margin:0 0 4px; font-size:1.05rem; }
+  .step p { margin:0; color:var(--muted); }
+
+  .download { background:linear-gradient(135deg,rgba(79,140,255,.15),rgba(124,92,255,.15)); border:1px solid var(--line); border-radius:18px; padding:28px; }
+  .download ol { padding-left:20px; margin:16px 0; }
+  .download li { margin-bottom:6px; }
+  .note { color:var(--muted); font-size:.9rem; }
+
+  details { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 18px; margin-bottom:10px; }
+  summary { cursor:pointer; font-weight:600; }
+  details p { color:var(--muted); margin:10px 0 0; }
+
+  .links { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+  .links a { display:block; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; text-decoration:none; color:var(--text); }
+  .links a span { display:block; color:var(--muted); font-size:.88rem; }
+  .links a:hover { border-color:var(--accent); }
+
+  footer { border-top:1px solid var(--line); padding:28px 0 40px; text-align:center; color:var(--muted); font-size:.9rem; margin-top:24px; }
 </style>
 </head>
 <body>
-<header class="wrap">
-  <img src="icon.png" alt="Ícone do Criador de Apps IA">
-  <h1>Criador de Apps IA</h1>
-  <p class="sub">Crie apps Android direto no celular, com telas visuais e blocos no estilo do Sketchware, e um assistente de IA para ajudar.</p>
-  <a class="btn" href="https://github.com/MorteSkechware/Criador-de-App-Ai/releases/latest/download/CriadorDeAppsIA.apk">Baixar APK</a>
-  <a class="btn alt" href="https://github.com/MorteSkechware/Criador-de-App-Ai">Ver código no GitHub</a>
-  <p class="note">Versão mais nova, gerada automaticamente a cada atualização. Para Android em celulares ARM.</p>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="icon.png" alt="">Criador de Apps IA</a>
+    <a class="link" href="#recursos">Recursos</a>
+    <a class="link" href="#baixar">Baixar</a>
+    <a class="link" href="#duvidas">Dúvidas</a>
+    <a class="link" href="#wiki">Wiki</a>
+  </div>
+</nav>
+
+<header>
+  <div class="wrap">
+    <img class="icon" src="icon.png" alt="Ícone do Criador de Apps IA">
+    <h1>Crie apps Android<br>direto no celular</h1>
+    <p class="sub">Monte as telas arrastando widgets, programe com blocos de encaixar no estilo do Sketchware e gere o APK no próprio aparelho. Uma IA opcional ajuda a criar e corrigir o seu app.</p>
+    <a class="btn" href="https://github.com/MorteSkechware/Criador-de-App-Ai/releases/latest/download/CriadorDeAppsIA.apk">⬇ Baixar APK</a>
+    <a class="btn alt" href="https://github.com/MorteSkechware/Criador-de-App-Ai">Ver código no GitHub</a>
+    <div class="chips">
+      <span class="chip">Grátis</span>
+      <span class="chip">Código aberto (GPL-3.0)</span>
+      <span class="chip">Android 8.0 ou mais novo</span>
+      <span class="chip">Funciona offline</span>
+    </div>
+  </div>
 </header>
 
-<section class="wrap">
+<div class="shots" aria-label="Telas do app">
+  <figure><img src="screenshots/inicio.png" alt="Tela inicial" loading="lazy"><figcaption>Início</figcaption></figure>
+  <figure><img src="screenshots/editor-tela.png" alt="Editor de telas" loading="lazy"><figcaption>Editor de telas</figcaption></figure>
+  <figure><img src="screenshots/blocos.png" alt="Blocos" loading="lazy"><figcaption>Blocos</figcaption></figure>
+  <figure><img src="screenshots/projeto.png" alt="Projeto" loading="lazy"><figcaption>Projeto</figcaption></figure>
+  <figure><img src="screenshots/criar-com-ia.png" alt="Criar com IA" loading="lazy"><figcaption>Criar com IA</figcaption></figure>
+</div>
+
+<section id="recursos" class="wrap">
   <h2>Recursos</h2>
+  <p class="lead">Tudo o que você precisa para tirar uma ideia do papel e transformar em app, sem PC.</p>
   <div class="grid">
-    <div class="card"><h3>Editor visual de telas</h3><p>Arraste componentes e veja a prévia num celular desenhado na tela, incluindo RecyclerView, ViewPager e menus.</p></div>
-    <div class="card"><h3>Blocos tipo quebra-cabeça</h3><p>Monte eventos e ações com blocos, como no Sketchware Pro, e crie seus próprios em "Meus blocos".</p></div>
-    <div class="card"><h3>Gera APK no aparelho</h3><p>Compila e assina o app no próprio celular: aapt2, ECJ, D8 e apksig. Sem precisar de PC.</p></div>
-    <div class="card"><h3>Compatível com Sketchware</h3><p>Importa e exporta projetos do Sketchware e Sketchware Pro (.swb e pastas), além de imagens, sons e layouts XML.</p></div>
-    <div class="card"><h3>Assistente de IA</h3><p>Claude, ChatGPT, Gemini, DeepSeek, Groq, OpenRouter ou Ollama/LM Studio com a sua chave. Cria telas, corrige erros e monta blocos. Nada muda sem você revisar.</p></div>
-    <div class="card"><h3>Modelos prontos</h3><p>Comece de um modelo e personalize do seu jeito.</p></div>
+    <div class="card"><div class="ico">📱</div><h3>Editor visual de telas</h3><p>Arraste TextView, Button, EditText, ImageView, ListView, RecyclerView, ViewPager, CardView e outros para um celular desenhado na tela e ajuste as propriedades.</p></div>
+    <div class="card"><div class="ico">🧩</div><h3>Blocos de encaixar</h3><p>Monte a lógica com peças numa área livre, como no Sketchware Pro: arraste, encaixe por proximidade, deixe peças soltas, use a lixeira e o desfazer.</p></div>
+    <div class="card"><div class="ico">⚙️</div><h3>Gera o APK no aparelho</h3><p>Compila e assina o app no próprio celular (aapt2, ECJ, D8 e apksig), tudo offline.</p></div>
+    <div class="card"><div class="ico">🔄</div><h3>Compatível com Sketchware</h3><p>Importa projetos .swb do Sketchware e do Sketchware Pro, mostra um diagnóstico antes de importar e exporta de volta para .swb.</p></div>
+    <div class="card"><div class="ico">🤖</div><h3>Assistente de IA (opcional)</h3><p>Claude, ChatGPT, Gemini, DeepSeek, Groq, OpenRouter ou Ollama/LM Studio, com a sua chave. Cria telas, corrige erros e monta blocos, e nada muda sem você revisar.</p></div>
+    <div class="card"><div class="ico">👀</div><h3>Veja o código gerado</h3><p>Tudo vira um projeto Android em Java e XML, que você pode conferir e aprender com ele.</p></div>
   </div>
 </section>
 
 <section class="wrap">
-  <h2>Como instalar</h2>
-  <ol>
-    <li>Toque em <b>Baixar APK</b> no seu celular Android.</li>
-    <li>Abra o arquivo baixado. Se o Android pedir, permita "instalar apps desconhecidos" para o navegador.</li>
-    <li>Toque em <b>Instalar</b> e abra o Criador de Apps IA.</li>
-  </ol>
-  <p class="note">Faça backup da chave de assinatura dos seus apps pela tela de assinatura (exportar .p12). Sem ela não dá para atualizar apps já instalados.</p>
+  <h2>Como funciona</h2>
+  <p class="lead">Do zero ao app instalado em três passos.</p>
+  <div class="steps">
+    <div class="step"><h3>Desenhe as telas</h3><p>Crie um projeto, arraste os widgets e ajuste textos, cores e tamanhos.</p></div>
+    <div class="step"><h3>Programe com blocos</h3><p>Escolha um evento, como o clique de um botão, e encaixe as ações. Ou peça para a IA montar.</p></div>
+    <div class="step"><h3>Gere o APK</h3><p>Toque em gerar, e o Criador compila, assina e instala o seu app no celular.</p></div>
+  </div>
 </section>
 
-<footer class="wrap">Criador de Apps IA · <a href="https://github.com/MorteSkechware/Criador-de-App-Ai">GitHub</a></footer>
+<section id="baixar" class="wrap">
+  <div class="download">
+    <h2>Baixar e instalar</h2>
+    <p class="lead" style="margin:0">A versão mais nova é gerada automaticamente a cada atualização do código.</p>
+    <ol>
+      <li>No celular, toque em <b>Baixar APK</b>.</li>
+      <li>Abra o arquivo baixado. Se o Android pedir, permita <b>"Instalar apps desconhecidos"</b> para o navegador.</li>
+      <li>Toque em <b>Instalar</b> e abra o Criador de Apps IA.</li>
+    </ol>
+    <a class="btn" style="margin-left:0" href="https://github.com/MorteSkechware/Criador-de-App-Ai/releases/latest/download/CriadorDeAppsIA.apk">⬇ Baixar APK</a>
+    <a class="btn alt" href="https://github.com/MorteSkechware/Criador-de-App-Ai/releases">Todas as versões</a>
+    <p class="note">Requisitos: Android 8.0 ou mais novo, processador ARM (quase todos os celulares) e uns 300 MB livres. Para atualizar, baixe de novo e instale por cima: seus projetos continuam salvos.</p>
+  </div>
+</section>
+
+<section id="duvidas" class="wrap">
+  <h2>Dúvidas rápidas</h2>
+  <details><summary>Precisa de internet?</summary><p>Não. Criar telas, programar com blocos e gerar o APK funciona offline. A internet só é usada pela IA e para baixar bibliotecas extras.</p></details>
+  <details><summary>A IA é paga?</summary><p>O Criador é gratuito. A IA usa a sua própria chave do provedor que você escolher, e cada um tem seus preços e planos grátis. Com Ollama ou LM Studio você roda um modelo no seu PC sem custo.</p></details>
+  <details><summary>Os apps que eu crio são meus?</summary><p>Sim. Os apps criados pertencem a quem os cria e podem ter a licença que você quiser.</p></details>
+  <details><summary>Funciona no emulador do PC?</summary><p>O app abre, mas o compilador só existe para ARM. Para gerar APK, use um celular de verdade.</p></details>
+  <details><summary>Meu projeto do Sketchware não importou tudo.</summary><p>Veja o diagnóstico antes de importar. Alguns recursos do Sketchware Pro (Firebase, Fragments, Drawer e parte dos blocos extras) ainda estão em desenvolvimento.</p></details>
+</section>
+
+<section id="wiki" class="wrap">
+  <h2>Wiki e ajuda</h2>
+  <p class="lead">Guias completos para aproveitar cada recurso.</p>
+  <div class="links">
+    <a href="https://github.com/MorteSkechware/Criador-de-App-Ai/blob/main/docs/wiki/Home.md">📖 Visão geral<span>O que o Criador faz</span></a>
+    <a href="https://github.com/MorteSkechware/Criador-de-App-Ai/blob/main/docs/wiki/Instalacao.md">📥 Instalação<span>Instalar, atualizar e compilar</span></a>
+    <a href="https://github.com/MorteSkechware/Criador-de-App-Ai/blob/main/docs/wiki/Guia-de-uso.md">🛠 Guia de uso<span>Do primeiro projeto ao APK</span></a>
+    <a href="https://github.com/MorteSkechware/Criador-de-App-Ai/blob/main/docs/wiki/Perguntas-frequentes.md">❓ Perguntas frequentes<span>Assinatura, erros e licença</span></a>
+    <a href="https://github.com/MorteSkechware/Criador-de-App-Ai/issues">🐞 Reportar problema<span>Abra uma Issue no GitHub</span></a>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    Criador de Apps IA · por Daniel (<a href="https://github.com/MorteSkechware">MorteSkechware</a>) ·
+    código aberto sob a <a href="https://github.com/MorteSkechware/Criador-de-App-Ai/blob/main/LICENSE">GPL-3.0</a>
+  </div>
+</footer>
+
 </body>
 </html>
