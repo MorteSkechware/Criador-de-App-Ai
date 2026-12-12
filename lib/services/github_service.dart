@@ -57,11 +57,32 @@ class GhCommit {
 }
 
 class GhBuild {
-  GhBuild({required this.id, required this.number, required this.name, required this.title, required this.status, required this.conclusion, required this.sha, required this.date, required this.url});
+  GhBuild({
+    required this.id,
+    required this.number,
+    required this.name,
+    required this.title,
+    required this.status,
+    required this.conclusion,
+    required this.sha,
+    required this.date,
+    required this.url,
+    this.message = '',
+    this.branch = '',
+    this.event = '',
+    this.author = '',
+    this.updated,
+  });
   final int id, number;
   final String name, title, status, sha, url;
+
+  /// Mensagem completa do commit, ramo (main), o que disparou (push, pull_request) e quem fez o commit.
+  final String message, branch, event, author;
   final String? conclusion;
-  final DateTime? date;
+  final DateTime? date, updated;
+
+  /// Quanto tempo o build levou (null enquanto roda).
+  Duration? get duration => running || date == null || updated == null ? null : updated!.difference(date!);
   String get short => sha.length > 7 ? sha.substring(0, 7) : sha;
   bool get running => status != 'completed';
   bool get ok => conclusion == 'success';
@@ -76,7 +97,35 @@ class GhBuild {
         sha: '${j['head_sha'] ?? ''}',
         date: DateTime.tryParse('${j['created_at'] ?? ''}')?.toLocal(),
         url: '${j['html_url'] ?? ''}',
+        message: '${(j['head_commit'] as Map?)?['message'] ?? ''}'.trim(),
+        branch: '${j['head_branch'] ?? ''}',
+        event: '${j['event'] ?? ''}',
+        author: '${((j['head_commit'] as Map?)?['author'] as Map?)?['name'] ?? ''}',
+        updated: DateTime.tryParse('${j['updated_at'] ?? ''}')?.toLocal(),
       );
+}
+
+/// APK publicado na release "ultima-versao" (o workflow troca a cada push no main). Baixar não precisa de login.
+class GhRelease {
+  GhRelease({required this.sha, required this.apkUrl, required this.size, required this.date});
+  final String sha, apkUrl;
+  final int size;
+  final DateTime? date;
+
+  /// Este APK saiu deste build (mesmo commit)?
+  bool isFrom(GhBuild b) => sha.isNotEmpty && b.sha.isNotEmpty && (sha.startsWith(b.sha) || b.sha.startsWith(sha));
+
+  static GhRelease? fromJson(Map<String, dynamic> j) {
+    final assets = (j['assets'] as List? ?? const []).whereType<Map>();
+    final apk = assets.where((a) => '${a['name']}'.toLowerCase().endsWith('.apk')).firstOrNull;
+    if (apk == null) return null;
+    return GhRelease(
+      sha: '${j['target_commitish'] ?? ''}',
+      apkUrl: '${apk['browser_download_url'] ?? ''}',
+      size: (apk['size'] as num?)?.toInt() ?? 0,
+      date: DateTime.tryParse('${j['published_at'] ?? ''}')?.toLocal(),
+    );
+  }
 }
 
 /// Resultado de um pedido: os dados (da rede ou do cache) e, se deu errado, a mensagem.
@@ -106,6 +155,46 @@ class GithubService {
 
   Future<GhResult<GhBuild>> builds({bool force = false}) =>
       _get('actions/runs?per_page=30', GhBuild.fromJson, force: force, listKey: 'workflow_runs');
+
+  /// Tag da release que o workflow "Build APK" publica a cada push no main.
+  static const releaseTag = 'ultima-versao';
+
+  /// APK mais novo publicado (null sem internet, sem release ou sem APK).
+  Future<GhRelease?> latestApk() async {
+    try {
+      final r = await _client.get(Uri.parse('https://api.github.com/repos/$repo/releases/tags/$releaseTag'), headers: {
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'CriadorDeAppsIA',
+      }).timeout(timeout);
+      if (r.statusCode != 200) return null;
+      return GhRelease.fromJson(jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Baixa [url] para [to], avisando o progresso (0 a 1; null quando o tamanho é desconhecido).
+  Future<File> download(String url, File to, {void Function(double? progress)? onProgress}) async {
+    final res = await _client.send(http.Request('GET', Uri.parse(url))..headers['User-Agent'] = 'CriadorDeAppsIA');
+    if (res.statusCode != 200) throw HttpException('O GitHub respondeu com erro ${res.statusCode}.');
+    await to.parent.create(recursive: true);
+    final tmp = File('${to.path}.part');
+    final sink = tmp.openWrite();
+    var got = 0;
+    final total = res.contentLength;
+    try {
+      await for (final chunk in res.stream) {
+        sink.add(chunk);
+        got += chunk.length;
+        onProgress?.call(total == null || total == 0 ? null : got / total);
+      }
+    } finally {
+      await sink.close();
+    }
+    if (await to.exists()) await to.delete();
+    return tmp.rename(to.path);
+  }
 
   Future<GhResult<T>> _get<T>(String path, T Function(Map<String, dynamic>) parse, {bool force = false, String? listKey}) async {
     final key = 'gh:$repo:$path';

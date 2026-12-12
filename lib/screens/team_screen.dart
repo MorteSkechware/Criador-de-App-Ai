@@ -1,13 +1,23 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/apk_builder.dart';
 import '../services/github_service.dart';
 
 /// "Equipe e novidades": colaboradores, commits (changelog) e builds do repositório no GitHub.
 class TeamScreen extends StatefulWidget {
-  const TeamScreen({super.key, this.service});
+  const TeamScreen({super.key, this.service, this.installer, this.downloadDir});
   final GithubService? service;
+
+  /// Abre o instalador do Android com o APK baixado (troca nos testes).
+  final Future<String?> Function(File apk)? installer;
+
+  /// Pasta onde o APK é baixado (padrão: cache do app, que o instalador consegue ler).
+  final Future<Directory> Function()? downloadDir;
 
   @override
   State<TeamScreen> createState() => _TeamScreenState();
@@ -18,6 +28,9 @@ class _TeamScreenState extends State<TeamScreen> {
   GhResult<GhContributor>? _team;
   GhResult<GhCommit>? _commits;
   GhResult<GhBuild>? _builds;
+  GhRelease? _release;
+  double? _progress; // baixando a atualização (null = tamanho desconhecido)
+  bool _downloading = false;
 
   @override
   void initState() {
@@ -26,9 +39,10 @@ class _TeamScreenState extends State<TeamScreen> {
   }
 
   Future<void> _load({bool force = false}) async {
-    final r = await Future.wait([_gh.contributors(force: force), _gh.commits(force: force), _gh.builds(force: force)]);
+    final r = await Future.wait([_gh.contributors(force: force), _gh.commits(force: force), _gh.builds(force: force), _gh.latestApk()]);
     if (!mounted) return;
     setState(() {
+      _release = r[3] as GhRelease?;
       _team = r[0] as GhResult<GhContributor>;
       _commits = r[1] as GhResult<GhCommit>;
       _builds = r[2] as GhResult<GhBuild>;
@@ -156,7 +170,33 @@ class _TeamScreenState extends State<TeamScreen> {
     );
   }
 
+  /// Baixa o APK da release "ultima-versao" e abre o instalador do Android, sem sair do app.
+  Future<void> _update() async {
+    final rel = _release;
+    if (rel == null || _downloading) return;
+    final msg = ScaffoldMessenger.of(context);
+    setState(() {
+      _downloading = true;
+      _progress = 0;
+    });
+    try {
+      final dir = await (widget.downloadDir ?? getTemporaryDirectory)();
+      final apk = await _gh.download(rel.apkUrl, File('${dir.path}/atualizacao/CriadorDeAppsIA.apk'), onProgress: (v) {
+        if (mounted) setState(() => _progress = v);
+      });
+      final r = await (widget.installer ?? ApkBuilder.instance.install)(apk);
+      if (r == 'permission') {
+        msg.showSnackBar(const SnackBar(content: Text('Permita "instalar apps desconhecidos" para o Criador e toque em Atualizar de novo.')));
+      }
+    } catch (e) {
+      msg.showSnackBar(SnackBar(content: Text('Não deu para baixar a atualização: $e')));
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
+
   Widget _buildTile(GhBuild b) {
+    final cs = Theme.of(context).colorScheme;
     final (icon, color, label) = b.running
         ? (Icons.autorenew, Colors.orange, 'Rodando')
         : b.ok
@@ -164,13 +204,49 @@ class _TeamScreenState extends State<TeamScreen> {
             : b.conclusion == 'cancelled'
                 ? (Icons.cancel_outlined, Colors.grey, 'Cancelado')
                 : (Icons.error, Colors.red, 'Falhou');
+    final rel = _release;
+    final installable = b.ok && rel != null && rel.isFrom(b);
+    Widget line(IconData i, String t) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(i, size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 8),
+            Expanded(child: Text(t)),
+          ]),
+        );
+    final d = b.duration;
     return Card(
-      child: ListTile(
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        key: ValueKey('build-${b.id}'),
         leading: Icon(icon, color: color, size: 32),
         title: Text(b.title.isEmpty ? b.name : b.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text('#${b.number} · $label · ${_date(b.date)} · ${b.short}'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => _open(b.url),
+        subtitle: Text('#${b.number} · $label · ${_date(b.date)} · ${b.short}${installable ? ' · APK disponível' : ''}'),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (b.message.isNotEmpty) line(Icons.notes, b.message),
+          line(Icons.commit, 'Commit ${b.short}${b.author.isEmpty ? '' : ' de ${b.author}'}${b.branch.isEmpty ? '' : ' no ramo ${b.branch}'}'),
+          line(Icons.schedule, d == null ? 'Começou ${_date(b.date)}' : 'Levou ${d.inMinutes} min ${d.inSeconds % 60} s (terminou ${_date(b.updated)})'),
+          if (installable) ...[
+            line(Icons.android, 'APK assinado: ${(rel.size / 1048576).toStringAsFixed(1)} MB'),
+            if (_downloading) ...[
+              LinearProgressIndicator(value: _progress),
+              const SizedBox(height: 8),
+            ],
+            FilledButton.icon(
+              key: const ValueKey('updateApk'),
+              onPressed: _downloading ? null : _update,
+              icon: const Icon(Icons.system_update),
+              label: Text(_downloading ? 'Baixando… ${_progress == null ? '' : '${(_progress! * 100).round()}%'}' : 'Baixar e instalar esta versão'),
+            ),
+          ] else if (b.ok)
+            line(Icons.info_outline, 'Só a versão mais nova do main fica disponível para instalar pelo app.'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(onPressed: () => _open(b.url), icon: const Icon(Icons.open_in_new), label: const Text('Ver no GitHub')),
+          ),
+        ],
       ),
     );
   }

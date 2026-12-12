@@ -27,14 +27,24 @@ final commits = [
 ];
 final runs = {
   'workflow_runs': [
-    {'id': 1, 'run_number': 12, 'name': 'Build APK', 'display_title': 'v10', 'status': 'completed', 'conclusion': 'success', 'head_sha': '1a7734bxx', 'created_at': '2026-12-11T22:00:00Z', 'html_url': 'https://github.com/x/y/actions/runs/1'},
+    {'id': 1, 'run_number': 12, 'name': 'Build APK', 'display_title': 'v10', 'status': 'completed', 'conclusion': 'success', 'head_sha': '1a7734bxx', 'created_at': '2026-12-11T22:00:00Z', 'updated_at': '2026-12-11T22:07:30Z', 'html_url': 'https://github.com/x/y/actions/runs/1', 'head_branch': 'main', 'event': 'push', 'head_commit': {'message': 'v10: include', 'author': {'name': 'Daniel'}}},
     {'id': 2, 'run_number': 13, 'name': 'Build APK', 'display_title': 'GPL', 'status': 'in_progress', 'conclusion': null, 'head_sha': '061c4c7xx', 'created_at': '2026-12-11T23:11:00Z', 'html_url': ''},
+  ],
+};
+
+final release = {
+  'tag_name': 'ultima-versao',
+  'target_commitish': '1a7734bxx',
+  'published_at': '2026-12-11T22:08:00Z',
+  'assets': [
+    {'name': 'CriadorDeAppsIA.apk', 'size': 52428800, 'browser_download_url': 'https://github.com/x/y/releases/download/ultima-versao/CriadorDeAppsIA.apk'},
   ],
 };
 
 http.Client ok() => MockClient((r) async {
       final p = r.url.path;
-      final body = p.endsWith('/contributors') ? contributors : p.endsWith('/commits') ? commits : runs;
+      if (p.endsWith('.apk')) return http.Response('APKDATA', 200);
+      final body = p.endsWith('/contributors') ? contributors : p.endsWith('/commits') ? commits : p.contains('/releases/') ? release : runs;
       return http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json; charset=utf-8'});
     });
 
@@ -106,6 +116,35 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('Sucesso'), findsOneWidget);
     expect(find.textContaining('Rodando'), findsOneWidget);
+  });
+
+  testWidgets('build abre com a setinha, mostra detalhes e instala o APK sem sair do app', (t) async {
+    File? installed;
+    await t.pumpWidget(MaterialApp(
+      home: TeamScreen(service: GithubService(client: ok()), downloadDir: () async => Directory.systemTemp.createTemp('upd'), installer: (f) async {
+        installed = f;
+        return 'ok';
+      }),
+    ));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Builds'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('APK disponível'), findsOneWidget);
+    await t.tap(find.text('v10'));
+    await t.pumpAndSettle();
+    expect(find.text('v10: include'), findsOneWidget);
+    expect(find.textContaining('Levou 7 min 30 s'), findsOneWidget);
+    expect(find.textContaining('50.0 MB'), findsOneWidget);
+    await t.runAsync(() async {
+      await t.tap(find.byKey(const ValueKey('updateApk')));
+      for (var i = 0; i < 20 && installed == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    });
+    await t.pumpAndSettle();
+    expect(installed, isNotNull);
+    expect(await t.runAsync(() => installed!.readAsString()), 'APKDATA');
   });
 
   testWidgets('tela sem internet mostra aviso', (t) async {
