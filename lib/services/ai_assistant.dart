@@ -11,14 +11,18 @@ class AiPermissions {
   bool layout = true; // componentes, layouts, tamanhos, cores
   bool logic = true; // ações, blocos e código Java
   bool newBlocks = true; // criar "Meus blocos"
-  bool screens = false; // criar/remover telas
+  bool screens = true; // criar telas novas
+  bool removeScreens = false; // remover telas (desligado: uma tela que a IA esquecer no JSON não some)
 
   String describe() => [
         'Permissões dadas pelo criador:',
         '- Mudar componentes, layouts, tamanhos e cores: ${layout ? 'SIM' : 'NÃO'}',
         '- Mudar ações, blocos e código Java: ${logic ? 'SIM' : 'NÃO'}',
         '- Criar blocos novos (Meus blocos): ${newBlocks ? 'SIM' : 'NÃO'}',
-        '- Criar ou remover telas: ${screens ? 'SIM' : 'NÃO'}',
+        '- Criar telas novas: ${screens ? 'SIM' : 'NÃO'}',
+        '- Remover telas: ${removeScreens ? 'SIM' : 'NÃO'}',
+        'Devolva o projeto INTEIRO no projectJson (todas as telas, componentes, eventos, customBlocks, vars, '
+            'javaFiles e resFiles que já existem), não só o que mudou: o que faltar é mantido como estava.',
       ].join('\n');
 }
 
@@ -122,6 +126,10 @@ class AiAssistant {
     }
     // o que nunca muda
     final old = p.toJson();
+    // partes que a IA esqueceu de devolver ficam como estavam (antes sumiam: blocos, Java, recursos…)
+    for (final e in old.entries) {
+      j.putIfAbsent(e.key, () => e.value);
+    }
     for (final k in ['id', 'packageName', 'versionName', 'versionCode', 'icon', 'updatedAt', ..._binary]) {
       if (old.containsKey(k)) {
         j[k] = old[k];
@@ -162,17 +170,23 @@ class AiAssistant {
     if (!perm.screens) {
       final oldNames = p.screens.map((s) => s.name).toSet();
       final extra = q.screens.where((s) => !oldNames.contains(s.name)).map((s) => s.name).toList();
-      final gone = p.screens.where((s) => q.screen(s.name) == null).toList();
       if (extra.isNotEmpty) {
         q.screens.removeWhere((s) => extra.contains(s.name));
         blocked.add('Telas novas não foram criadas (${extra.join(', ')}).');
       }
+    }
+    if (!perm.removeScreens) {
+      final gone = p.screens.where((s) => q.screen(s.name) == null).toList();
       if (gone.isNotEmpty) {
         for (final s in gone) {
           q.screens.insert(p.screens.indexOf(s).clamp(0, q.screens.length), AppScreen.fromJson(s.toJson()));
         }
         blocked.add('Telas não foram removidas (${gone.map((s) => s.name).join(', ')}).');
       }
+    }
+    // "Meus blocos" que a IA não devolveu continuam (ela só cria e muda blocos; apagar é com você)
+    for (final b in p.customBlocks) {
+      if (!q.customBlocks.any((x) => x.name == b.name)) q.customBlocks.add(CustomBlock.fromJson(b.toJson()));
     }
     if (!perm.newBlocks) {
       final oldNames = p.customBlocks.map((b) => b.name).toSet();
@@ -401,7 +415,10 @@ class AiAssistant {
       ..name = q.name
       ..color = q.color
       ..darkTheme = q.darkTheme
+      ..freeLayout = q.freeLayout
+      ..crashScreen = q.crashScreen
       ..screens = q.screens
+      ..customViews = q.customViews
       ..customBlocks = q.customBlocks
       ..javaFiles = q.javaFiles
       ..resFiles = q.resFiles
@@ -410,8 +427,11 @@ class AiAssistant {
       ..manifestTop = q.manifestTop
       ..useAndroidx = q.useAndroidx
       ..images = q.images
+      ..sounds = q.sounds // antes ficavam de fora: sons e assets trazidos pela IA sumiam
       ..fonts = q.fonts
+      ..assets = q.assets
       ..updatedAt = DateTime.now();
+    p.link(); // telas novas passam a pertencer a este projeto (includes e Custom Views)
     useProjectBlocks(p.customBlocks);
   }
 }

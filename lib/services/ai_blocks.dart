@@ -27,6 +27,22 @@ class AiBlocks {
     return c.name.isEmpty ? null : c;
   }
 
+  /// Guarda em "Meus blocos" o bloco que a IA criou, já com um nome livre (mostrarAlerta, mostrarAlerta2…).
+  /// Devolve null se guardou, ou o problema que impede guardar (aí ele precisa ser corrigido no editor).
+  static String? keepNewBlock(AppProject p, CustomBlock c) {
+    c.name = c.name.replaceAll(RegExp(r'\s+'), '_');
+    final base = c.name;
+    var n = 2;
+    while (p.customBlocks.any((x) => x.name == c.name) || blockDefByOp.containsKey(c.name)) {
+      c.name = '$base${n++}';
+    }
+    if (!CustomBlock.simpleName.hasMatch(c.name)) return 'Nome: use letras, números e _ (começando com letra).';
+    final w = c.problem;
+    if (w != null) return w;
+    if (!p.customBlocks.contains(c)) p.customBlocks.add(c);
+    return null;
+  }
+
   static AiBlocksDraft parse(Map<String, dynamic> r, AppProject p, AppScreen s) {
     final issues = <String>[];
     final newBlocks = <CustomBlock>[];

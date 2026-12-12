@@ -72,17 +72,27 @@ Future<CustomBlock?> aiNewBlock(BuildContext context, AppProject p) async {
   );
   if (r == null || !context.mounted) return null;
   final c = AiBlocks.customFrom(r);
-  if (c == null) return null;
-  while (p.customBlocks.any((x) => x.name == c.name) || blockDefByOp.containsKey(c.name)) {
-    c.name = '${c.name}2';
+  if (c == null) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A IA não devolveu um bloco. Tente pedir de novo.')));
+    return null;
+  }
+  // Guarda na hora (antes só ficava salvo se tocasse em "Salvar bloco" no editor; voltando, o bloco sumia).
+  final problem = AiBlocks.keepNewBlock(p, c);
+  final kept = problem == null;
+  if (kept) {
+    await _saveProject(p);
+    if (!context.mounted) return c;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bloco "${c.name}" salvo em "Meus blocos".')));
   }
   final explanation = '${r['explanation'] ?? ''}';
-  // abre o editor já preenchido para revisar
+  // abre o editor já preenchido para revisar (ou corrigir, se a IA errou algo)
   final ok = await Navigator.push<bool>(
     context,
-    MaterialPageRoute(builder: (_) => CustomBlockPage(project: p, block: c, isNew: true, note: explanation)),
+    MaterialPageRoute(
+      builder: (_) => CustomBlockPage(project: p, block: c, isNew: !kept, note: explanation, firstError: problem),
+    ),
   );
-  return ok == true ? c : null;
+  return kept || ok == true ? c : null;
 }
 
 /// Pede à IA os blocos de um evento; mostra a proposta e, se aprovar, acrescenta em [target].
@@ -192,11 +202,14 @@ class _Tree extends StatelessWidget {
 
 /// Cria/edita um bloco personalizado.
 class CustomBlockPage extends StatefulWidget {
-  const CustomBlockPage({super.key, required this.project, required this.block, this.isNew = false, this.note = ''});
+  const CustomBlockPage({super.key, required this.project, required this.block, this.isNew = false, this.note = '', this.firstError});
   final AppProject project;
   final CustomBlock block;
   final bool isNew;
   final String note;
+
+  /// Problema já encontrado ao abrir (ex.: bloco da IA que não pôde ser salvo sozinho).
+  final String? firstError;
 
   @override
   State<CustomBlockPage> createState() => _CustomBlockPageState();
@@ -209,7 +222,8 @@ class _CustomBlockPageState extends State<CustomBlockPage> {
   late final _java = TextEditingController(text: c.java);
   late String _type = c.type;
   late int _color = c.color;
-  String? _err;
+  late String? _err = widget.firstError;
+  bool _saved = false;
 
   CustomBlock get _draft => CustomBlock(name: _name.text.trim(), spec: _spec.text.trim(), type: _type, java: _java.text, color: _color);
 
@@ -222,6 +236,7 @@ class _CustomBlockPageState extends State<CustomBlockPage> {
     if (err == null && widget.project.customBlocks.any((x) => x != c && x.name == d.name)) err = 'Já existe "${d.name}" em Meus blocos.';
     if (err != null) {
       setState(() => _err = err);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não salvou: $err')));
       return;
     }
     final old = c.name;
@@ -234,6 +249,7 @@ class _CustomBlockPageState extends State<CustomBlockPage> {
     if (!widget.project.customBlocks.contains(c)) widget.project.customBlocks.add(c);
     if (old != c.name && !widget.isNew) _renameUses(old, c.name);
     await _saveProject(widget.project);
+    _saved = true;
     if (mounted) Navigator.pop(context, true);
   }
 
@@ -267,6 +283,30 @@ class _CustomBlockPageState extends State<CustomBlockPage> {
   Widget build(BuildContext context) {
     final d = _draft;
     final preview = d.spec.isEmpty ? null : Block(op: '_preview', spec: d.spec, type: d.type);
+    // bloco novo ainda fora de "Meus blocos": pergunta antes de sair sem salvar
+    final unsavedNew = widget.isNew && !_saved && !widget.project.customBlocks.contains(c) && d.spec.isNotEmpty;
+    return PopScope(
+      canPop: !unsavedNew,
+      onPopInvokedWithResult: (did, _) async {
+        if (did) return;
+        final leave = await showDialog<bool>(
+          context: context,
+          builder: (dc) => AlertDialog(
+            title: const Text('Sair sem salvar?'),
+            content: const Text('Este bloco ainda não está em "Meus blocos". Se sair agora, ele será perdido.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dc, true), child: const Text('Sair sem salvar')),
+              FilledButton(onPressed: () => Navigator.pop(dc, false), child: const Text('Continuar editando')),
+            ],
+          ),
+        );
+        if (leave == true && context.mounted) Navigator.pop(context, false);
+      },
+      child: _scaffold(context, preview),
+    );
+  }
+
+  Widget _scaffold(BuildContext context, Block? preview) {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.isNew ? 'Novo bloco' : 'Editar bloco'),
@@ -275,6 +315,8 @@ class _CustomBlockPageState extends State<CustomBlockPage> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         if (widget.note.isNotEmpty)
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Text('IA: ${widget.note}'))),
+        if (_err != null)
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('⚠ $_err', style: const TextStyle(color: Colors.orange))),
         if (preview != null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -332,8 +374,6 @@ class _CustomBlockPageState extends State<CustomBlockPage> {
               ),
             ),
         ]),
-        if (_err != null)
-          Padding(padding: const EdgeInsets.only(top: 12), child: Text('⚠ $_err', style: const TextStyle(color: Colors.orange))),
         const SizedBox(height: 16),
         FilledButton(onPressed: _save, child: const Text('Salvar bloco')),
       ]),
