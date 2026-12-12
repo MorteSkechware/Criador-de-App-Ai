@@ -114,4 +114,54 @@ class AiAppBuilder {
     notes.add('Tela "${s.name}" criada: o ${from.name} abre ela.');
     return s;
   }
+
+  static final _externalLib = RegExp(
+      r'\b(com\.bumptech\.glide|Glide\.with|okhttp3|com\.squareup\.[a-z]+|Picasso\.|com\.google\.firebase|com\.google\.android\.gms|com\.airbnb\.lottie|de\.hdodenhof)');
+
+  /// Tira do app da IA o que não existe no projeto e quebraria o APK: imagens que não foram
+  /// adicionadas, Custom View que não existe e código Java com bibliotecas de fora.
+  static List<String> sanitize(AppProject p) {
+    final notes = <String>[];
+    p.link();
+    void fixComps(AppScreen s) {
+      for (final c in s.all.where((c) => !c.isIncluded)) {
+        if ((c.type == CompType.image || c.type == CompType.circleImage) && c.text.isNotEmpty && !p.images.containsKey(c.text)) {
+          notes.add('${s.name}: imagem "${c.text}" não está no projeto; ${c.id} ficou sem imagem (adicione em Imagens).');
+          c.text = '';
+        }
+        if (c.bgImage.isNotEmpty && !p.images.containsKey(c.bgImage)) {
+          notes.add('${s.name}: imagem de fundo "${c.bgImage}" não está no projeto; ${c.id} ficou sem ela.');
+          c.bgImage = '';
+        }
+        if (c.type.hasItemLayout && c.itemLayout.isNotEmpty && p.customView(c.itemLayout) == null) {
+          notes.add('${s.name}: Custom View "${c.itemLayout}" não existe; ${c.id} usa o item padrão.');
+          c.itemLayout = '';
+        }
+      }
+      void clean(List<AppAction> l) {
+        l.removeWhere((a) {
+          final bad = a.type == ActionType.java && _externalLib.hasMatch(a.code);
+          if (bad) notes.add('${s.name}: código Java com biblioteca de fora foi tirado (${_externalLib.firstMatch(a.code)![1]}).');
+          return bad;
+        });
+        for (final a in l) {
+          clean(a.then);
+          clean(a.otherwise);
+        }
+      }
+
+      clean(s.onOpen);
+      for (final c in s.all) {
+        for (final l in c.events.values) {
+          clean(l);
+        }
+      }
+    }
+
+    for (final s in [...p.screens, ...p.customViews]) {
+      fixComps(s);
+    }
+    p.link();
+    return notes;
+  }
 }

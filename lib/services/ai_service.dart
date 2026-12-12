@@ -469,6 +469,12 @@ APP COMPLETO (obrigatório):
   intentPutExtra antes do startActivity e, na outra tela, intentGetString. Para voltar: finishActivity.
 - Nenhum botão sem lógica. Use variáveis (vars: string/number/boolean/list…, sharedPreferences para salvar) e os blocos
   da lista para fazer o app funcionar de verdade (validar campos, somar, salvar, mostrar mensagens, preencher listas).
+- Listas com visual próprio (cartões, foto + texto, chat…): desenhe o item em customViews [{name, components}] e, na
+  lista (list, grid, recycler, viewPager ou spinner), ponha itemLayout = nome da Custom View. Preencha com uma variável
+  listMap e listSetCustomViewData (args [id da lista, "nome_da_lista"]); no evento bindItem da lista use os ids da
+  Custom View e getAtListMap(args [position, "chave", "nome_da_lista"]).
+- Use só o que existe: nada de imagens, sons ou fontes que o projeto não tem (deixe ImageView com text ""),
+  e nada de bibliotecas de fora (Glide, OkHttp, Picasso, Firebase do Google…). JSON: _jsonListMap/_listMapJson ou Gson.
 - Em "ao clicar num item" (itemClick) o "position" é um NÚMERO (a posição), nunca uma lista: para pegar o item use o
   bloco da lista com a lista certa, ex.: getAtListStr(args [position, "produtos"]) ou getAtListMap(args [position, "nome", "produtos"]).
 - Não há "newBlocks" aqui: use só os blocos da lista. Use campos vazios ("", 0, false, []) quando não se aplicarem.
@@ -600,6 +606,7 @@ $_newBlockRules''';
         'background': _s,
         'align': {'type': 'string', 'enum': ['start', 'center', 'end']},
         'items': _s,
+        'itemLayout': _s,
         'saveItems': _b,
         'height': _n,
         'padding': _n,
@@ -641,6 +648,7 @@ $_newBlockRules''';
             'color': _s,
             'darkTheme': _b,
             'screens': _arr(_screen(logic: true)),
+            'customViews': _arr(_obj({'name': _s, 'components': _arr(_comp(2))})),
           }),
         AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
         AiTask.javaCode => _obj({'code': _s, 'explanation': _s}),
@@ -698,6 +706,17 @@ $_newBlockRules''';
       darkTheme: d['darkTheme'] == true,
       screens: raws.map(screenFrom).toList(),
     );
+    // Custom Views (item de lista etc.) que a IA desenhou
+    for (final raw in (d['customViews'] as List? ?? const []).whereType<Map>()) {
+      final n = AiAppBuilder.screenNameOf('${raw['name'] ?? ''}');
+      if (n.isEmpty || p.screen(n) != null || p.customView(n) != null) continue;
+      final v = screenFrom({'name': n, 'title': n, 'components': raw['components'] ?? const []});
+      if (v.components.isNotEmpty) p.customViews.add(v);
+    }
+    for (final c in p.screens.expand((s) => s.all)) {
+      if (c.itemLayout.isNotEmpty) c.itemLayout = AiAppBuilder.screenNameOf(c.itemLayout);
+    }
+    p.link();
     if (p.screens.isEmpty) p.screens.add(AppScreen(name: 'main', title: p.name));
     if (!p.screens.any((s) => s.name == 'main')) p.screens.first.name = 'main';
     final issues = notes ?? <String>[];
@@ -709,9 +728,11 @@ $_newBlockRules''';
       s.onOpen.addAll(AiBlocks.statements(raw['onOpenBlocks'], s, issues));
       for (final l in (raw['logic'] as List? ?? const []).whereType<Map>()) {
         final id = '${l['target'] ?? ''}'.trim().toLowerCase();
-        final blocks = AiBlocks.statements(l['blocks'], s, issues);
-        if (blocks.isEmpty) continue;
         final c = s.all.where((c) => c.id == id).firstOrNull;
+        final ev = EventType.from(l['event']);
+        // "ao montar cada item": os widgets da Custom View do item também valem
+        final blocks = AiBlocks.statements(l['blocks'], c != null && ev == EventType.bindItem ? p.bindScreen(s, c) : s, issues);
+        if (blocks.isEmpty) continue;
         if (c == null) {
           if (id.isEmpty || id == s.name) {
             s.onOpen.addAll(blocks);
@@ -720,11 +741,11 @@ $_newBlockRules''';
           }
           continue;
         }
-        final ev = EventType.from(l['event']);
         (c.events[ev] ??= []).addAll(blocks);
       }
     }
     issues.addAll(AiAppBuilder.complete(p));
+    issues.addAll(AiAppBuilder.sanitize(p));
     return p;
   }
 
