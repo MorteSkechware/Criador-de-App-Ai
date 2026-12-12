@@ -438,6 +438,7 @@ class SketchwareImport {
     }
     _androidxOn = p.useAndroidx;
     _customBlocks(p, src, notes);
+    _deviceCustomBlocks(p, src, notes);
     useProjectBlocks(p.customBlocks);
 
     // telas
@@ -555,6 +556,24 @@ class SketchwareImport {
     return SwImportResult(p, notes);
   }
 
+  /// Blocos do Gerenciador de blocos do Sketchware Pro no aparelho (resources/block/My Block/block.json).
+  /// Carregados por SketchwareBlocks.loadForImport antes de importar.
+  static List<CustomBlock> deviceBlocks = const [];
+
+  /// Blocos que o projeto usa mas não trouxe no custom_blocks: pega do Sketchware Pro do aparelho.
+  static void _deviceCustomBlocks(AppProject p, SwSource src, List<String> notes) {
+    if (deviceBlocks.isEmpty) return;
+    final logic = src.texts['logic'] ?? '';
+    final used = {for (final m in RegExp(r'"opCode":"((?:[^"\\]|\\.)*)"').allMatches(logic)) m.group(1)!};
+    var n = 0;
+    for (final b in deviceBlocks) {
+      if (!used.contains(b.name) || blockDefByOp.containsKey(b.name) || p.customBlocks.any((c) => c.name == b.name)) continue;
+      p.customBlocks.add(CustomBlock(name: b.name, spec: b.spec, type: b.type, java: b.java, color: b.color));
+      n++;
+    }
+    if (n > 0) notes.add('$n bloco(s) personalizado(s) que o projeto usa vieram do Sketchware Pro deste aparelho (Gerenciador de blocos).');
+  }
+
   /// Blocos personalizados do projeto (data/custom_blocks) viram "Meus blocos".
   static void _customBlocks(AppProject p, SwSource src, List<String> notes) {
     final raw = (src.texts['custom_blocks'] ?? '').trim();
@@ -577,6 +596,7 @@ class SketchwareImport {
       }
       if (type == 'h') continue;
       if (type == 'f') type = ' ';
+      if (const {'v', 'p', 'l', 'a'}.contains(type)) type = 's'; // view/objeto/lista/mapa: valor com o código como está
       if (!CustomBlock.types.containsKey(type) && type != 'e') type = ' ';
       final spec = '${m['spec'] ?? name}';
       final n = BlockDef.specToken.allMatches(spec).length;
@@ -1015,6 +1035,7 @@ class SketchwareImport {
           'onTextChanged' => EventType.textChange,
           'onCheckedChange' || 'onCheckedChanged' => EventType.change,
           'onItemClick' || 'onItemClicked' => EventType.itemClick,
+          'onItemLongClick' || 'onItemLongClicked' => EventType.itemLongClick,
           'onProgressChanged' || 'onRatingChanged' => EventType.progress,
           'onItemSelected' => EventType.itemSelect,
           'onBindCustomView' => EventType.bindItem,

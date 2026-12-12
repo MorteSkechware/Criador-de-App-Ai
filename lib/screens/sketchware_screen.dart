@@ -7,6 +7,7 @@ import '../models/app_project.dart';
 import '../services/apk_builder.dart';
 import '../core/compiler/compiler_modules.dart';
 import '../services/sketchware_import.dart';
+import '../services/sketchware_blocks.dart';
 import '../services/storage.dart';
 import '../widgets/phone_preview.dart';
 
@@ -85,6 +86,8 @@ class _SketchwareScreenState extends State<SketchwareScreen> with WidgetsBinding
   Future<void> _restore(Future<SwSource> Function() load, String key) async {
     setState(() => _busyPath = key);
     try {
+      // blocos do Gerenciador de blocos do Sketchware Pro, para projetos que usam bloco que não veio no backup
+      await SketchwareBlocks.loadForImport();
       final src = await load();
       final diag = const CompilerFacade().sketchware.diagnose(src);
       if (!diag.isSuccess) throw diag.error!;

@@ -1055,7 +1055,7 @@ class _JavaScreen {
   static Map<String, String> argsOf(EventType e) => switch (e) {
         EventType.click => const {},
         EventType.change => const {'isChecked': '_marcado'},
-        EventType.itemClick => const {'position': '_pos'},
+        EventType.itemClick || EventType.itemLongClick => const {'position': '_pos'},
         EventType.progress => const {'progressValue': '_progresso'},
         EventType.itemSelect => const {'position': '_pos'},
         EventType.bindItem => const {'position': '_position', '@view': '_view'},
@@ -1439,7 +1439,9 @@ class _JavaScreen {
   /// Resultado do FilePicker (onFilesPicked / onFilesPickedCancel).
   void _activityResult(StringBuffer b) {
     final pickers = s.vars.where((v) => v.kind == VarKind.filePicker).toList();
-    if (pickers.isEmpty) return;
+    // evento "onActivityResult" da tela (Sketchware Pro): blocos com _requestCode, _resultCode e _data
+    final own = s.activityEvents['onActivityResult'] ?? const <AppAction>[];
+    if (pickers.isEmpty && own.isEmpty) return;
     b
       ..writeln('    @Override')
       ..writeln('    protected void onActivityResult(int _requestCode, int _resultCode, Intent _data) {')
@@ -1460,6 +1462,10 @@ class _JavaScreen {
         ..writeln('            }')
         ..writeln('        }');
       if (cancel.args.isNotEmpty) {} // sem parâmetros
+    }
+    if (own.isNotEmpty) {
+      _event(const {});
+      actions(b, own, 8);
     }
     b
       ..writeln('    }')
@@ -2074,6 +2080,17 @@ class _JavaScreen {
             actions(b, e.value, 16, inItem: true, itemList: c.id);
             b.writeln('            }');
             b.writeln('        });');
+          case EventType.itemLongClick:
+            _event(const {'position': '_pos'}, inItem: true, itemList: c.id);
+            b.writeln('        ${c.id}.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {');
+            b.writeln('            @Override public boolean onItemLongClick(AdapterView<?> _p, View _v, int _pos, long _id) {');
+            b.writeln('                final int _position = _pos;');
+            b.writeln('                final View _view = _v;');
+            b.writeln('                String _item = _pos < ${c.id}_itens.size() ? ${c.id}_itens.get(_pos) : "";');
+            actions(b, e.value, 16, inItem: true, itemList: c.id);
+            b.writeln('                return true;');
+            b.writeln('            }');
+            b.writeln('        });');
           case EventType.progress when c.type == CompType.rating:
             _event(const {'progressValue': '_progresso'});
             b.writeln('        ${c.id}.setOnRatingBarChangeListener(new RatingBar.OnRatingBarChangeListener() {');
@@ -2173,18 +2190,18 @@ class _JavaScreen {
     }
     _event(const {});
     for (final n in AppScreen.activityEventNames.keys) {
-      if (n == 'onCreateOptionsMenu' || n == 'onOptionsItemSelected') continue;
+      if (n == 'onCreateOptionsMenu' || n == 'onOptionsItemSelected' || n == 'onActivityResult') continue;
       final acts = s.activityEvents[n] ?? const <AppAction>[];
       final always = n == 'onBackPressed' || n == 'onDestroy';
       if (acts.isEmpty && !always) continue;
       b
         ..writeln('    @Override')
-        ..writeln('    ${n == 'onBackPressed' ? 'public' : 'protected'} void $n() {');
+        ..writeln('    ${n == 'onBackPressed' ? 'public' : 'protected'} void $n(${n == 'onPostCreate' ? 'Bundle _savedInstanceState' : ''}) {');
       if (n == 'onDestroy') b.writeln('        _timer.cancel();');
       if (n == 'onBackPressed') {
         if (acts.isEmpty) b.writeln('        super.onBackPressed();');
       } else {
-        b.writeln('        super.$n();');
+        b.writeln('        super.$n(${n == 'onPostCreate' ? '_savedInstanceState' : ''});');
       }
       actions(b, acts, 8);
       b

@@ -9,6 +9,7 @@ import '../services/missing_blocks.dart';
 import '../services/storage.dart';
 import 'blocks_ui.dart';
 import 'save_action.dart';
+import 'sketchware_blocks_page.dart';
 
 const _blockColors = [
   0xFF8A55D7, 0xFFE1A92A, 0xFFEE7D16, 0xFF5CB722, 0xFF23B9A9, 0xFF4A6CD4, 0xFF2CA5E2, 0xFFD32F2F, 0xFF6D4C41, 0xFF455A64,
@@ -417,7 +418,19 @@ class _MyBlocksPageState extends State<MyBlocksPage> {
   Widget build(BuildContext context) {
     useProjectBlocks(p.customBlocks);
     return Scaffold(
-      appBar: AppBar(title: const Text('Meus blocos'), actions: [SaveAction(project: p)]),
+      appBar: AppBar(title: const Text('Meus blocos'), actions: [
+        IconButton(
+          tooltip: 'Trazer blocos do Sketchware Pro',
+          icon: const Icon(Icons.extension_outlined),
+          onPressed: () async {
+            final n = await Navigator.push<int>(context, MaterialPageRoute(builder: (_) => SketchwareBlocksPage(project: p)));
+            if (!context.mounted) return;
+            setState(() {});
+            if (n != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$n bloco(s) do Sketchware Pro adicionado(s).')));
+          },
+        ),
+        SaveAction(project: p),
+      ]),
       floatingActionButton: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
         FloatingActionButton.extended(
           heroTag: 'ia',

@@ -170,14 +170,14 @@ class _ComponentEditorState extends State<ComponentEditor> {
         for (final e in t.events) ...[
           const Divider(height: 24),
           Text(e.label, style: Theme.of(context).textTheme.titleMedium),
-          if (e == EventType.itemClick)
+          if (e == EventType.itemClick || e == EventType.itemLongClick)
             const Text('Use {item} para o texto do item tocado.', style: TextStyle(fontSize: 12)),
           const SizedBox(height: 6),
           ActionListEditor(
             project: widget.project,
             screen: widget.screen,
             actions: c.events.putIfAbsent(e, () => []),
-            inItem: e == EventType.itemClick,
+            inItem: e == EventType.itemClick || e == EventType.itemLongClick,
             args: e == EventType.change ? const ['isChecked'] : const [],
             eventName: '${c.id} · ${e.label}',
             onChanged: () => setState(() {}),

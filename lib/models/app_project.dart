@@ -86,7 +86,7 @@ enum CompType {
     CompType.bottomNav => [EventType.navSelected],
     CompType.swipeRefresh => [EventType.refresh],
     CompType.checkbox || CompType.toggle || CompType.radio => [EventType.change],
-    CompType.list || CompType.grid => [EventType.itemClick, EventType.bindItem],
+    CompType.list || CompType.grid => [EventType.itemClick, EventType.itemLongClick, EventType.bindItem],
     CompType.recycler => [EventType.bindItem],
     CompType.viewPager => [EventType.bindItem, EventType.pageSelected],
     CompType.rating => [EventType.progress],
@@ -154,7 +154,8 @@ enum EventType {
   refresh('Ao puxar para atualizar'),
   longClick('Ao tocar e segurar'),
   textChange('Ao digitar'),
-  pageSelected('Ao mudar de página');
+  pageSelected('Ao mudar de página'),
+  itemLongClick('Ao tocar e segurar num item');
 
   const EventType(this.label);
   final String label;
@@ -717,6 +718,8 @@ class AppScreen {
     'onDestroy': 'Ao fechar a tela (onDestroy)',
     'onCreateOptionsMenu': 'Ao criar o menu (onCreateOptionsMenu)',
     'onOptionsItemSelected': 'Ao escolher um item do menu (onOptionsItemSelected)',
+    'onPostCreate': 'Depois de criar a tela (onPostCreate)',
+    'onActivityResult': 'Ao voltar de outra tela com resultado (onActivityResult)',
   };
 
   /// Argumentos dos eventos da tela (nome -> variável Java). Os com "@" não viram bloco, só liberam blocos (ex.: menu).
