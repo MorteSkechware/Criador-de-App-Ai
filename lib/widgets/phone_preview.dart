@@ -358,8 +358,13 @@ class _PhonePreviewState extends State<PhonePreview> {
           child: Text(shown.isEmpty ? ' ' : shown, style: style, textAlign: align),
         );
       case CompType.button:
+        // medidas do Button do Android (tema Material): 48 dp de altura com 6 dp de folga em cima e embaixo,
+        // 36 dp de botão visível e 16 dp de texto até a borda
         w = Container(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+          margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          constraints: const BoxConstraints(minHeight: 36, minWidth: 80),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
           decoration: BoxDecoration(
             color: c.background == 0 ? primary : Color(c.background),
             borderRadius: BorderRadius.circular(4),
@@ -486,8 +491,11 @@ class _PhonePreviewState extends State<PhonePreview> {
           ),
         );
       case CompType.input:
+        // EditText do Android: no mínimo 48 dp de altura (área de toque)
         w = Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
           decoration: BoxDecoration(border: Border(bottom: BorderSide(color: primary, width: 2))),
           child: Text(shown.isNotEmpty ? shown : (c.hint.isEmpty ? ' ' : c.hint),
               style: style.copyWith(color: shown.isEmpty ? fg.withValues(alpha: 0.45) : color), textAlign: align),

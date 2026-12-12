@@ -443,7 +443,7 @@ class _ScreenEditorState extends State<ScreenEditor> {
   Widget _palette() {
     final cs = Theme.of(context).colorScheme;
     Widget header(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 4),
       child: Text(
         t,
         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant),
@@ -451,13 +451,13 @@ class _ScreenEditorState extends State<ScreenEditor> {
     );
     Widget item(CompType t) {
       final tile = Container(
-        margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-        decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(4)),
+        margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
         child: Row(
           children: [
             Icon(compIcon(t), size: 16, color: cs.onSurfaceVariant),
-            const SizedBox(width: 5),
+            const SizedBox(width: 8),
             Expanded(child: Text(_paletteName(t), maxLines: 2, style: const TextStyle(fontSize: 11.5))),
           ],
         ),
@@ -556,13 +556,13 @@ class _ScreenEditorState extends State<ScreenEditor> {
                     }
                   },
                   child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-                    decoration: BoxDecoration(color: cs.tertiaryContainer, borderRadius: BorderRadius.circular(4)),
+                    margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: cs.tertiaryContainer, borderRadius: BorderRadius.circular(8)),
                     child: Row(
                       children: [
                         Icon(compIcon(w.type), size: 16, color: cs.onTertiaryContainer),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(w.name, maxLines: 2, style: TextStyle(fontSize: 11.5, color: cs.onTertiaryContainer)),
                         ),
