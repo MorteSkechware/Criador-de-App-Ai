@@ -115,6 +115,59 @@ class SketchwareBlocks {
     } catch (_) {}
   }
 
+  // ---------------------------------------------------------------------------
+  // Exportar (Criador -> Sketchware Pro)
+  // ---------------------------------------------------------------------------
+  static String _hex(int c) => '#${(c & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  /// Um bloco no formato do block.json do Sketchware Pro (Gerenciador de blocos).
+  static Map<String, String> toSketchware(CustomBlock c, int palette) => {
+        'name': c.name,
+        'type': c.type,
+        'typeName': '',
+        'spec': c.spec,
+        'color': _hex(c.color),
+        'palette': '$palette',
+        'code': SketchwareExport.toFormat(c),
+      };
+
+  /// Arquivo .json para compartilhar: o Sketchware Pro importa em Gerenciador de blocos > Importar.
+  static String exportJson(Iterable<CustomBlock> blocks) =>
+      const JsonEncoder.withIndent('  ').convert([for (final c in blocks) if (c.problem == null) toSketchware(c, firstPalette)]);
+
+  /// Põe os blocos direto no Sketchware Pro do aparelho, numa paleta própria ([paletteName]).
+  /// Blocos com o mesmo nome nessa paleta são trocados pelos novos. Devolve quantos foram gravados.
+  static Future<int> exportToDevice(Iterable<CustomBlock> blocks,
+      {String paletteName = 'Criador de Apps IA', int paletteColor = myBlocksColor, String root = '/storage/emulated/0/.sketchware'}) async {
+    final ok = [for (final c in blocks) if (c.problem == null) c];
+    if (ok.isEmpty) return 0;
+    final pf = File(paletteFile(root)), bf = File(blockFile(root));
+    await pf.parent.create(recursive: true);
+    List<dynamic> read(String t) {
+      try {
+        final l = jsonDecode(t.trim().isEmpty ? '[]' : t);
+        return l is List ? l : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    final palettes = read(await pf.exists() ? await pf.readAsString() : '[]');
+    var idx = palettes.indexWhere((m) => m is Map && m['name'] == paletteName);
+    if (idx < 0) {
+      palettes.add({'name': paletteName, 'color': _hex(paletteColor)});
+      idx = palettes.length - 1;
+    }
+    final number = firstPalette + idx;
+    final names = {for (final c in ok) c.name};
+    final list = read(await bf.exists() ? await bf.readAsString() : '[]')
+      ..removeWhere((m) => m is Map && '${m['palette']}' == '$number' && names.contains(m['name']));
+    list.addAll([for (final c in ok) toSketchware(c, number)]);
+    await pf.writeAsString(jsonEncode(palettes));
+    await bf.writeAsString(jsonEncode(list));
+    return ok.length;
+  }
+
   /// Junta os blocos em "Meus blocos" do projeto. Devolve quantos entraram (os que já existem ficam como estão).
   static int addTo(List<CustomBlock> target, Iterable<CustomBlock> blocks) {
     var n = 0;

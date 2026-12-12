@@ -118,7 +118,7 @@ class SketchwareExport {
       for (final c in p.customBlocks)
         if (c.problem == null)
           {
-            'code': _toFormat(c),
+            'code': toFormat(c),
             'color': _signed(c.color),
             'name': c.name,
             'paletteColor': 0,
@@ -212,7 +212,7 @@ class SketchwareExport {
   ].join('\n');
 
   /// Código do bloco no formato do Sketchware (String.format): {0} -> %1$s, {s1} -> depois dos parâmetros.
-  static String _toFormat(CustomBlock c) {
+  static String toFormat(CustomBlock c) {
     final n = c.def.params.length;
     final esc = c.java.replaceAll('%', '%%');
     final order = RegExp(r'\{(\d+|s1|s2|u)\}').allMatches(esc).map((m) => m.group(1)!).toList();

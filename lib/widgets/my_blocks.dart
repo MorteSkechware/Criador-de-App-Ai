@@ -1,3 +1,8 @@
+import '../services/sketchware_blocks.dart';
+import '../services/apk_builder.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:path_provider/path_provider.dart';
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/app_project.dart';
@@ -408,6 +413,48 @@ class MyBlocksPage extends StatefulWidget {
 class _MyBlocksPageState extends State<MyBlocksPage> {
   AppProject get p => widget.project;
 
+  /// Exporta "Meus blocos" (inclusive os que a IA criou) no formato do Sketchware Pro.
+  Future<void> _export(String how) async {
+    final ok = p.customBlocks.where((c) => c.problem == null).toList();
+    final skipped = p.customBlocks.length - ok.length;
+    final extra = skipped > 0 ? ' ($skipped com problema ficaram de fora)' : '';
+    try {
+      if (how == 'direct') {
+        if (!await ApkBuilder.instance.storageStatus()) {
+          await ApkBuilder.instance.requestStorage();
+          if (!await ApkBuilder.instance.storageStatus()) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Permita o acesso a todos os arquivos para gravar na pasta do Sketchware Pro e toque de novo.'),
+                ),
+              );
+            }
+            return;
+          }
+        }
+        final n = await SketchwareBlocks.exportToDevice(ok);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '$n bloco(s) gravado(s) no Sketchware Pro, na paleta "Criador de Apps IA"$extra. Feche e abra o Sketchware Pro.',
+              ),
+            ),
+          );
+        }
+      } else {
+        final dir = Directory('${(await getTemporaryDirectory()).path}/blocos');
+        await dir.create(recursive: true);
+        final f = File('${dir.path}/${AppProject.slug(p.name)}_blocos.json');
+        await f.writeAsString(SketchwareBlocks.exportJson(ok));
+        await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'Blocos de ${p.name} para o Sketchware Pro$extra'));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não deu para exportar: $e')));
+    }
+  }
+
   Future<void> _new() async {
     await Navigator.push(context,
         MaterialPageRoute(builder: (_) => CustomBlockPage(project: p, block: CustomBlock(name: '', spec: ''), isNew: true)));
@@ -428,6 +475,31 @@ class _MyBlocksPageState extends State<MyBlocksPage> {
             setState(() {});
             if (n != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$n bloco(s) do Sketchware Pro adicionado(s).')));
           },
+        ),
+        PopupMenuButton<String>(
+          key: const ValueKey('exportBlocks'),
+          tooltip: 'Exportar para o Sketchware Pro',
+          icon: const Icon(Icons.ios_share),
+          enabled: p.customBlocks.isNotEmpty,
+          onSelected: _export,
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'direct',
+              child: ListTile(
+                leading: Icon(Icons.install_mobile),
+                title: Text('Pôr no Sketchware Pro'),
+                subtitle: Text('Paleta "Criador de Apps IA" no Gerenciador de blocos'),
+              ),
+            ),
+            PopupMenuItem(
+              value: 'file',
+              child: ListTile(
+                leading: Icon(Icons.share),
+                title: Text('Compartilhar arquivo .json'),
+                subtitle: Text('Importe no Gerenciador de blocos do Sketchware Pro'),
+              ),
+            ),
+          ],
         ),
         SaveAction(project: p),
       ]),
