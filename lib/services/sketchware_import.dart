@@ -176,6 +176,9 @@ class SketchwareImport {
     return n;
   }
 
+  /// Ids que vêm dos recursos do Material (o app gerado junta os recursos das bibliotecas no R do app).
+  static const materialLibraryIds = {'design_bottom_sheet', 'touch_outside', 'coordinator', 'container', 'snackbar_text', 'snackbar_action'};
+
   static const _maxImage = 3 * 1024 * 1024;
   static const _maxSound = 8 * 1024 * 1024;
 
@@ -428,6 +431,11 @@ class SketchwareImport {
     }
     if (p.sounds.isNotEmpty) notes.add('${p.sounds.length} som(ns) importado(s) para "Sons do projeto".');
     _extras(p, src, notes);
+    // BottomSheetDialog do Material (ex.: AI.Senix): os ids do Material (R.id.design_bottom_sheet) só existem com o AndroidX ligado
+    if (!p.useAndroidx && RegExp('BottomSheetDialog|R\\.id\\.(${materialLibraryIds.join('|')})\\b').hasMatch('${src.texts['logic']}')) {
+      p.useAndroidx = true;
+      notes.add('AppCompat e Material (AndroidX) ligados: o projeto usa o menu de baixo (BottomSheet) do Material.');
+    }
     _androidxOn = p.useAndroidx;
     _customBlocks(p, src, notes);
     useProjectBlocks(p.customBlocks);
@@ -1159,7 +1167,7 @@ class SketchwareImport {
         if (RegExp(r'\bbinding\.').hasMatch(code)) hit = 'binding';
         hit ??= _library(code);
         hit ??= RegExp(r'R\.layout\.([A-Za-z0-9_]+)').allMatches(code).map((m) => m.group(1)!).where((x) => !layouts.contains(x)).firstOrNull;
-        hit ??= RegExp(r'R\.id\.([A-Za-z0-9_]+)').allMatches(code).map((m) => m.group(1)!).where((x) => !ids.values.contains(x)).firstOrNull;
+        hit ??= RegExp(r'R\.id\.([A-Za-z0-9_]+)').allMatches(code).map((m) => m.group(1)!).where((x) => !ids.values.contains(x) && !(_androidxOn && SketchwareImport.materialLibraryIds.contains(x))).firstOrNull;
         hit ??= missing.where((m) => RegExp('\\b${RegExp.escape(m)}\\b').hasMatch(code)).firstOrNull;
         if (hit != null) {
           onOff();

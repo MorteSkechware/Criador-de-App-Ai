@@ -156,6 +156,8 @@ class SketchwareDiagnosis {
       for (final m in RegExp(r'(?<![\w.])R\.(\w+)\.(\w+)').allMatches(code)) {
         final type = m.group(1)!, name = m.group(2)!;
         if (!_checkedTypes.contains(type)) continue;
+        // ids do Material (menu de baixo/BottomSheet): o Criador liga o AndroidX e eles passam a existir
+        if (type == 'id' && SketchwareImport.materialLibraryIds.contains(name)) continue;
         if (!(have[type]?.contains(name) ?? false)) missingRes.add('R.$type.$name');
       }
     }

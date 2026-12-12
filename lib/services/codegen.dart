@@ -2196,7 +2196,7 @@ class _JavaScreen {
     b.write(_moreHelpers);
     if (s.vars.any((v) => v.kind == VarKind.requestNetwork)) b.write(_requestNetwork);
     b.writeln('}');
-    return _sketchwareHelpers(_rootField(_toolbar(b.toString())));
+    return _androidxImports(_sketchwareHelpers(_rootField(_toolbar(b.toString()))));
   }
 
   /// Métodos auxiliares que toda Activity do Sketchware tem; o código Java colado costuma usá-los.
@@ -2265,6 +2265,37 @@ class _JavaScreen {
   }
 
   /// O layout principal importado (ex.: linear1) vira um campo que aponta para a raiz da tela.
+  /// Classes do AndroidX/Material que o código do Sketchware usa pelo nome curto (sem import).
+  static const _axSimple = {
+    'LinearLayoutManager': 'androidx.recyclerview.widget.LinearLayoutManager',
+    'GridLayoutManager': 'androidx.recyclerview.widget.GridLayoutManager',
+    'StaggeredGridLayoutManager': 'androidx.recyclerview.widget.StaggeredGridLayoutManager',
+    'RecyclerView': 'androidx.recyclerview.widget.RecyclerView',
+    'BottomSheetDialog': 'com.google.android.material.bottomsheet.BottomSheetDialog',
+    'BottomSheetBehavior': 'com.google.android.material.bottomsheet.BottomSheetBehavior',
+    'MaterialButton': 'com.google.android.material.button.MaterialButton',
+    'Snackbar': 'com.google.android.material.snackbar.Snackbar',
+    'CardView': 'androidx.cardview.widget.CardView',
+    'ContextCompat': 'androidx.core.content.ContextCompat',
+  };
+
+  /// Põe o import das classes do AndroidX citadas pelo nome curto (só quando o app leva AndroidX).
+  String _androidxImports(String code) {
+    if (!CodeGen.usesAndroidx(p)) return code;
+    final add = <String>[];
+    for (final e in _axSimple.entries) {
+      final n = e.key;
+      if (!RegExp('(?<![\\w.])$n\\b').hasMatch(code)) continue;
+      if (RegExp('import\\s+[\\w.]+\\.$n\\s*;').hasMatch(code)) continue; // já importado (talvez de outro pacote)
+      if (RegExp('\\b(class|interface)\\s+$n\\b').hasMatch(code)) continue; // classe com o mesmo nome no código
+      add.add('import ${e.value};');
+    }
+    if (add.isEmpty) return code;
+    final last = RegExp(r'^import [^\n]+;\n', multiLine: true).allMatches(code).lastOrNull;
+    if (last == null) return code;
+    return '${code.substring(0, last.end)}${add.join('\n')}\n${code.substring(last.end)}';
+  }
+
   String _rootField(String code) {
     final r = s.rootId;
     if (r.isNotEmpty && r != 'raiz' && !s.all.any((c) => c.id == r)) {

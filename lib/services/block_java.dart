@@ -185,7 +185,9 @@ class BlockJava {
       case 'd':
         final n = double.tryParse(t.trim().replaceAll(',', '.'));
         if (n == null) return '0';
-        return n == n.roundToDouble() && n.abs() < 1e15 ? '${n.toInt()}' : '$n';
+        if (n != n.roundToDouble() || n.abs() >= 1e15) return '$n';
+        // inteiro maior que um int do Java (ex.: 9999999999) vira long, senão não compila
+        return n.abs() > 2147483647 ? '${n.toInt()}L' : '${n.toInt()}';
       case 'b':
         return t.trim() == 'false' ? 'false' : (t.trim().isEmpty ? 'false' : 'true');
       default:

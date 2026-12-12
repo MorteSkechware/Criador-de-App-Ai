@@ -242,4 +242,94 @@ final appTemplates = <AppTemplate>[
     ]);
     return p;
   }),
+
+  // ---- modelos de tela (visual dos projetos do Sketchware que o Daniel mandou: grade de 8 dp, cartões, pílulas)
+  AppTemplate('login', 'Tela de login', 'E-mail e senha com validação, lembrar e uma tela de boas-vindas.', (name) {
+    final p = AppProject(id: AppProject.newId(), name: name, color: 0xFF3949AB);
+    p.screens.first.components.addAll([
+      _t('titulo', 'Entrar', size: 28, bold: true),
+      _t('subtitulo', 'Use seu e-mail e senha', size: 14, color: 0xFF757575),
+      _in('email', 'E-mail'),
+      _in('senha', 'Senha'),
+      AppComponent(id: 'lembrar', type: CompType.checkbox, text: 'Lembrar de mim'),
+      _btn('entrar', 'ENTRAR', [
+        AppAction(type: ActionType.ifCond, cond: 'vazio', text: '{email}', then: [
+          AppAction(type: ActionType.toast, text: 'Digite o e-mail'),
+        ], otherwise: [
+          AppAction(type: ActionType.ifCond, cond: 'contem', text: '{email}', text2: '@', then: [
+            AppAction(type: ActionType.ifCond, cond: 'vazio', text: '{senha}', then: [
+              AppAction(type: ActionType.toast, text: 'Digite a senha'),
+            ], otherwise: [
+              AppAction(type: ActionType.save, key: 'email', text: '{email}'),
+              AppAction(type: ActionType.goTo, screen: 'inicio'),
+            ]),
+          ], otherwise: [
+            AppAction(type: ActionType.toast, text: 'E-mail inválido'),
+          ]),
+        ]),
+      ]),
+      _t('esqueci', 'Esqueci minha senha', size: 14, align: 'center', color: 0xFF3949AB),
+    ]);
+    p.screens.first.onOpen.add(AppAction(type: ActionType.setText, target: 'email', text: '{salvo:email}'));
+    p.screens.add(AppScreen(name: 'inicio', title: 'Início', components: [
+      _t('bemvindo', '', size: 22, bold: true),
+      _btn('sair', 'SAIR', [AppAction(type: ActionType.back)], bg: 0xFF757575),
+    ], onOpen: [
+      AppAction(type: ActionType.setText, target: 'bemvindo', text: 'Bem-vindo, {salvo:email}!'),
+    ]));
+    return p;
+  }),
+  AppTemplate('chat', 'Chat', 'Lista de mensagens com campo e botão de enviar (fica salvo no aparelho).', (name) {
+    final p = AppProject(id: AppProject.newId(), name: name, color: 0xFF00796B);
+    p.screens.first.components.addAll([
+      AppComponent(id: 'mensagens', type: CompType.list, saveItems: true, weight: 1, items: 'Bot: Olá! Escreva uma mensagem.'),
+      AppComponent(id: 'barra', type: CompType.linearH, children: [
+        AppComponent(id: 'campo', type: CompType.input, hint: 'Mensagem', weight: 1),
+        _btn('enviar', 'ENVIAR', [
+          AppAction(type: ActionType.ifCond, cond: 'nao_vazio', text: '{campo}', then: [
+            AppAction(type: ActionType.listAdd, target: 'mensagens', text: 'Você: {campo}'),
+            AppAction(type: ActionType.listAdd, target: 'mensagens', text: 'Bot: Recebi "{campo}"'),
+            AppAction(type: ActionType.clearField, target: 'campo'),
+          ]),
+        ]),
+      ]),
+    ]);
+    return p;
+  }),
+  AppTemplate('config', 'Tela de configurações', 'Linhas com interruptor, caixa de seleção e barra deslizante em cartões.', (name) {
+    final p = AppProject(id: AppProject.newId(), name: name, color: 0xFF455A64);
+    p.screens.first.components.addAll([
+      _t('geral', 'GERAL', size: 12, bold: true, color: 0xFF757575),
+      AppComponent(id: 'cartao_geral', type: CompType.card, padding: 16, children: [
+        AppComponent(id: 'notificacoes', type: CompType.toggle, text: 'Notificações'),
+        AppComponent(id: 'sons', type: CompType.checkbox, text: 'Sons do app'),
+      ]),
+      _t('tela', 'TELA', size: 12, bold: true, color: 0xFF757575),
+      AppComponent(id: 'cartao_tela', type: CompType.card, padding: 16, children: [
+        _t('rotulo_fonte', 'Tamanho do texto', size: 14),
+        AppComponent(id: 'fonte', type: CompType.seek, value: 50, max: 100),
+      ]),
+      _btn('salvar', 'SALVAR', [
+        AppAction(type: ActionType.save, key: 'notificacoes', text: '{notificacoes}'),
+        AppAction(type: ActionType.save, key: 'sons', text: '{sons}'),
+        AppAction(type: ActionType.toast, text: 'Configurações salvas'),
+      ]),
+    ]);
+    return p;
+  }),
+  AppTemplate('cartoes', 'Lista com cartões', 'Cartões com título, descrição e botão (canto arredondado e sombra).', (name) {
+    final p = AppProject(id: AppProject.newId(), name: name, color: 0xFF6A1B9A);
+    AppComponent card(String id, String t, String d) => AppComponent(id: 'cartao_$id', type: CompType.card, padding: 16, children: [
+          _t('titulo_$id', t, size: 18, bold: true),
+          _t('desc_$id', d, size: 14, color: 0xFF616161),
+          _btn('abrir_$id', 'ABRIR', [AppAction(type: ActionType.dialog, text: t, text2: d)]),
+        ]);
+    p.screens.first.components.addAll([
+      _t('titulo', 'Destaques', size: 22, bold: true),
+      card('1', 'Primeiro cartão', 'Toque em ABRIR para ver os detalhes.'),
+      card('2', 'Segundo cartão', 'Cada cartão tem canto de 12 dp e sombra.'),
+      card('3', 'Terceiro cartão', 'Troque os textos ou copie um cartão para criar mais.'),
+    ]);
+    return p;
+  }),
 ];

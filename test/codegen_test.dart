@@ -435,6 +435,20 @@ void main() {
     expect(CodeGen.manifest(q), isNot(contains('CriadorApplication')));
   });
 
+  test('número grande vira long e classes do AndroidX pelo nome curto ganham import', () {
+    final p = appTemplates.first.build('Grande')..useAndroidx = true;
+    p.screens.first.onOpen.addAll([
+      AppAction.ofBlock(Block(op: 'setVarInt', params: ['x', Block(op: 'random', params: ['1111111111', '9999999999'])])),
+      AppAction(type: ActionType.java, code: 'LinearLayoutManager lm = new LinearLayoutManager(this);'),
+    ]);
+    p.screens.first.vars.add(ScreenVar(kind: VarKind.number, name: 'x'));
+    final j = CodeGen.activity(p, p.screens.first);
+    expect(j, contains('9999999999L'));
+    expect(j, contains('import androidx.recyclerview.widget.LinearLayoutManager;'));
+    p.useAndroidx = false;
+    expect(CodeGen.activity(p, p.screens.first), isNot(contains('import androidx.recyclerview')));
+  });
+
   test('gera todos os modelos e o app "tudo"', () {
     final out = Platform.environment['GEN_OUT'];
     final livre = blocksApp()
