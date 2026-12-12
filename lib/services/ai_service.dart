@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
+import 'ai_examples.dart';
 import 'sample_images.dart';
 import 'ai_blocks.dart';
 import 'prompt_sanitizer.dart';
@@ -431,7 +432,7 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
   static Map<String, dynamic> debugSchema(AiTask t) => _schema(t);
 
   String _rules(AiTask t) => switch (t) {
-        AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules',
+        AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules\n${AiExamples.forPrompt}',
         AiTask.editScreen => '$_model\n'
             'Devolva a tela inteira já melhorada conforme o pedido (mesmo name), mantendo o que já funciona. '
             'summary: o que mudou.',
@@ -446,7 +447,7 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
             'Monte os blocos (em ordem) que fazem o pedido no evento indicado no contexto. Prefira os blocos existentes; '
             'se faltar algum, crie em newBlocks (mesmas regras de bloco novo) e use pelo name. '
             'Variáveis/componentes não visuais que precisar e não existirem: crie em newVars. summary: o que os blocos fazem.',
-        AiTask.assistant => _assistantRules,
+        AiTask.assistant => '$_assistantRules\n${AiExamples.forPrompt}',
         AiTask.missingBlocks => '$_newBlockRules\n'
             'O projeto usa blocos que este app ainda não conhece (vieram do Sketchware ou de outra versão). '
             'O contexto lista cada um: name (use EXATAMENTE este name), spec (use EXATAMENTE este texto, com os mesmos '
@@ -662,10 +663,16 @@ $_newBlockRules''';
         'onOpenBlocks': _arr(_stmt(2)),
         'logic': _arr(_obj({
           'target': _s,
-          'event': {'type': 'string', 'enum': EventType.values.map((t) => t.name).toList()},
+          'event': {'type': 'string', 'enum': _logicEvents},
           'blocks': _arr(_stmt(2)),
         })),
       };
+
+  /// Eventos dos widgets + eventos dos componentes (onResponse, onTimer…), sem repetir.
+  static List<String> get _logicEvents => {
+        ...EventType.values.map((t) => t.name),
+        for (final k in VarKind.values) ...k.events.map((e) => e.name),
+      }.toList();
 
   static Map<String, dynamic> _schema(AiTask t) => switch (t) {
         AiTask.createApp => _obj({
@@ -768,6 +775,13 @@ $_newBlockRules''';
         final blocks = AiBlocks.statements(l['blocks'], c != null && ev == EventType.bindItem ? p.bindScreen(s, c) : s, issues);
         if (blocks.isEmpty) continue;
         if (c == null) {
+          // evento de componente (RequestNetwork onResponse, Timer, FilePicker…): target = nome da variável
+          final v = s.vars.where((v) => v.name == '${l['target'] ?? ''}'.trim()).firstOrNull;
+          final ve = v?.kind.events.where((e) => e.name == '${l['event']}').firstOrNull;
+          if (v != null && ve != null) {
+            (v.events[ve.name] ??= []).addAll(blocks);
+            continue;
+          }
           if (id.isEmpty || id == s.name) {
             s.onOpen.addAll(blocks);
           } else {
