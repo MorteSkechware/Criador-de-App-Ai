@@ -6,6 +6,7 @@ import 'ai_app_builder.dart';
 import 'ai_service.dart';
 import 'codegen.dart';
 import 'local_materials.dart';
+import 'sample_images.dart';
 
 /// O que a IA pode mudar (o criador escolhe antes de pedir).
 class AiPermissions {
@@ -29,7 +30,9 @@ class AiPermissions {
 
 /// Proposta da IA, ainda não aplicada.
 class AiProposal {
-  AiProposal({required this.summary, required this.changes, required this.project, required this.diff, required this.problems, required this.blocked});
+  AiProposal({this.diagnosis = const [], required this.summary, required this.changes, required this.project, required this.diff, required this.problems, required this.blocked});
+  /// O que a IA achou no projeto antes de mudar (diagnóstico).
+  final List<String> diagnosis;
   final String summary;
   final List<String> changes; // o que a IA disse que fez
   final AppProject project; // projeto novo (cópia)
@@ -94,6 +97,9 @@ class AiAssistant {
       context: context(p, buildLog: buildLog, materials: await LocalMaterials.describe(offered)),
     );
     final prop = parse(r, p, perm);
+    // fotos fictícias dos cards: desenho na hora e, com internet, foto de exemplo
+    final pics = SampleImage.listFrom(r['images']).where((x) => !p.images.containsKey(x.name)).toList();
+    if (pics.isNotEmpty) await SampleImages.fetchPhotos(prop.project, pics);
     if (offered.isEmpty) return prop;
     final brought = await LocalMaterials.bring(prop.project, offered, r['materials']);
     if (brought.isEmpty) return prop..offered = offered;
@@ -104,6 +110,7 @@ class AiAssistant {
       summary: prop.summary,
       changes: prop.changes,
       project: prop.project,
+      diagnosis: prop.diagnosis,
       diff: [...diff(p, prop.project), for (final x in brought) 'Do aparelho: $x'],
       problems: problems,
       blocked: prop.blocked,
@@ -152,6 +159,9 @@ class AiAssistant {
     }
     // telas que os botões abrem e variáveis Intent que faltaram
     final added = perm.screens ? AiAppBuilder.complete(q, reportIdle: false) : const <String>[];
+    // fotos fictícias dos cards (o desenho entra já; a foto de exemplo vem depois, em ask)
+    final pics = SampleImage.listFrom(r['images']).where((x) => !p.images.containsKey(x.name)).toList();
+    final picsAdded = SampleImages.addPlaceholders(q, pics) > 0;
 
     // os blocos novos precisam estar registrados para checar o projeto
     useProjectBlocks(q.customBlocks);
@@ -159,10 +169,11 @@ class AiAssistant {
     useProjectBlocks(p.customBlocks);
 
     return AiProposal(
+      diagnosis: [...(r['diagnosis'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty)],
       summary: '${r['summary'] ?? ''}'.trim(),
       changes: [...(r['changes'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty), ...added],
       project: q,
-      diff: diff(p, q),
+      diff: [...diff(p, q), if (picsAdded) 'Imagens de exemplo: ${pics.map((x) => x.name).join(', ')}'],
       problems: problems,
       blocked: blocked,
     );

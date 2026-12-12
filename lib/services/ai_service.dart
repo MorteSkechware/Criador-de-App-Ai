@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
+import 'sample_images.dart';
 import 'ai_blocks.dart';
 import 'prompt_sanitizer.dart';
 
@@ -473,8 +474,21 @@ APP COMPLETO (obrigatório):
   lista (list, grid, recycler, viewPager ou spinner), ponha itemLayout = nome da Custom View. Preencha com uma variável
   listMap e listSetCustomViewData (args [id da lista, "nome_da_lista"]); no evento bindItem da lista use os ids da
   Custom View e getAtListMap(args [position, "chave", "nome_da_lista"]).
-- Use só o que existe: nada de imagens, sons ou fontes que o projeto não tem (deixe ImageView com text ""),
+- IMAGENS DE EXEMPLO (obrigatório em apps com cartões, loja, filmes, receitas, perfis, notícias…): declare em "images"
+  as fotos fictícias que o app usa: {name: nome_minusculo (ex.: filme_1, produto_tenis, banner_promo, avatar_ana),
+  label: o que a foto mostra, curto (ex.: "Vingadores", "Tênis azul"), width/height em px (capa de filme 300x450,
+  produto 400x400, banner 800x400, avatar 200x200)}. O Criador põe cada uma nas Imagens do projeto (drawable).
+  Use o name em "text" de image/circleImage (ex.: {"type":"circleImage","text":"avatar_ana","height":56}) e, nas listas,
+  numa chave do listMap (ex.: "capa": "filme_1") com setImageIdentifier(args [id da imagem no item, "=getAtListMap(position, capa, filmes)"])
+  no bindItem. Cada item da lista tem a sua foto. Fora isso, nada de sons ou fontes que o projeto não tem,
   e nada de bibliotecas de fora (Glide, OkHttp, Picasso, Firebase do Google…). JSON: _jsonListMap/_listMapJson ou Gson.
+- VISUAL CAPRICHADO: cartões com "card" (fundo branco, cantos arredondados) contendo image (height 140 a 200) e textos
+  (título bold 16, preço/subtítulo 13 com cor); fundo da tela levemente cinza (background "#F5F5F5"); espaçamento 8/16;
+  foto de perfil com circleImage. Carrossel (banners, destaques, "em alta"): recycler com itemLayout de um card de
+  largura fixa (width do card em dp como texto, ex.: "150"; width "" = padrão, "match" = tela toda) e, no onOpenBlocks, recyclerSetLayoutManagerHorizontal
+  (args [id]) + recyclerSetCustomViewData (args [id, "lista"]); ou viewPager com itemLayout de banner + pagerSetCustomViewData.
+  Tela inicial de loja/filmes: banner em carrossel no topo, seção "Destaques" (carrossel horizontal) e grade ou lista
+  de cards embaixo, tudo dentro de scrollV.
 - Em "ao clicar num item" (itemClick) o "position" é um NÚMERO (a posição), nunca uma lista: para pegar o item use o
   bloco da lista com a lista certa, ex.: getAtListStr(args [position, "produtos"]) ou getAtListMap(args [position, "nome", "produtos"]).
 - Não há "newBlocks" aqui: use só os blocos da lista. Use campos vazios ("", 0, false, []) quando não se aplicarem.
@@ -519,7 +533,18 @@ Quando o pedido for um app ou uma parte nova (ex.: "crie um dashboard"), faça t
 com conteúdo) e a lógica de cada evento em blocos (navegação: variável kind "intent" + intentSetScreen + startActivity;
 voltar: finishActivity). Nenhum botão novo fica sem lógica. Mantenha o que já funciona e os mesmos ids sempre que possível.
 Nada é aplicado sem o criador revisar e aprovar.
+ANTES DE MUDAR (sempre): faça um diagnóstico do projeto inteiro: leia TODAS as telas, Custom Views, variáveis, More Blocks
+e os blocos de cada evento (e os "Problemas encontrados" do contexto). Depois de fazer o pedido, reestruture os blocos
+afetados para nada ficar faltando: cada botão/item com a lógica dele, variáveis e listas que os blocos usam criadas,
+Custom Views ligadas às listas (itemLayout) com o bindItem preenchendo cada widget, navegação com Intent funcionando,
+nenhum bloco órfão ou com campo vazio. Arrume o layout: centralize e alinhe (align/layoutGravity), espaçamentos 8/16,
+cartões bonitos. Mantenha TODAS as funções que o app já tinha e as que o criador pediu antes na conversa.
+Fotos de exemplo para cards (capas, produtos, banners, avatares): declare em "images" {name, label, width, height}
+(o Criador cria cada uma nas Imagens do projeto) e use o name no "text" de image/circleImage ou numa chave do listMap
+com setImageIdentifier no bindItem. Carrossel: recycler com itemLayout de card de largura fixa + recyclerSetLayoutManagerHorizontal
++ recyclerSetCustomViewData, ou viewPager com pagerSetCustomViewData.
 Resposta:
+- diagnosis: o que você encontrou ANTES de mudar (problemas, blocos faltando, layout torto), um por item; [] se estava tudo certo.
 - summary: o que você fez, em 1 a 3 frases.
 - changes: lista curta das mudanças (uma por item, ex.: "main: botão salvar ficou maior").
 - projectJson: o projeto INTEIRO, como texto JSON no mesmo formato do contexto, já com as mudanças.
@@ -609,6 +634,7 @@ $_newBlockRules''';
         'itemLayout': _s,
         'saveItems': _b,
         'height': _n,
+        'width': _s,
         'padding': _n,
         'weight': _n,
         'events': _arr(_obj({
@@ -649,6 +675,7 @@ $_newBlockRules''';
             'darkTheme': _b,
             'screens': _arr(_screen(logic: true)),
             'customViews': _arr(_obj({'name': _s, 'components': _arr(_comp(2))})),
+            'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),
           }),
         AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
         AiTask.javaCode => _obj({'code': _s, 'explanation': _s}),
@@ -663,7 +690,14 @@ $_newBlockRules''';
               'extra': _s,
             })),
           }),
-        AiTask.assistant => _obj({'summary': _s, 'changes': _arr(_s), 'projectJson': _s, 'materials': _arr(_obj({'ref': _s, 'as': _s}))}),
+        AiTask.assistant => _obj({
+            'summary': _s,
+            'diagnosis': _arr(_s),
+            'changes': _arr(_s),
+            'projectJson': _s,
+            'materials': _arr(_obj({'ref': _s, 'as': _s})),
+            'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),
+          }),
         AiTask.missingBlocks => _obj({'summary': _s, 'blocks': _arr(_obj({..._blockProps, 'explanation': _s}))}),
         AiTask.explainError => _obj({
             'summary': _s,
@@ -743,6 +777,11 @@ $_newBlockRules''';
         }
         (c.events[ev] ??= []).addAll(blocks);
       }
+    }
+    // fotos fictícias dos cards (capas, produtos, banners): entram nas Imagens do projeto
+    final pics = SampleImage.listFrom(d['images']);
+    if (SampleImages.addPlaceholders(p, pics) > 0) {
+      issues.add('Imagens de exemplo: ${pics.map((x) => x.name).join(', ')} (troque em Imagens quando quiser).');
     }
     issues.addAll(AiAppBuilder.complete(p));
     issues.addAll(AiAppBuilder.sanitize(p));

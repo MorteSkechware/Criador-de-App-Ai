@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/app_project.dart';
 import '../services/ai_service.dart';
+import '../services/sample_images.dart';
 import '../services/codegen.dart';
 import '../services/storage.dart';
+import '../widgets/ai_assistant.dart';
 import '../widgets/phone_preview.dart';
 import 'ai_settings_screen.dart';
 
@@ -52,13 +54,20 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
     });
     try {
       final r = await AiService.instance.run(AiTask.createApp, _desc.text);
+      final notes = <String>[];
+      final draft = AiService.projectFrom(r, notes: notes);
       setState(() {
-        final notes = <String>[];
-        _draft = AiService.projectFrom(r, notes: notes);
+        _draft = draft;
         _summary = '${r['summary'] ?? ''}';
         _notes = notes;
         _page = 0;
       });
+      // troca os desenhos de exemplo por fotos fictícias (precisa de internet; sem ela ficam os desenhos)
+      final pics = SampleImage.listFrom(r['images']);
+      if (pics.isNotEmpty) {
+        final n = await SampleImages.fetchPhotos(draft, pics);
+        if (mounted && n > 0 && _draft == draft) setState(() {});
+      }
     } catch (e) {
       setState(() => _error = '$e');
     } finally {
@@ -131,6 +140,19 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
             },
             icon: const Icon(Icons.check),
             label: const Text('Usar este app e editar'),
+          ),
+          const SizedBox(height: 8),
+          // continuar conversando com a IA sobre este mesmo app (ela faz o diagnóstico antes de cada mudança)
+          OutlinedButton.icon(
+            key: const ValueKey('talkToAi'),
+            onPressed: () async {
+              await Storage.instance.save(d);
+              if (!context.mounted) return;
+              await openAiAssistant(context, d);
+              if (mounted) setState(() {});
+            },
+            icon: const Icon(Icons.forum_outlined),
+            label: const Text('Pedir mais mudanças à IA'),
           ),
         ],
       ]),
