@@ -613,6 +613,27 @@ class _PhonePreviewState extends State<PhonePreview> {
             ),
           );
         }
+      case CompType.list || CompType.recycler || CompType.viewPager
+          when widget.project.customView(c.itemLayout) != null && _inInclude <= 3:
+        // lista com Custom View: mostra o item desenhado algumas vezes, como o Sketchware Pro
+        final v = widget.project.customView(c.itemLayout)!;
+        _inInclude++;
+        Widget row() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              for (final x in v.components) _comp(x, false),
+            ]);
+        final rows = [for (var i = 0; i < (c.type == CompType.viewPager ? 1 : 3); i++) row()];
+        _inInclude--;
+        w = IgnorePointer(
+          child: Container(
+            height: c.height > 0 ? c.height : null,
+            clipBehavior: Clip.hardEdge,
+            decoration: BoxDecoration(border: Border.all(color: fg.withValues(alpha: 0.08))),
+            child: SingleChildScrollView(
+              physics: const NeverScrollableScrollPhysics(),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: rows),
+            ),
+          ),
+        );
       case CompType.recycler || CompType.viewPager:
         final pager = c.type == CompType.viewPager;
         final what = c.itemLayout.isEmpty ? 'escolha a Custom View' : '${c.itemLayout}.xml';

@@ -42,6 +42,8 @@ jobs:
           echo "org.gradle.daemon=false" >> ~/.gradle/gradle.properties
           echo "org.gradle.parallel=false" >> ~/.gradle/gradle.properties
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          # android.jar que vai dentro do APK (o compilador do aparelho usa ele)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" > /dev/null
 
       - run: flutter pub get
       - run: flutter test
@@ -50,6 +52,12 @@ jobs:
       # Só arm64 (celulares atuais): APK bem menor e build mais rápida.
       - run: flutter build apk --release --target-platform android-arm64
         timeout-minutes: 25
+
+      - name: Conferir o que o compilador do aparelho precisa dentro do APK
+        run: |
+          for f in assets/android.jar assets/androidx_libs.zip lib/arm64-v8a/libaapt2.so; do
+            unzip -l build/app/outputs/flutter-apk/app-release.apk "$f" > /dev/null || { echo "Falta $f no APK"; exit 1; }
+          done
 
       - uses: actions/upload-artifact@v4
         with:

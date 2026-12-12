@@ -175,7 +175,12 @@ class MainActivity : FlutterActivity() {
         if (out.exists() && marker.exists()) return out
         log("Preparando o SDK (só na primeira vez)…")
         out.parentFile?.mkdirs()
-        assets.open("android.jar").use { input -> out.outputStream().use { input.copyTo(it) } }
+        val input = try {
+            assets.open("android.jar")
+        } catch (e: java.io.FileNotFoundException) {
+            throw IllegalStateException("Este APK do Criador veio sem o android.jar. Atualize o Criador de Apps IA para a versão mais nova.")
+        }
+        input.use { out.outputStream().use { o -> it.copyTo(o) } }
         marker.writeText("34")
         return out
     }

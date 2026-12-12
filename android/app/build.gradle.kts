@@ -51,6 +51,28 @@ android {
     }
 }
 
+// O compilador do aparelho (aapt2, ECJ e D8) precisa do android.jar do SDK.
+// Ele não fica no repositório (é grande): vai para os assets na hora da build.
+val sdkAssets = layout.buildDirectory.dir("generated/sdk_assets")
+val sdkDir = android.sdkDirectory
+val copyAndroidJar = tasks.register("copyAndroidJar") {
+    val out = sdkAssets.get().file("android.jar").asFile
+    outputs.file(out)
+    doLast {
+        val platforms = File(sdkDir, "platforms")
+        val jar = File(platforms, "android-34/android.jar").takeIf { it.isFile }
+            ?: platforms.listFiles().orEmpty()
+                .mapNotNull { d -> d.name.removePrefix("android-").toIntOrNull()?.let { it to File(d, "android.jar") } }
+                .filter { it.second.isFile }.maxByOrNull { it.first }?.second
+            ?: throw GradleException("android.jar não encontrado em $platforms (instale \"platforms;android-34\")")
+        out.parentFile.mkdirs()
+        jar.copyTo(out, overwrite = true)
+        logger.lifecycle("android.jar copiado de $jar")
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(sdkAssets)
+tasks.named("preBuild") { dependsOn(copyAndroidJar) }
+
 dependencies {
     // Compilador de APK no aparelho: ECJ (Java), D8 (dex) e apksig (assinatura)
     implementation("org.eclipse.jdt:ecj:3.25.0")

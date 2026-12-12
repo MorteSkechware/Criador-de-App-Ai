@@ -1,4 +1,5 @@
 import 'firebase_lite.dart';
+import 'gson_lite.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -68,7 +69,13 @@ class CodeGen {
     final pkgPath = p.packageName.replaceAll('.', '/');
     for (final s in p.screens) {
       files['res/layout/${s.name}.xml'] = layout(p, s);
-      files['src/$pkgPath/${s.activity}.java'] = activity(p, s);
+      var java = activity(p, s);
+      // Gson dos projetos do Sketchware: entra a versão simplificada do Criador
+      if (usesGson(java) && !java.contains('import com.google.gson.Gson;')) {
+        java = java.replaceFirstMapped(RegExp(r'^package [\w.]+;\n', multiLine: true), (m) => '${m[0]}\n$gsonImports');
+      }
+      files['src/$pkgPath/${s.activity}.java'] = java;
+      if (usesGson(java)) files.addAll(gsonLiteFiles);
     }
     if (_JavaScreen.usesFirebase(p)) {
       files['src/$pkgPath/FirebaseLite.java'] = firebaseLiteJava.replaceFirst('package PKG;', 'package ${p.packageName};');
