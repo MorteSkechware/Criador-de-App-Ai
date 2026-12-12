@@ -469,6 +469,8 @@ APP COMPLETO (obrigatório):
   intentPutExtra antes do startActivity e, na outra tela, intentGetString. Para voltar: finishActivity.
 - Nenhum botão sem lógica. Use variáveis (vars: string/number/boolean/list…, sharedPreferences para salvar) e os blocos
   da lista para fazer o app funcionar de verdade (validar campos, somar, salvar, mostrar mensagens, preencher listas).
+- Em "ao clicar num item" (itemClick) o "position" é um NÚMERO (a posição), nunca uma lista: para pegar o item use o
+  bloco da lista com a lista certa, ex.: getAtListStr(args [position, "produtos"]) ou getAtListMap(args [position, "nome", "produtos"]).
 - Não há "newBlocks" aqui: use só os blocos da lista. Use campos vazios ("", 0, false, []) quando não se aplicarem.
 - summary: o que o app faz e quais telas tem, em 2 ou 3 frases.''';
 

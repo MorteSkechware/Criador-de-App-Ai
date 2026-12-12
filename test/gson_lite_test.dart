@@ -29,4 +29,24 @@ void main() {
     final q = AppProject(id: 'h', name: 'Sem', packageName: 'com.teste.sem');
     expect(CodeGen.generate(q).keys.where((k) => k.contains('gson')), isEmpty);
   });
+
+  test('"position" no lugar da lista vira aviso claro, não erro do javac (_pos.get)', () {
+    final p = AppProject(id: 'l', name: 'Lista', packageName: 'com.teste.lista');
+    final s = p.screens.first;
+    s.vars.add(ScreenVar(kind: VarKind.listMap, name: 'dados'));
+    s.components.add(AppComponent(id: 'lista', type: CompType.list, events: {
+      EventType.itemClick: [
+        AppAction.ofBlock(Block(op: 'doToast', params: [
+          Block(op: 'getAtListMap', params: [Block(op: 'getArg', spec: 'position', type: 'd'), 'nome', Block(op: 'getArg', spec: 'position', type: 'd')]),
+        ])),
+        AppAction.ofBlock(Block(op: 'doToast', params: [
+          Block(op: 'getAtListMap', params: [Block(op: 'getArg', spec: 'position', type: 'd'), 'nome', 'dados']),
+        ])),
+      ],
+    }));
+    expect(CodeGen.problems(p).join(' '), contains('"position" é um número'));
+    final java = '${CodeGen.generate(p)['src/com/teste/lista/MainActivity.java']}';
+    expect(java, isNot(contains('_pos.get(')));
+    expect(java, contains('dados.get((int)(_pos))'));
+  });
 }

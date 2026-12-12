@@ -2,6 +2,8 @@ import 'package:criador_apps_ia/models/app_project.dart';
 import 'package:criador_apps_ia/models/blocks.dart';
 import 'package:criador_apps_ia/services/ai_service.dart';
 import 'package:criador_apps_ia/services/codegen.dart';
+import 'package:criador_apps_ia/services/sketchware_export.dart';
+import 'package:criador_apps_ia/services/sketchware_import.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Resposta que a IA daria para "crie um dashboard" (formato do Criar app com IA).
@@ -99,6 +101,9 @@ void main() {
     expect(java, contains('intent.setClass(getApplicationContext(), RelatoriosActivity.class);'));
     expect(java, contains('abrir.setClass(getApplicationContext(), UsuariosActivity.class);'));
     expect(files.keys.any((k) => k.endsWith('UsuariosActivity.java')), isTrue);
+    // e exporta para o Sketchware
+    final back = SketchwareImport.convert(SketchwareImport.fromSwb(SketchwareExport.export(p).swb, 'x.swb')).project;
+    expect(back.screens.map((s) => s.name), p.screens.map((s) => s.name));
   });
 
   test('pedido de app inclui regras de app completo e esquema com lógica', () {

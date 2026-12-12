@@ -146,7 +146,14 @@ class _ProjectScreenState extends State<ProjectScreen> {
   }
 
   Future<void> _export() async {
-    final notes = SketchwareExport.export(p).notes;
+    List<String> notes;
+    try {
+      notes = SketchwareExport.export(p).notes;
+    } catch (e) {
+      await _exportError(e);
+      return;
+    }
+    if (!mounted) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -224,8 +231,21 @@ class _ProjectScreenState extends State<ProjectScreen> {
         );
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não consegui exportar: $e')));
+      await _exportError(e);
     }
+  }
+
+  /// Mostra o motivo de a exportação falhar (antes ficava escondido e parecia que nada acontecia).
+  Future<void> _exportError(Object e) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Não consegui exportar'),
+        content: SingleChildScrollView(child: SelectableText('$e')),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ),
+    );
   }
 
   Future<void> _save() async {

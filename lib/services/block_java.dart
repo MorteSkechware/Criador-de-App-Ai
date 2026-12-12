@@ -172,7 +172,15 @@ class BlockJava {
     if (tok.startsWith('m.')) {
       if (v is Block) {
         if (v.op == 'getVar') return _menu(tok.substring(2), v.spec);
-        if (v.op == 'getArg' && args.containsKey(v.spec)) return args[v.spec]!; // parâmetro do More Block
+        if (v.op == 'getArg' && args.containsKey(v.spec)) {
+          // lista/mapa/variável só aceita parâmetro do More Block do mesmo jeito (ex.: "position" é número, não lista)
+          final kind = tok.substring(2);
+          final asList = !_compKinds.containsKey(kind) && (kind.startsWith('list') || kind == 'varMap');
+          if (asList && argTypes[v.spec] != '') {
+            throw _Bad('"${v.spec}" é um número, não ${kind == 'varMap' ? 'um mapa' : 'uma lista'}: escolha a lista certa no bloco');
+          }
+          return args[v.spec]!; // parâmetro do More Block
+        }
         throw _Bad('escolha "${tok.substring(2)}" não aceita bloco');
       }
       return _menu(tok.substring(2), '${v ?? ''}'.trim());
