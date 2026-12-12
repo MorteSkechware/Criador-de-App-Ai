@@ -11,6 +11,22 @@ class StackDrag {
   List<AppAction> get items => from.sublist(index);
 }
 
+/// Arraste de uma peça de valor que já está encaixada no campo [index] de [owner].
+class ReporterDrag {
+  ReporterDrag(this.owner, this.index, this.tok);
+  final Block owner;
+  final int index;
+  final String tok;
+  Block? get block => index < owner.params.length && owner.params[index] is Block ? owner.params[index] as Block : null;
+
+  /// Tira a peça do campo (que volta a ficar vazio) e devolve ela.
+  Block? take() {
+    final b = block;
+    if (b != null) owner.params[index] = Block.emptyParam(tok);
+    return b;
+  }
+}
+
 /// Estado do arraste na área de blocos, compartilhado por todas as pilhas (inclusive as de dentro dos "se").
 /// Ponto de encaixe achado perto da peça arrastada.
 class SlotHit {
@@ -22,6 +38,14 @@ class SlotHit {
 
 class BlockDragController extends ChangeNotifier {
   StackDrag? active;
+
+  /// Peça de valor tirada de um campo, sendo arrastada agora (a lixeira aparece).
+  ReporterDrag? reporter;
+
+  void startReporter(ReporterDrag d) {
+    reporter = d;
+    notifyListeners();
+  }
 
   /// Encaixe mais perto da peça arrastada agora (a "sombra" do Sketchware).
   SlotHit? hover;
@@ -99,8 +123,9 @@ class BlockDragController extends ChangeNotifier {
   }
 
   void end() {
-    if (active == null && hover == null) return;
+    if (active == null && hover == null && reporter == null) return;
     active = null;
+    reporter = null;
     hover = null;
     notifyListeners();
   }

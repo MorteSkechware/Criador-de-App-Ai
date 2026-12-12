@@ -601,6 +601,9 @@ class Block {
         _ => Block(op: 'funcReturnVoid'),
       };
 
+  /// Valor de um campo vazio do tipo [t] (ex.: depois de tirar o bloco que estava encaixado nele).
+  static String emptyParam(String t) => _defaultValue(t);
+
   static String _defaultValue(String t) => switch (t) {
         'd' => '0',
         'b' => 'true',
@@ -654,6 +657,31 @@ class Block {
       return s.isEmpty ? '[ ]' : '[$s]';
     });
   }
+}
+
+/// Formato da peça de valor [b]: 's' texto (retângulo), 'd' número (arredondado), 'b' condição (losango); '' se não é valor.
+String reporterKind(Block b) {
+  final t = b.blockType.trim();
+  return t == 's' || t == 'd' || t == 'b' ? t : '';
+}
+
+/// O campo [tok] (%s, %d, %b...) aceita a peça de valor [b]? Como no Sketchware, só quando o formato é o mesmo:
+/// retângulo no campo de texto, arredondado no de número, losango no de condição. Campos de escolha (setinha)
+/// e de código cru não recebem peças.
+bool slotAccepts(String tok, Block b) {
+  final k = reporterKind(b);
+  if (k.isEmpty || tok.startsWith('m.') || tok == 's.inputOnly') return false;
+  if (tok == 'b' || tok == 'd') return k == tok;
+  return tok.startsWith('s') && k == 's';
+}
+
+/// [inner] é [outer] ou está encaixado dentro dele (não dá para pôr uma peça dentro dela mesma).
+bool blockContains(Block outer, Block inner) {
+  if (identical(outer, inner)) return true;
+  for (final p in outer.params) {
+    if (p is Block && blockContains(p, inner)) return true;
+  }
+  return false;
 }
 
 /// Variáveis, listas e componentes (não visuais) de uma tela.

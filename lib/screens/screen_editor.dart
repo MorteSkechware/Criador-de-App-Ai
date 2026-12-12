@@ -2719,7 +2719,7 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
                 ],
               ),
             ),
-            if (_drag.active != null)
+            if (_drag.active != null || _drag.reporter != null)
               _trash()
             else if (_palette)
               SizedBox(
@@ -2863,8 +2863,16 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
 
   /// Lixeira que aparece no lugar da paleta enquanto arrasta uma peça.
   Widget _trash() => DragTarget<Object>(
-    onWillAcceptWithDetails: (d) => d.data is StackDrag,
+    onWillAcceptWithDetails: (d) => d.data is StackDrag || d.data is ReporterDrag,
     onAcceptWithDetails: (d) {
+      if (d.data case final ReporterDrag r) {
+        // peça de valor tirada de um campo: o campo volta a ficar vazio
+        _drag.end();
+        r.take();
+        Storage.instance.tick();
+        _changed();
+        return;
+      }
       final x = d.data as StackDrag;
       if (!_drag.moved) return;
       x.from.removeRange(x.index, x.from.length);

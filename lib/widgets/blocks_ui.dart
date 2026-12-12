@@ -4,6 +4,7 @@ import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../services/block_java.dart';
 import '../services/storage.dart';
+import 'block_drag.dart';
 import 'block_translation_page.dart';
 import 'my_blocks.dart';
 import 'puzzle.dart';
@@ -20,9 +21,13 @@ class BlockView extends StatelessWidget {
     this.top = true,
     this.bottom = true,
     this.bottomAt = Puzzle.notchX,
+    this.hooks,
   });
   final Block block;
   final bool dense;
+
+  /// Na área de blocos: tocar num campo abre o diálogo, e os campos recebem peças de valor do mesmo formato.
+  final BlockSlotHooks? hooks;
 
   /// Cor fixa (pré-visualização de bloco novo).
   final int? colorOverride;
@@ -78,29 +83,33 @@ class BlockView extends StatelessWidget {
       if (t.isNotEmpty) out.add(Text(t, style: txt));
       final v = i < block.params.length ? block.params[i] : null;
       final tok = m.group(0)!;
+      final h = hooks;
       if (v is Block) {
-        out.add(BlockView(block: v, dense: true));
+        final nested = BlockView(block: v, dense: true, hooks: h);
+        out.add(h == null ? nested : _filledSlot(h, i, tok.substring(1), v, nested));
       } else {
         final s = '${v ?? ''}';
         final menu = tok.startsWith('%m');
         final shown = s.length > 40 ? '${s.substring(0, 40)}…' : s.split('\n').first;
-        out.add(Container(
-          padding: EdgeInsets.symmetric(horizontal: tok == '%b' ? 12 : 6, vertical: 2),
-          constraints: const BoxConstraints(minWidth: 22, minHeight: 20),
-          decoration: ShapeDecoration(
-            color: menu || tok == '%b' ? Colors.black.withValues(alpha: 0.22) : Colors.white,
-            shape: menu
-                ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(4))
-                : reporterShape(tok == '%d' ? 'd' : (tok == '%b' ? 'b' : 's')),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(
-              shown.isEmpty ? ' ' : shown,
-              style: TextStyle(color: menu || tok == '%b' ? Colors.white : Colors.black87, fontSize: 12),
-            ),
-            if (menu) const Icon(Icons.arrow_drop_down, color: Colors.white, size: 16),
-          ]),
-        ));
+        Widget slot(bool on) => Container(
+              padding: EdgeInsets.symmetric(horizontal: tok == '%b' ? 12 : 6, vertical: 2),
+              constraints: const BoxConstraints(minWidth: 22, minHeight: 20),
+              decoration: ShapeDecoration(
+                color: on ? const Color(0xFFFFF59D) : (menu || tok == '%b' ? Colors.black.withValues(alpha: 0.22) : Colors.white),
+                shape: menu
+                    ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(4))
+                    : reporterShape(tok == '%d' ? 'd' : (tok == '%b' ? 'b' : 's'),
+                        side: on ? const BorderSide(color: Colors.white, width: 2) : BorderSide.none),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(
+                  shown.isEmpty ? ' ' : shown,
+                  style: TextStyle(color: !on && (menu || tok == '%b') ? Colors.white : Colors.black87, fontSize: 12),
+                ),
+                if (menu) const Icon(Icons.arrow_drop_down, color: Colors.white, size: 16),
+              ]),
+            );
+        out.add(h == null ? slot(false) : _emptySlot(h, i, tok.substring(1), slot));
       }
       last = m.end;
       i++;
@@ -108,6 +117,226 @@ class BlockView extends StatelessWidget {
     final t = spec.substring(last).trim();
     if (t.isNotEmpty) out.add(Text(t, style: txt));
     return out;
+  }
+
+  bool _fits(String tok, Object? data) {
+    final b = data is ReporterDrag ? data.block : (data is Block ? data : null);
+    if (b == null || !slotAccepts(tok, b)) return false;
+    // não deixa pôr uma peça dentro dela mesma
+    return !blockContains(b, block);
+  }
+
+  /// Campo vazio: tocar abre o diálogo; uma peça de valor do mesmo formato acende o campo e encaixa ao soltar.
+  Widget _emptySlot(BlockSlotHooks h, int i, String tok, Widget Function(bool on) slot) => DragTarget<Object>(
+        onWillAcceptWithDetails: (d) => _fits(tok, d.data),
+        onAcceptWithDetails: (d) => h.onDrop(block, i, tok, d.data),
+        builder: (ctx, cand, _) => GestureDetector(
+          key: ValueKey('slot:${block.op}:$i'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => h.onTap(block, i, tok),
+          child: slot(cand.isNotEmpty),
+        ),
+      );
+
+  /// Campo com uma peça encaixada: segurar e arrastar tira a peça (para outro campo ou para a lixeira);
+  /// soltar outra peça compatível em cima troca.
+  Widget _filledSlot(BlockSlotHooks h, int i, String tok, Block v, Widget nested) => DragTarget<Object>(
+        onWillAcceptWithDetails: (d) => _fits(tok, d.data) && !(d.data is ReporterDrag && identical((d.data as ReporterDrag).block, v)),
+        onAcceptWithDetails: (d) => h.onDrop(block, i, tok, d.data),
+        builder: (ctx, cand, _) {
+          final drag = ReporterDrag(block, i, tok);
+          return LongPressDraggable<Object>(
+            data: drag,
+            delay: const Duration(milliseconds: 200),
+            hapticFeedbackOnStart: true,
+            dragAnchorStrategy: pointerDragAnchorStrategy,
+            onDragStarted: () => h.onDragStart?.call(drag),
+            onDragEnd: (_) => h.onDragEnd?.call(),
+            onDraggableCanceled: (_, _) => h.onDragEnd?.call(),
+            feedback: Material(
+              color: Colors.transparent,
+              child: Opacity(opacity: 0.9, child: Transform.translate(offset: const Offset(-20, -20), child: BlockView(block: v))),
+            ),
+            childWhenDragging: Opacity(opacity: 0.3, child: nested),
+            child: cand.isEmpty
+                ? nested
+                : DecoratedBox(
+                    decoration: BoxDecoration(boxShadow: [BoxShadow(color: Colors.yellow.shade200, blurRadius: 6, spreadRadius: 2)]),
+                    child: nested,
+                  ),
+          );
+        },
+      );
+}
+
+/// O que a área de blocos faz com os campos das peças (veja [BlockView.hooks]).
+class BlockSlotHooks {
+  const BlockSlotHooks({required this.onTap, required this.onDrop, this.onDragStart, this.onDragEnd});
+
+  /// Tocou no campo [i] (do tipo [tok], ex.: s, d, b, m.view) da peça [owner].
+  final void Function(Block owner, int i, String tok) onTap;
+
+  /// Soltou no campo uma peça da paleta ([Block]) ou tirada de outro campo ([ReporterDrag]).
+  final void Function(Block owner, int i, String tok, Object data) onDrop;
+  final void Function(ReporterDrag d)? onDragStart;
+  final VoidCallback? onDragEnd;
+}
+
+/// Nome do tipo de campo, para os diálogos e a tela do bloco.
+String slotLabel(String tok) => switch (tok) {
+      's' || 's.url' || 's.intentData' => 'Texto',
+      's.inputOnly' => 'Código Java',
+      'd' => 'Número',
+      'b' => 'Condição',
+      'm.view' => 'Componente',
+      'm.textview' => 'Componente com texto',
+      'm.edittext' => 'Campo de texto',
+      'm.checkbox' => 'Caixa/Interruptor',
+      'm.listview' => 'Lista',
+      'm.webview' => 'Página web',
+      'm.activity' => 'Tela',
+      'm.color' => 'Cor',
+      'm.visible' => 'Visibilidade',
+      'm.varBool' => 'Variável verdadeiro/falso',
+      'm.varInt' => 'Variável número',
+      'm.varStr' => 'Variável texto',
+      'm.varMap' => 'Mapa',
+      'm.list' => 'Lista (variável)',
+      'm.listInt' => 'Lista de números',
+      'm.listStr' => 'Lista de textos',
+      'm.listMap' => 'Lista de mapas',
+      _ => tok.startsWith('m.') ? tok.substring(2) : tok,
+    };
+
+/// Diálogo pequeno de um campo (como no Sketchware): caixa para digitar no campo de texto/número/código,
+/// verdadeiro/falso no losango e lista de escolha (spinner) no campo com setinha. Retorna true se mudou.
+Future<bool> editSlotDialog(BuildContext context, AppProject p, AppScreen s, Block owner, int i, String tok) async {
+  while (owner.params.length <= i) {
+    owner.params.add(Block.emptyParam(tok));
+  }
+  final cur = owner.params[i] is Block ? '' : '${owner.params[i] ?? ''}';
+  var title = slotLabel(tok);
+  if (owner.op == 'definedFunc') {
+    final names = [for (final m in moreBlockParam.allMatches(owner.spec)) m.group(2)!];
+    if (i < names.length) title = names[i];
+  }
+  String? r;
+  if (tok.startsWith('m.')) {
+    final opts = BlockJava.options(p, s, tok.substring(2));
+    final items = [...opts, if (cur.isNotEmpty && !opts.contains(cur)) cur];
+    r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        contentPadding: const EdgeInsets.only(top: 12, bottom: 4),
+        content: items.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 24),
+                child: Text('Nada disponível: crie em Variáveis ou adicione o componente na tela.'),
+              )
+            : SizedBox(
+                width: 320,
+                child: ListView(shrinkWrap: true, children: [
+                  for (final o in items)
+                    ListTile(
+                      dense: true,
+                      leading: Icon(o == cur ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                          color: o == cur ? Theme.of(ctx).colorScheme.primary : null),
+                      title: tok == 'm.color'
+                          ? Row(children: [
+                              Container(width: 18, height: 18, color: Color(int.tryParse(o.substring(2), radix: 16) ?? 0)),
+                              const SizedBox(width: 8),
+                              Flexible(child: Text(o)),
+                            ])
+                          : Text(o),
+                      onTap: () => Navigator.pop(ctx, o),
+                    ),
+                ]),
+              ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar'))],
+      ),
+    );
+  } else if (tok == 'b') {
+    r = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(title),
+        children: [
+          for (final (v, l) in const [('true', 'verdadeiro'), ('false', 'falso')])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, v),
+              child: Row(children: [
+                Icon(cur == v ? Icons.radio_button_checked : Icons.radio_button_unchecked, size: 20),
+                const SizedBox(width: 10),
+                Text(l),
+              ]),
+            ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
+            child: Text('Dica: arraste um bloco em losango até este campo.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          ),
+        ],
+      ),
+    );
+  } else {
+    r = await showDialog<String>(context: context, builder: (ctx) => _SlotTextDialog(title: title, tok: tok, initial: cur));
+  }
+  if (r == null || r == owner.params[i]) return false;
+  owner.params[i] = r;
+  return true;
+}
+
+class _SlotTextDialog extends StatefulWidget {
+  const _SlotTextDialog({required this.title, required this.tok, required this.initial});
+  final String title, tok, initial;
+
+  @override
+  State<_SlotTextDialog> createState() => _SlotTextDialogState();
+}
+
+class _SlotTextDialogState extends State<_SlotTextDialog> {
+  late final _c = TextEditingController(text: widget.initial);
+  String? _error;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    final v = _c.text;
+    if (widget.tok == 'd' && v.trim().isNotEmpty && num.tryParse(v.trim()) == null) {
+      setState(() => _error = 'Só número aqui (para outro valor, encaixe um bloco arredondado).');
+      return;
+    }
+    Navigator.pop(context, widget.tok == 'd' ? (v.trim().isEmpty ? '0' : v.trim()) : v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final code = widget.tok == 's.inputOnly';
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 340,
+        child: TextField(
+          key: const ValueKey('slotField'),
+          controller: _c,
+          autofocus: true,
+          minLines: code ? 6 : 1,
+          maxLines: code ? 12 : (widget.tok == 'd' ? 1 : 4),
+          keyboardType: widget.tok == 'd' ? const TextInputType.numberWithOptions(decimal: true, signed: true) : null,
+          style: code ? const TextStyle(fontFamily: 'monospace', fontSize: 13) : null,
+          decoration: InputDecoration(errorText: _error, border: const OutlineInputBorder()),
+          onSubmitted: code ? null : (_) => _ok(),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(onPressed: _ok, child: const Text('Salvar')),
+      ],
+    );
   }
 }
 
@@ -310,17 +539,21 @@ class _PaletteState extends State<BlockPalette> {
     ];
     final pr = widget.project;
     if (pr != null) useProjectBlocks(pr.customBlocks);
+    // paleta presa embaixo da área de blocos: mostra peças de comando e de valor juntas (como no Sketchware);
+    // as de valor são arrastadas até um campo do mesmo formato
+    final both = widget.docked && !widget.reporter;
+    bool want(bool isReporter) => both || isReporter == widget.reporter;
     // More Blocks: os que executam ações são peças; os que devolvem valor encaixam em parâmetros
     final inFunc = funcReturnOf(widget.args);
     final funcs = [
       for (final f in widget.screen.funcs)
-        if (f.problem == null && f.returns.isNotEmpty == widget.reporter) Block.func(f.spec, returns: f.returns),
+        if (f.problem == null && want(f.returns.isNotEmpty)) Block.func(f.spec, returns: f.returns),
       if (!widget.reporter && inFunc != null) Block.funcReturn(inFunc),
     ];
     final cats = [
-      if (widget.reporter && vars.isNotEmpty) _varsCategory,
+      if ((widget.reporter || both) && vars.isNotEmpty) _varsCategory,
       ...blockCategories.keys,
-      if (!widget.reporter || funcs.isNotEmpty) moreBlocksCategory,
+      if (!widget.reporter || both || funcs.isNotEmpty) moreBlocksCategory,
       if (pr != null || customBlockDefs.isNotEmpty) myBlocksCategory,
       if (!widget.reporter) collectionCategory,
     ];
@@ -333,11 +566,11 @@ class _PaletteState extends State<BlockPalette> {
     final List<(Block, int)> list;
     if (q.isNotEmpty) {
       list = [
-        if (widget.reporter)
+        if (widget.reporter || both)
           for (final v in vars)
             if (v.spec.toLowerCase().contains(q)) (v, -1),
         for (final d in defs)
-          if (d.isReporter == widget.reporter && (d.spec.toLowerCase().contains(q) || d.op.toLowerCase().contains(q) || (blockLabels[d.op] ?? '').toLowerCase().contains(q))) (Block.of(d), -1),
+          if (want(d.isReporter) && (d.spec.toLowerCase().contains(q) || d.op.toLowerCase().contains(q) || (blockLabels[d.op] ?? '').toLowerCase().contains(q))) (Block.of(d), -1),
         for (final f in funcs)
           if (f.shownSpec.toLowerCase().contains(q) || f.spec.toLowerCase().contains(q)) (f, -1),
       ];
@@ -349,8 +582,11 @@ class _PaletteState extends State<BlockPalette> {
       list = [for (var i = 0; i < coll.length; i++) (collectionGroup(i), i)];
     } else {
       list = [
-        for (final d in defs)
-          if (d.category == _cat && d.isReporter == widget.reporter && (Storage.instance.allPaletteBlocks || _missing(d, pr) == null)) (Block.of(d), -1),
+        // comandos primeiro, depois os de valor
+        for (final rep in [false, true])
+          for (final d in defs)
+            if (d.isReporter == rep && d.category == _cat && want(d.isReporter) && (Storage.instance.allPaletteBlocks || _missing(d, pr) == null))
+              (Block.of(d), -1),
       ];
     }
     // componentes que faltam para mostrar mais blocos desta categoria (como no Sketchware: os blocos aparecem
@@ -359,7 +595,7 @@ class _PaletteState extends State<BlockPalette> {
         ? const <Object>{}
         : {
             for (final d in defs)
-              if (d.category == _cat && d.isReporter == widget.reporter) _missing(d, pr),
+              if (d.category == _cat && want(d.isReporter)) _missing(d, pr),
           }.whereType<Object>().toSet();
 
     Widget catItem(String c) {
@@ -605,30 +841,7 @@ class _BlockPage extends StatefulWidget {
 class _BlockPageState extends State<_BlockPage> {
   Block get b => widget.block;
 
-  static String _label(String tok) => switch (tok) {
-        's' || 's.url' || 's.intentData' => 'Texto',
-        's.inputOnly' => 'Código Java',
-        'd' => 'Número',
-        'b' => 'Condição',
-        'm.view' => 'Componente',
-        'm.textview' => 'Componente com texto',
-        'm.edittext' => 'Campo de texto',
-        'm.checkbox' => 'Caixa/Interruptor',
-        'm.listview' => 'Lista',
-        'm.webview' => 'Página web',
-        'm.activity' => 'Tela',
-        'm.color' => 'Cor',
-        'm.visible' => 'Visibilidade',
-        'm.varBool' => 'Variável verdadeiro/falso',
-        'm.varInt' => 'Variável número',
-        'm.varStr' => 'Variável texto',
-        'm.varMap' => 'Mapa',
-        'm.list' => 'Lista (variável)',
-        'm.listInt' => 'Lista de números',
-        'm.listStr' => 'Lista de textos',
-        'm.listMap' => 'Lista de mapas',
-        _ => tok.startsWith('m.') ? tok.substring(2) : tok,
-      };
+  static String _label(String tok) => slotLabel(tok);
 
   Widget _param(int i, String tok) {
     while (b.params.length <= i) {

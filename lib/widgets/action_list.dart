@@ -325,6 +325,34 @@ class _ActionListEditorState extends State<ActionListEditor> {
     ),
   );
 
+  /// Campos das peças direto na área (como no Sketchware): tocar abre o diálogo, peças de valor encaixam pelo formato.
+  BlockSlotHooks? get _hooks => widget.preview
+      ? null
+      : BlockSlotHooks(
+          onTap: (owner, i, tok) async {
+            if (await editSlotDialog(context, widget.project, widget.screen, owner, i, tok) && mounted) _changed();
+          },
+          onDrop: (owner, i, tok, data) {
+            _drag?.end();
+            final Block? b;
+            if (data is ReporterDrag) {
+              if (identical(data.owner, owner) && data.index == i) return;
+              b = data.take();
+            } else {
+              b = data is Block ? data.copy() : null;
+            }
+            if (b == null) return;
+            while (owner.params.length <= i) {
+              owner.params.add('');
+            }
+            owner.params[i] = b;
+            Storage.instance.tick();
+            _changed();
+          },
+          onDragStart: (d) => _drag?.startReporter(d),
+          onDragEnd: () => _drag?.end(),
+        );
+
   /// Bloco como peça de quebra-cabeça; blocos "se/repetir" abraçam os de dentro (forma de C).
   Widget _blockItem(int i) {
     final a = widget.actions[i];
@@ -342,7 +370,7 @@ class _ActionListEditorState extends State<ActionListEditor> {
 
     const inAt = Puzzle.arm + Puzzle.notchX;
     if (!(b.def?.hasSub1 ?? false)) {
-      return _touch(i, _withWarn(BlockView(block: b), warn), edit);
+      return _touch(i, _withWarn(BlockView(block: b, hooks: _hooks), warn), edit);
     }
     // forma de C: cabeçalho, braço com os blocos de dentro, (senão), rodapé
     Widget mouth(List<AppAction> l) => Container(
@@ -358,7 +386,7 @@ class _ActionListEditorState extends State<ActionListEditor> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _touch(i, _withWarn(BlockView(block: b, bottomAt: inAt), warn), edit),
+        _touch(i, _withWarn(BlockView(block: b, bottomAt: inAt, hooks: _hooks), warn), edit),
         mouth(b.sub1),
         if (b.def!.hasSub2) ...[
           _touch(
@@ -526,8 +554,8 @@ class _ActionListEditorState extends State<ActionListEditor> {
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               _drag != null
-                  ? 'Toque numa peça para editar · segure e arraste para mover (leva as de baixo junto) · segure sem mexer para o menu'
-                  : 'Toque numa peça para editar · segure para subir, descer, duplicar ou excluir',
+                  ? 'Toque num campo da peça para digitar ou escolher · arraste peças de valor até um campo do mesmo formato · segure e arraste para mover (leva as de baixo junto) · segure sem mexer para o menu'
+                  : 'Toque num campo da peça para digitar ou escolher · segure para subir, descer, duplicar ou excluir',
               style: TextStyle(fontSize: 11, color: Colors.grey),
             ),
           ),
@@ -858,6 +886,16 @@ Future<void> addPicked(
   if (b.op == collectionGroupOp) {
     target.addAll([for (final a in b.sub1) a.copy()]);
     changed();
+    return;
+  }
+  if (reporterKind(b).isNotEmpty) {
+    // peça de valor: não entra sozinha na pilha, vai dentro de um campo
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+        content: Text('Segure e arraste esta peça até um campo do mesmo formato (retângulo = texto, redondo = número, losango = condição).'),
+        duration: Duration(seconds: 3),
+      ));
     return;
   }
   if (await editBlock(context, p, s, b, args: args)) {
