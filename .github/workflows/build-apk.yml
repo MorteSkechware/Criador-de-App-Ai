@@ -47,7 +47,8 @@ jobs:
       - run: flutter test
         timeout-minutes: 15
       # Se travar, o passo para sozinho em 25 minutos (antes rodava até 45).
-      - run: flutter build apk --release
+      # Só arm64 (celulares atuais): APK bem menor e build mais rápida.
+      - run: flutter build apk --release --target-platform android-arm64
         timeout-minutes: 25
 
       - uses: actions/upload-artifact@v4
