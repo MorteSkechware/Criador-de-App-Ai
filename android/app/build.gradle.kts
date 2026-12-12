@@ -70,7 +70,7 @@ val copyAndroidJar = tasks.register("copyAndroidJar") {
         logger.lifecycle("android.jar copiado de $jar")
     }
 }
-android.sourceSets.getByName("main").assets.srcDir(sdkAssets)
+android.sourceSets.getByName("main").assets.srcDir(sdkAssets.get().asFile)
 tasks.named("preBuild") { dependsOn(copyAndroidJar) }
 
 dependencies {
