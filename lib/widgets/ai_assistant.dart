@@ -173,9 +173,15 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         ),
         SwitchListTile(
           dense: true,
-          title: const Text('Criar ou remover telas'),
+          title: const Text('Criar telas novas'),
           value: _perm.screens,
           onChanged: (v) => setState(() => _perm.screens = v),
+        ),
+        SwitchListTile(
+          dense: true,
+          title: const Text('Remover telas'),
+          value: _perm.removeScreens,
+          onChanged: (v) => setState(() => _perm.removeScreens = v),
         ),
         SwitchListTile(
           key: const ValueKey('aiMaterials'),

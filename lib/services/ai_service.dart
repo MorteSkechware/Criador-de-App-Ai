@@ -258,7 +258,7 @@ class AiService extends ChangeNotifier {
     }
     try {
       for (var tentativa = 0;; tentativa++) {
-        final res = await _http.post(Uri.parse(url), headers: _headers(key), body: body).timeout(const Duration(minutes: 4));
+        final res = await _http.post(Uri.parse(url), headers: _headers(key), body: body).timeout(const Duration(minutes: 8));
         // limite por minuto: espera o tempo pedido pela empresa e tenta de novo (até 2 vezes)
         if (res.statusCode == 429 && tentativa < 2 && _limitKind(_apiMessage(res)) == 'rate') {
           final inMsg = RegExp(r'try again in ([0-9.]+)s').firstMatch(_apiMessage(res) ?? '');
@@ -284,7 +284,8 @@ class AiService extends ChangeNotifier {
     final isAnthropic = Uri.tryParse(baseUrl)?.host == 'api.anthropic.com';
     final body = jsonEncode({
       'model': model,
-      'max_tokens': 16000,
+      // o assistente devolve o projeto inteiro: com 16000 projetos médios estouravam ("Resposta grande demais")
+      'max_tokens': task == AiTask.assistant || task == AiTask.createApp ? 32000 : 16000,
       'system': system,
       'messages': [
         {'role': 'user', 'content': user},

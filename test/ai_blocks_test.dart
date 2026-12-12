@@ -128,4 +128,31 @@ void main() {
     expect(d.actions, isNotEmpty);
     await server.close(force: true);
   });
+
+  test('bloco criado pela IA fica salvo em Meus blocos (e continua lá ao reabrir o projeto)', () {
+    final p = AppProject(id: 'b1', name: 'Blocos', packageName: 'com.teste.blocos');
+    final c = AiBlocks.customFrom({'name': 'mostrarAlerta', 'spec': 'alerta %s', 'type': ' ', 'java': 'showMessage({0});'})!;
+    expect(AiBlocks.keepNewBlock(p, c), isNull);
+    expect(p.customBlocks.map((x) => x.name), ['mostrarAlerta']);
+
+    // mesmo nome de novo: ganha outro nome em vez de sumir
+    final c2 = AiBlocks.customFrom({'name': 'mostrarAlerta', 'spec': 'alerta 2 %s', 'java': 'showMessage({0});'})!;
+    expect(AiBlocks.keepNewBlock(p, c2), isNull);
+    expect(p.customBlocks.map((x) => x.name), ['mostrarAlerta', 'mostrarAlerta2']);
+
+    // nome com espaço vira _
+    final c3 = AiBlocks.customFrom({'name': 'tocar som', 'spec': 'tocar som', 'java': 'tocar();'})!;
+    expect(AiBlocks.keepNewBlock(p, c3), isNull);
+    expect(p.customBlocks.last.name, 'tocar_som');
+
+    // com erro (usa {1} mas só tem 1 parâmetro): não entra, devolve o problema para corrigir no editor
+    final bad = AiBlocks.customFrom({'name': 'ruim', 'spec': 'ruim %s', 'java': 'x({1});'})!;
+    expect(AiBlocks.keepNewBlock(p, bad), contains('{1}'));
+    expect(p.customBlocks.any((x) => x.name == 'ruim'), isFalse);
+
+    // salvar e reabrir (o que o Storage grava no arquivo)
+    final again = AppProject.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
+    expect(again.customBlocks.map((x) => x.name), ['mostrarAlerta', 'mostrarAlerta2', 'tocar_som']);
+    expect(again.customBlocks.first.java, 'showMessage({0});');
+  });
 }

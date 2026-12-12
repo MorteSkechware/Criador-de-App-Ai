@@ -116,6 +116,47 @@ void main() {
     useProjectBlocks(const []);
   });
 
+  test('assistente: o que a IA esquece no JSON não some, e recursos trazidos são aplicados', () {
+    final p = app()
+      ..customBlocks.add(CustomBlock(name: 'meuBloco', spec: 'meu bloco', java: 'x();'))
+      ..javaFiles['Util.java'] = 'class Util {}'
+      ..sounds['clique'] = 'AAAA';
+    p.screens.add(AppScreen(name: 'tela2', title: 'Tela 2'));
+    p.customViews.add(AppScreen(name: 'item_lista', title: 'item'));
+    // a IA devolve só a tela main, sem customBlocks/javaFiles, e cria a tela "sobre"
+    final j = p.toJson();
+    final main = (j['screens'] as List).first;
+    final out = {
+      'name': 'Teste',
+      'screens': [
+        main,
+        {'name': 'sobre', 'title': 'Sobre', 'components': []},
+      ],
+      'customBlocks': [
+        {'name': 'novoBloco', 'spec': 'novo', 'type': ' ', 'java': 'y();'},
+      ],
+    };
+    final r = AiAssistant.parse({'summary': '', 'changes': [], 'projectJson': jsonEncode(out)}, p, AiPermissions());
+    expect(r.project.screens.map((s) => s.name), ['main', 'tela2', 'sobre']);
+    expect(r.project.customBlocks.map((b) => b.name), containsAll(['meuBloco', 'novoBloco']));
+    expect(r.project.javaFiles.keys, ['Util.java']);
+    expect(r.diff, contains('Tela nova: sobre'));
+    expect(r.blocked.single, contains('tela2'));
+
+    // um som que a IA trouxe do aparelho entra no projeto ao aplicar
+    r.project.sounds['novo_som'] = 'BBBB';
+    AiAssistant.apply(p, r);
+    expect(p.screen('sobre'), isNotNull);
+    expect(p.sounds.keys, containsAll(['clique', 'novo_som']));
+    expect(p.customViews.single.name, 'item_lista');
+    expect(p.screen('sobre')!.owner, same(p));
+    // e continua tudo lá depois de salvar e abrir de novo
+    final again = AppProject.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
+    expect(again.screens.map((s) => s.name), ['main', 'tela2', 'sobre']);
+    expect(again.customBlocks.map((b) => b.name), containsAll(['meuBloco', 'novoBloco']));
+    useProjectBlocks(const []);
+  });
+
   test('assistente: JSON quebrado vira erro claro', () {
     final p = app();
     expect(() => AiAssistant.parse({'summary': '', 'changes': [], 'projectJson': '{quebrado'}, p, AiPermissions()),
@@ -148,7 +189,7 @@ void main() {
     expect(prompts.single, contains('Ajustar o projeto (assistente)'));
     expect(prompts.single, contains('cannot find symbol'));
     expect(prompts.single, contains('"id": "nome"'));
-    expect(prompts.single, contains('Criar ou remover telas: NÃO'));
+    expect(prompts.single, contains('Criar telas novas: SIM'));
     expect(prompts.single, isNot(contains('AAAA'))); // ícone não vai
     expect(r.diff, isNotEmpty);
     useProjectBlocks(const []);
