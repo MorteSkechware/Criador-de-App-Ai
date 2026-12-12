@@ -117,10 +117,7 @@ void main() {
     await t.pump();
     await t.tap(find.text('Criar'));
     await settle(t);
-    expect(find.text('Telas'), findsOneWidget);
-
-    await t.tap(find.text('main · tela inicial'));
-    await t.pumpAndSettle();
+    // como no Sketchware Pro: o projeto novo abre direto no editor (View / Evento / Componente)
     expect(find.byType(ScreenEditor), findsOneWidget);
     expect(find.text('Layouts'), findsOneWidget);
 
@@ -139,10 +136,12 @@ void main() {
     expect(find.text('ENVIAR'), findsOneWidget);
 
     // aba Eventos -> evento do botão novo
-    await t.tap(find.widgetWithText(Tab, 'Eventos'));
+    await t.tap(find.widgetWithText(Tab, 'Evento'));
     await settle(t);
-    await t.scrollUntilVisible(find.text('$id · Ao tocar'), 200, scrollable: find.byType(Scrollable).last);
-    await t.tap(find.text('$id · Ao tocar'));
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('eventRail')), matching: find.text('View')));
+    await settle(t);
+    await t.scrollUntilVisible(find.text(id), 200, scrollable: find.byType(Scrollable).last);
+    await t.tap(find.text(id));
     await settle(t);
     expect(find.text('Gerar blocos com IA'), findsOneWidget);
     await t.tap(find.text('Adicionar ação ou bloco'));
@@ -211,6 +210,8 @@ void main() {
     await t.pumpAndSettle();
     expect(Storage.instance.autoSave, isFalse);
     // formato do backup
+    await t.ensureVisible(find.byKey(const ValueKey('opt:backupName')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('opt:backupName')));
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('backupField')), r'$projectName-$versionCode');
@@ -223,6 +224,8 @@ void main() {
     await t.pumpAndSettle();
     expect(Storage.instance.backupFileName(pr), 'Salvar Manual-${pr.versionCode}');
     // aparência
+    await t.ensureVisible(find.byKey(const ValueKey('opt:theme')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('opt:theme')));
     await t.pumpAndSettle();
     await t.runAsync(() async {
@@ -490,9 +493,9 @@ void main() {
     sc.vars.add(ScreenVar(kind: VarKind.number, name: 'pontos'));
     await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
     await settle(t);
-    await t.tap(find.text('Eventos'));
+    await t.tap(find.text('Evento'));
     await settle(t);
-    await t.tap(find.text('Ao abrir a tela'));
+    await t.tap(find.textContaining('onCreate').first);
     await settle(t);
     await t.tap(find.text('Adicionar ação ou bloco'));
     await settle(t);
@@ -517,9 +520,9 @@ void main() {
     final sc = p.screens.first;
     await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
     await settle(t);
-    await t.tap(find.text('Eventos'));
+    await t.tap(find.text('Evento'));
     await settle(t);
-    await t.tap(find.text('Ao abrir a tela'));
+    await t.tap(find.textContaining('onCreate').first);
     await settle(t);
     await t.tap(find.text('Adicionar ação ou bloco'));
     await settle(t);
@@ -577,9 +580,11 @@ void main() {
     final sc = p.screens.first;
     await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
     await settle(t);
-    await t.tap(find.text('Eventos'));
+    await t.tap(find.text('Evento'));
     await settle(t);
-    await t.tap(find.text('Novo More Block'));
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('eventRail')), matching: find.text('More Block')));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('addEvent')));
     await settle(t);
     await t.enterText(find.byKey(const ValueKey('mbName')), 'saudar');
     await settle(t);
@@ -677,9 +682,9 @@ void main() {
     sc.onOpen.add(AppAction.ofBlock(Block(op: 'doToast', params: ['guardado'])));
     await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
     await settle(t);
-    await t.tap(find.text('Eventos'));
+    await t.tap(find.text('Evento'));
     await settle(t);
-    await t.tap(find.text('Ao abrir a tela'));
+    await t.tap(find.textContaining('onCreate').first);
     await settle(t);
     // segurar a peça -> salvar na coleção
     await t.longPress(find.byType(BlockView).first);
@@ -726,9 +731,9 @@ void main() {
       ..add(AppAction.ofBlock(Block(op: 'doToast', params: ['oi'])));
     await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
     await settle(t);
-    await t.tap(find.text('Eventos'));
+    await t.tap(find.text('Evento'));
     await settle(t);
-    await t.tap(find.text('Ao abrir a tela'));
+    await t.tap(find.textContaining('onCreate').first);
     await settle(t);
     // botão da peça abre a paleta embaixo
     await t.tap(find.byKey(const ValueKey('paletteFab')));
@@ -850,16 +855,20 @@ void main() {
     final sc = p.screens.first;
     await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
     await settle(t);
-    await t.tap(find.byIcon(Icons.more_vert).first);
+    await t.tap(find.byKey(const ValueKey('openDesignDrawer')));
     await settle(t);
+    await t.scrollUntilVisible(find.text('Mostrar código-fonte'), 120,
+        scrollable: find.descendant(of: find.byKey(const ValueKey('designDrawer')), matching: find.byType(Scrollable)));
     await t.tap(find.text('Mostrar código-fonte'));
     await settle(t);
     expect(find.text('Code Viewer'), findsOneWidget);
     expect(find.text('${sc.activity}.java'), findsOneWidget);
     await t.pageBack();
     await settle(t);
-    await t.tap(find.byIcon(Icons.more_vert).first);
+    await t.tap(find.byKey(const ValueKey('openDesignDrawer')));
     await settle(t);
+    await t.scrollUntilVisible(find.text('Editor XML direto'), 120,
+        scrollable: find.descendant(of: find.byKey(const ValueKey('designDrawer')), matching: find.byType(Scrollable)));
     await t.tap(find.text('Editor XML direto'));
     await settle(t);
     final f = find.byKey(const ValueKey('xmlField'));
@@ -883,6 +892,35 @@ void main() {
     await t.pageBack();
     await settle(t);
     expect(find.text('Sair sem salvar?'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('editor igual ao Sketchware Pro: arrastar para o lado troca View / Evento / Componente', (t) async {
+    await big(t);
+    final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Abas');
+    final sc = p.screens.first;
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc, root: true)));
+    await settle(t);
+    // arrasta o celular para a esquerda: vai para Evento
+    await t.fling(find.byType(PhonePreview), const Offset(-400, 0), 1500);
+    await settle(t);
+    expect(find.byKey(const ValueKey('eventRail')), findsOneWidget);
+    expect(find.textContaining('onCreate'), findsOneWidget);
+    // categoria View mostra o evento principal dos botões
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('eventRail')), matching: find.text('View')));
+    await settle(t);
+    expect(find.text('mais'), findsOneWidget);
+    // mais um arraste: Componente, com o botão + que abre "Adicionar componente"
+    await t.fling(find.text('mais'), const Offset(-400, 0), 1500);
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('addComponent')));
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('kind:timer')));
+    await settle(t);
+    await t.tap(find.text('Adicionar'));
+    await settle(t);
+    expect(sc.vars.single.kind, VarKind.timer);
+    expect(find.text('Timer'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

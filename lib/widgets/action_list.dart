@@ -398,7 +398,7 @@ class _ActionListEditorState extends State<ActionListEditor> {
               padding: const EdgeInsets.fromLTRB(10, 6, 16, 6),
               child: Text(
                 b.def!.op == 'tryCatch' ? 'se der erro' : 'senão',
-                style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
+                style: const TextStyle(color: Colors.white, fontSize: 12),
               ),
             ),
             edit,
@@ -461,7 +461,7 @@ class _ActionListEditorState extends State<ActionListEditor> {
                   a.summary,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
                 ),
               ),
             ],
@@ -498,7 +498,7 @@ class _ActionListEditorState extends State<ActionListEditor> {
             top: false,
             child: Text(
               widget.eventName,
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+              style: const TextStyle(color: Colors.white, fontSize: 12),
             ),
           ),
         for (var i = 0; i < widget.actions.length; i++) ...[
@@ -513,7 +513,7 @@ class _ActionListEditorState extends State<ActionListEditor> {
         if (!widget.preview && !widget.loose)
           Wrap(
             children: [
-              if (widget.depth > 0)
+              if (widget.depth > 0 && widget.actions.isEmpty)
                 TextButton.icon(
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -524,7 +524,7 @@ class _ActionListEditorState extends State<ActionListEditor> {
                   icon: const Icon(Icons.add, size: 16),
                   label: const Text('Encaixar', style: TextStyle(fontSize: 12)),
                 )
-              else
+              else if (widget.depth == 0)
                 TextButton.icon(onPressed: _add, icon: const Icon(Icons.add), label: const Text('Adicionar ação ou bloco')),
               if (widget.depth == 0)
                 TextButton.icon(

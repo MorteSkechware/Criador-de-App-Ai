@@ -72,7 +72,7 @@ class BlockView extends StatelessWidget {
   }
 
   List<Widget> _parts(BuildContext context) {
-    const txt = TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500);
+    const txt = TextStyle(color: Colors.white, fontSize: 12); // como no Sketchware Pro: texto branco simples
     if (block.op == 'getVar' || block.op == 'getArg') return [Text(block.spec, style: txt)];
     final spec = block.shownSpec;
     if (spec.isEmpty) return [Text('⚠ ${block.op} (não suportado)', style: txt)];

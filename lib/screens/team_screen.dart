@@ -73,25 +73,38 @@ class _TeamScreenState extends State<TeamScreen> {
         appBar: AppBar(
           title: const Text('Equipe e novidades'),
           actions: [
-            IconButton(tooltip: 'Abrir no GitHub', icon: const Icon(Icons.open_in_new), onPressed: () => _open('https://github.com/$githubRepo')),
+            IconButton(
+              tooltip: 'Abrir no GitHub',
+              icon: const Icon(Icons.open_in_new),
+              onPressed: () => _open('https://github.com/$githubRepo'),
+            ),
           ],
-          bottom: const TabBar(tabs: [
-            Tab(icon: Icon(Icons.groups_outlined), text: 'Equipe'),
-            Tab(icon: Icon(Icons.history), text: 'Changelog'),
-            Tab(icon: Icon(Icons.android), text: 'Builds'),
-          ]),
+          bottom: const TabBar(
+            tabs: [
+              Tab(icon: Icon(Icons.groups_outlined), text: 'Equipe'),
+              Tab(icon: Icon(Icons.history), text: 'Changelog'),
+              Tab(icon: Icon(Icons.android), text: 'Builds'),
+            ],
+          ),
         ),
-        body: TabBarView(children: [
-          _tab(_team, _teamTile, 'Nenhum colaborador ainda.'),
-          _tab(_commits, _commitTile, 'Nenhum commit ainda.'),
-          _tab(_builds, _buildTile, 'Nenhum build ainda.'),
-        ]),
+        body: TabBarView(
+          children: [
+            _tab(_team, _teamTile, 'Nenhum colaborador ainda.', header: _credits()),
+            _tab(_commits, _commitTile, 'Nenhum commit ainda.'),
+            _tab(_builds, _buildTile, 'Nenhum build ainda.'),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _tab<T>(GhResult<T>? r, Widget Function(T) tile, String empty) {
-    if (r == null) return const Center(child: CircularProgressIndicator());
+  Widget _tab<T>(GhResult<T>? r, Widget Function(T) tile, String empty, {Widget? header}) {
+    if (r == null) {
+      return ListView(
+        padding: const EdgeInsets.all(12),
+        children: [?header, const Center(child: CircularProgressIndicator())],
+      );
+    }
     final cs = Theme.of(context).colorScheme;
     return RefreshIndicator(
       onRefresh: () => _load(force: true),
@@ -99,6 +112,7 @@ class _TeamScreenState extends State<TeamScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
         children: [
+          ?header,
           if (r.error != null)
             Card(
               color: cs.errorContainer,
@@ -119,15 +133,69 @@ class _TeamScreenState extends State<TeamScreen> {
               ),
             ),
           if (r.data.isEmpty && r.error == null)
-            Padding(padding: const EdgeInsets.all(32), child: Center(child: Text(empty))),
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Center(child: Text(empty)),
+            ),
           for (final x in r.data) tile(x),
           if (r.data.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Text('Puxe para baixo para atualizar · dados de github.com/$githubRepo',
-                  textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+              child: Text(
+                'Puxe para baixo para atualizar · dados de github.com/$githubRepo',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// Créditos ao Sketchware Pro: o visual e a organização do Criador seguem o código dele (GPL v3.0).
+  Widget _credits() {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      key: const ValueKey('creditsSketchwarePro'),
+      elevation: 0,
+      color: cs.secondaryContainer,
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.favorite_outline, color: cs.onSecondaryContainer),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Créditos: Sketchware Pro',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(color: cs.onSecondaryContainer, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'O visual, as abas View / Evento / Componente, os blocos, as cores e a organização das telas do Criador '
+              'seguem o Sketchware Pro, que é código aberto (GNU GPL v3.0). Obrigado à equipe e a todos os colaboradores do '
+              'Sketchware Pro (Hilal Saif, Agus/JCoderz, Hey! Studios, Alucard, Bobur, JBK, Khaled, Pranav, Remaker, Tyron e muitos outros) '
+              'e ao Sketchware original, da Besome.',
+              style: TextStyle(color: cs.onSecondaryContainer),
+            ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () => _open('https://github.com/Sketchware-Pro/Sketchware-Pro'),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('github.com/Sketchware-Pro'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -141,21 +209,26 @@ class _TeamScreenState extends State<TeamScreen> {
       child: url.isEmpty
           ? letter
           : ClipOval(
-              child: Image.network('$url${url.contains('?') ? '&' : '?'}s=${(r * 4).round()}',
-                  width: r * 2, height: r * 2, fit: BoxFit.cover, errorBuilder: (_, _, _) => letter),
+              child: Image.network(
+                '$url${url.contains('?') ? '&' : '?'}s=${(r * 4).round()}',
+                width: r * 2,
+                height: r * 2,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => letter,
+              ),
             ),
     );
   }
 
   Widget _teamTile(GhContributor c) => Card(
-        child: ListTile(
-          leading: _avatar(c.avatar, c.login),
-          title: Text(c.login),
-          subtitle: Text(c.bot ? 'Bot' : '${c.contributions} contribuição(ões)'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _open(c.url),
-        ),
-      );
+    child: ListTile(
+      leading: _avatar(c.avatar, c.login),
+      title: Text(c.login),
+      subtitle: Text(c.bot ? 'Bot' : '${c.contributions} contribuição(ões)'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => _open(c.url),
+    ),
+  );
 
   Widget _commitTile(GhCommit c) {
     final cs = Theme.of(context).colorScheme;
@@ -163,11 +236,14 @@ class _TeamScreenState extends State<TeamScreen> {
       child: ListTile(
         leading: _avatar(c.avatar, c.author, r: 18),
         title: Text(c.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (c.body.isNotEmpty) Text(c.body, maxLines: 3, overflow: TextOverflow.ellipsis),
-          const SizedBox(height: 2),
-          Text('${c.author} · ${_date(c.date)} · ${c.short}', style: TextStyle(fontSize: 12, color: cs.primary)),
-        ]),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (c.body.isNotEmpty) Text(c.body, maxLines: 3, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            Text('${c.author} · ${_date(c.date)} · ${c.short}', style: TextStyle(fontSize: 12, color: cs.primary)),
+          ],
+        ),
         isThreeLine: c.body.isNotEmpty,
         onTap: () => _open(c.url),
       ),
@@ -185,12 +261,18 @@ class _TeamScreenState extends State<TeamScreen> {
     });
     try {
       final dir = await (widget.downloadDir ?? getTemporaryDirectory)();
-      final apk = await _gh.download(rel.apkUrl, File('${dir.path}/atualizacao/CriadorDeAppsIA.apk'), onProgress: (v) {
-        if (mounted) setState(() => _progress = v);
-      });
+      final apk = await _gh.download(
+        rel.apkUrl,
+        File('${dir.path}/atualizacao/CriadorDeAppsIA.apk'),
+        onProgress: (v) {
+          if (mounted) setState(() => _progress = v);
+        },
+      );
       final r = await (widget.installer ?? ApkBuilder.instance.install)(apk);
       if (r == 'permission') {
-        msg.showSnackBar(const SnackBar(content: Text('Permita "instalar apps desconhecidos" para o Criador e toque em Atualizar de novo.')));
+        msg.showSnackBar(
+          const SnackBar(content: Text('Permita "instalar apps desconhecidos" para o Criador e toque em Atualizar de novo.')),
+        );
       }
     } catch (e) {
       msg.showSnackBar(SnackBar(content: Text('Não deu para baixar a atualização: $e')));
@@ -204,20 +286,23 @@ class _TeamScreenState extends State<TeamScreen> {
     final (icon, color, label) = b.running
         ? (Icons.autorenew, Colors.orange, 'Rodando')
         : b.ok
-            ? (Icons.check_circle, Colors.green, 'Sucesso')
-            : b.conclusion == 'cancelled'
-                ? (Icons.cancel_outlined, Colors.grey, 'Cancelado')
-                : (Icons.error, Colors.red, 'Falhou');
+        ? (Icons.check_circle, Colors.green, 'Sucesso')
+        : b.conclusion == 'cancelled'
+        ? (Icons.cancel_outlined, Colors.grey, 'Cancelado')
+        : (Icons.error, Colors.red, 'Falhou');
     final rel = _release;
     final installable = b.ok && rel != null && rel.isFrom(b);
     Widget line(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, size: 18, color: cs.onSurfaceVariant),
-            const SizedBox(width: 8),
-            Expanded(child: Text(t)),
-          ]),
-        );
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(i, size: 18, color: cs.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(child: Text(t)),
+        ],
+      ),
+    );
     final d = b.duration;
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -230,19 +315,24 @@ class _TeamScreenState extends State<TeamScreen> {
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (b.message.isNotEmpty) line(Icons.notes, b.message),
-          line(Icons.commit, 'Commit ${b.short}${b.author.isEmpty ? '' : ' de ${b.author}'}${b.branch.isEmpty ? '' : ' no ramo ${b.branch}'}'),
-          line(Icons.schedule, d == null ? 'Começou ${_date(b.date)}' : 'Levou ${d.inMinutes} min ${d.inSeconds % 60} s (terminou ${_date(b.updated)})'),
+          line(
+            Icons.commit,
+            'Commit ${b.short}${b.author.isEmpty ? '' : ' de ${b.author}'}${b.branch.isEmpty ? '' : ' no ramo ${b.branch}'}',
+          ),
+          line(
+            Icons.schedule,
+            d == null ? 'Começou ${_date(b.date)}' : 'Levou ${d.inMinutes} min ${d.inSeconds % 60} s (terminou ${_date(b.updated)})',
+          ),
           if (installable) ...[
             line(Icons.android, 'APK assinado: ${(rel.size / 1048576).toStringAsFixed(1)} MB'),
-            if (_downloading) ...[
-              LinearProgressIndicator(value: _progress),
-              const SizedBox(height: 8),
-            ],
+            if (_downloading) ...[LinearProgressIndicator(value: _progress), const SizedBox(height: 8)],
             FilledButton.icon(
               key: const ValueKey('updateApk'),
               onPressed: _downloading ? null : _update,
               icon: const Icon(Icons.system_update),
-              label: Text(_downloading ? 'Baixando… ${_progress == null ? '' : '${(_progress! * 100).round()}%'}' : 'Baixar e instalar esta versão'),
+              label: Text(
+                _downloading ? 'Baixando… ${_progress == null ? '' : '${(_progress! * 100).round()}%'}' : 'Baixar e instalar esta versão',
+              ),
             ),
           ] else if (b.ok)
             line(Icons.info_outline, 'Só a versão mais nova do main fica disponível para instalar pelo app.'),

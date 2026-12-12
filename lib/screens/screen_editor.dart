@@ -18,13 +18,15 @@ import '../widgets/blocks_ui.dart';
 import '../widgets/code_pages.dart';
 import '../widgets/images_page.dart';
 import '../widgets/sounds_page.dart';
+import '../widgets/sw_design.dart';
+import '../widgets/project_resources.dart';
 import '../widgets/more_block_page.dart';
 import '../widgets/my_blocks.dart';
 import '../widgets/phone_preview.dart';
 import 'ai_settings_screen.dart';
 import 'build_screen.dart';
 import 'component_editor.dart';
-import 'project_screen.dart' show editAppSettings;
+import 'project_screen.dart' show editAppSettings, ProjectScreen;
 import '../widgets/prop_dialogs.dart';
 
 String _baseId(CompType t) => switch (t) {
@@ -67,15 +69,21 @@ String _baseId(CompType t) => switch (t) {
 };
 
 class ScreenEditor extends StatefulWidget {
-  const ScreenEditor({super.key, required this.project, required this.screen});
+  const ScreenEditor({super.key, required this.project, required this.screen, this.root = false});
   final AppProject project;
   final AppScreen screen;
+
+  /// Aberto direto da lista de projetos (como o DesignActivity do Sketchware Pro): ao voltar, pergunta se salva.
+  final bool root;
 
   @override
   State<ScreenEditor> createState() => _ScreenEditorState();
 }
 
-class _ScreenEditorState extends State<ScreenEditor> {
+class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderStateMixin {
+  /// Abas View / Evento / Componente (o ViewPager do DesignActivity).
+  late final TabController _tabs = TabController(length: 3, vsync: this);
+
   AppProject get p => widget.project;
   AppScreen get s => widget.screen;
   String? _selected;
@@ -290,6 +298,7 @@ class _ScreenEditorState extends State<ScreenEditor> {
   void dispose() {
     // o aviso "excluído / Desfazer" não segue para outras telas
     _messenger?.hideCurrentSnackBar();
+    _tabs.dispose();
     super.dispose();
   }
 
@@ -443,23 +452,23 @@ class _ScreenEditorState extends State<ScreenEditor> {
   /// no fim (ou dentro do layout selecionado).
   Widget _palette() {
     final cs = Theme.of(context).colorScheme;
+    // como o PaletteWidget do Sketchware Pro: título em azul 12sp e peças baixas (ícone 14dp, texto 11sp)
     Widget header(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(8, 16, 8, 4),
-      child: Text(
-        t,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant),
-      ),
+      padding: const EdgeInsets.fromLTRB(8, 12, 4, 4),
+      child: Text(t, style: TextStyle(fontSize: 12, color: cs.primary)),
     );
     Widget item(CompType t) {
       final tile = Container(
-        margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+        margin: const EdgeInsets.fromLTRB(4, 2, 4, 2),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(4)),
         child: Row(
           children: [
-            Icon(compIcon(t), size: 16, color: cs.onSurfaceVariant),
-            const SizedBox(width: 8),
-            Expanded(child: Text(_paletteName(t), maxLines: 2, style: const TextStyle(fontSize: 11.5))),
+            Icon(compIcon(t), size: 14, color: cs.onSurfaceVariant),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(_paletteName(t), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+            ),
           ],
         ),
       );
@@ -477,35 +486,38 @@ class _ScreenEditorState extends State<ScreenEditor> {
         message: tip,
         child: InkWell(
           key: ValueKey('paletteTab$i'),
+          borderRadius: BorderRadius.circular(12),
           onTap: () => setState(() => _paletteTab = i),
           child: Container(
-            height: 30,
-            decoration: BoxDecoration(color: _paletteTab == i ? cs.primaryContainer : null, borderRadius: BorderRadius.circular(6)),
-            child: Icon(icon, size: 18, color: _paletteTab == i ? cs.onPrimaryContainer : cs.onSurfaceVariant),
+            height: 24,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(color: _paletteTab == i ? cs.secondaryContainer : null, borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, size: 16, color: _paletteTab == i ? cs.onSecondaryContainer : cs.onSurfaceVariant),
           ),
         ),
       ),
     );
 
     final top = Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
+      padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
       child: Column(
         children: [
           Row(children: [tabBtn(0, Icons.widgets_outlined, 'Widgets'), tabBtn(1, Icons.bookmark_outline, 'Coleção')]),
-          const SizedBox(height: 4),
-          Material(
-            color: cs.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(8),
+          Card(
+            elevation: 0,
+            margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            color: cs.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             child: InkWell(
               key: const ValueKey('createWidget'),
-              borderRadius: BorderRadius.circular(8),
               onTap: _createWidget,
               child: const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
+                padding: EdgeInsets.all(5),
                 child: Column(
                   children: [
-                    Icon(Icons.add, size: 20),
-                    Text('Criar um widget', style: TextStyle(fontSize: 11)),
+                    Icon(Icons.add, size: 28),
+                    SizedBox(height: 3),
+                    Text('Criar novo widget', style: TextStyle(fontSize: 12)),
                   ],
                 ),
               ),
@@ -518,8 +530,8 @@ class _ScreenEditorState extends State<ScreenEditor> {
     if (_paletteTab == 1) {
       final col = WidgetCollection.instance.items;
       return Container(
-        width: 104,
-        color: cs.surfaceContainerLow,
+        width: 120,
+        color: cs.surface,
         child: ListView(
           padding: const EdgeInsets.only(bottom: 12),
           children: [
@@ -578,17 +590,11 @@ class _ScreenEditorState extends State<ScreenEditor> {
     }
 
     return Container(
-      width: 104,
-      color: cs.surfaceContainerLow,
+      width: 120,
+      color: cs.surface,
       child: ListView(
         padding: const EdgeInsets.only(bottom: 12),
-        children: [
-          top,
-          header('Layouts'),
-          for (final t in _layouts) item(t),
-          header('Widgets'),
-          for (final t in _widgets) item(t),
-        ],
+        children: [top, header('Layouts'), for (final t in _layouts) item(t), header('Widgets'), for (final t in _widgets) item(t)],
       ),
     );
   }
@@ -661,16 +667,23 @@ class _ScreenEditorState extends State<ScreenEditor> {
       builder: (_, cand, _) => AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         height: 64,
-        color: cand.isNotEmpty ? cs.error : cs.errorContainer,
+        decoration: BoxDecoration(
+          color: cand.isNotEmpty ? cs.error : cs.errorContainer,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))],
+        ),
         alignment: Alignment.center,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.delete, color: cand.isNotEmpty ? cs.onError : cs.onErrorContainer),
             const SizedBox(width: 8),
-            Text(
-              'Solte aqui para excluir',
-              style: TextStyle(color: cand.isNotEmpty ? cs.onError : cs.onErrorContainer, fontWeight: FontWeight.w500),
+            Flexible(
+              child: Text(
+                'Solte aqui para excluir',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: cand.isNotEmpty ? cs.onError : cs.onErrorContainer, fontWeight: FontWeight.w500),
+              ),
             ),
           ],
         ),
@@ -1458,14 +1471,8 @@ class _ScreenEditorState extends State<ScreenEditor> {
   Widget _props() {
     final c = _sel;
     final cs = Theme.of(context).colorScheme;
-    if (c == null) {
-      return Container(
-        height: 44,
-        color: cs.surfaceContainer,
-        alignment: Alignment.center,
-        child: const Text('Toque num componente para ver as propriedades', style: TextStyle(fontSize: 12)),
-      );
-    }
+    // como o ViewProperty do Sketchware Pro: o painel só aparece com um widget escolhido
+    if (c == null) return const SizedBox.shrink();
     final t = c.type;
     final all = _propTiles(c);
     final shown = switch (_propTab) {
@@ -1774,7 +1781,7 @@ class _ScreenEditorState extends State<ScreenEditor> {
     final target = p.screen(s.name) ?? p.screens.first;
     nav.pushReplacement(
       MaterialPageRoute(
-        builder: (_) => ScreenEditor(project: p, screen: target),
+        builder: (_) => ScreenEditor(project: p, screen: target, root: widget.root),
       ),
     );
     if (r == AiAssistantResult.appliedAndTest) {
@@ -1904,26 +1911,24 @@ class _ScreenEditorState extends State<ScreenEditor> {
               children: [
                 _palette(),
                 Expanded(
-                  child: Container(
-                    color: Color.lerp(cs.surfaceContainerHighest, Colors.grey, 0.15),
-                    padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
-                    child: Column(
-                      children: [
-                        Expanded(child: Center(child: _preview())),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Arraste da esquerda para o celular · segure um componente para mover',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Container(
+                          color: Color.lerp(cs.surfaceContainerHighest, Colors.grey, 0.15),
+                          padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                          child: Center(child: _preview()),
                         ),
-                      ],
-                    ),
+                      ),
+                      // lixeira por cima, como o delete_view do Sketchware Pro (não empurra o celular)
+                      if (_dragging) Positioned(left: 16, right: 16, bottom: 12, child: _trash()),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-          if (_dragging) _trash() else _props(),
+          _props(),
         ],
       ),
     );
@@ -1955,7 +1960,141 @@ class _ScreenEditorState extends State<ScreenEditor> {
     if (mounted) setState(() {});
   }
 
-  /// Aba "Eventos": como a lista de eventos do Sketchware.
+  /// Categoria escolhida na lateral da aba Evento (Activity, View, Componente, Drawer, More Block).
+  int _eventCat = 0;
+
+  static String _eventJava(EventType e) => switch (e) {
+    EventType.click => 'onClick',
+    EventType.longClick => 'onLongClick',
+    EventType.textChange => 'onTextChanged',
+    EventType.change => 'onCheckedChange',
+    EventType.itemClick => 'onItemClicked',
+    EventType.itemLongClick => 'onItemLongClicked',
+    EventType.progress => 'onProgressChanged',
+    EventType.itemSelect => 'onItemSelected',
+    EventType.querySubmit => 'onQueryTextSubmit',
+    EventType.queryChange => 'onQueryTextChanged',
+    EventType.videoEnd => 'onCompletion',
+    EventType.tabSelected => 'onTabSelected',
+    EventType.navSelected => 'onNavigationItemSelected',
+    EventType.refresh => 'onRefresh',
+    EventType.pageSelected => 'onPageSelected',
+    EventType.bindItem => 'onBindCustomView',
+  };
+
+  /// Eventos que aparecem para um widget: o principal sempre, os outros depois de adicionados (botão +).
+  List<EventType> _shownEvents(AppComponent c) => [
+    for (final (i, e) in c.type.events.indexed)
+      if (c.events.containsKey(e) || (i == 0 && (e != EventType.bindItem || c.itemLayout.isNotEmpty))) e,
+  ];
+
+  bool _isDrawerWidget(AppComponent c) => c.id.startsWith(AppScreen.drawerPrefix);
+
+  Future<void> _confirmClear(String what, VoidCallback clear) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(what),
+        content: const Text('Os blocos deste evento serão apagados.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Apagar')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(clear);
+    _save();
+  }
+
+  Widget _widgetEventCard(AppComponent c, EventType e) {
+    final l = c.events[e] ?? const <AppAction>[];
+    final main = c.type.events.isNotEmpty && c.type.events.first == e;
+    return SwEventCard(
+      icon: compIcon(c.type),
+      targetType: _paletteName(c.type),
+      targetId: _isDrawerWidget(c) ? c.id.substring(AppScreen.drawerPrefix.length) : c.id,
+      eventName: e == EventType.bindItem && c.itemLayout.isNotEmpty ? '${_eventJava(e)} · ${c.itemLayout}.xml' : _eventJava(e),
+      eventIcon: swEventIcon(_eventJava(e)),
+      blocks: l.length,
+      onTap: () => _openCompEvent(c, e).then((_) => _save()),
+      onReset: () => _confirmClear('Limpar ${c.id} · ${_eventJava(e)}?', () => c.events[e]?.clear()),
+      onDelete: main ? null : () => _confirmClear('Remover ${c.id} · ${_eventJava(e)}?', () => c.events.remove(e)),
+    );
+  }
+
+  /// Botão + da aba Evento: adiciona um evento da categoria aberta (como o "Add event" do Sketchware Pro).
+  Future<void> _addEvent() async {
+    if (_eventCat == 4) return _newMoreBlock();
+    final cs = Theme.of(context).colorScheme;
+    final options = <(IconData, String, String, VoidCallback)>[];
+    if (_eventCat == 0) {
+      for (final e in AppScreen.activityEventNames.entries) {
+        if (!s.activityEvents.containsKey(e.key)) {
+          options.add((Icons.code, e.key, e.value, () => _openEvent(e.value, s.activityEvents.putIfAbsent(e.key, () => []))));
+        }
+      }
+    } else if (_eventCat == 1 || _eventCat == 3) {
+      for (final c in s.all.where((c) => _isDrawerWidget(c) == (_eventCat == 3))) {
+        for (final e in c.type.events) {
+          if (_shownEvents(c).contains(e)) continue;
+          if (e == EventType.bindItem && c.itemLayout.isEmpty) continue;
+          options.add((compIcon(c.type), '${c.id} · ${_eventJava(e)}', e.label, () => _openCompEvent(c, e).then((_) => _save())));
+        }
+      }
+    } else {
+      final v = await showSwAddComponent(context, s);
+      if (v == null || !mounted) return;
+      setState(() => s.vars.add(v));
+      _save();
+      return;
+    }
+    final pick = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                child: Text('Adicionar evento', style: Theme.of(ctx).textTheme.titleLarge),
+              ),
+              const Divider(),
+              if (options.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'Todos os eventos já foram adicionados.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: cs.onSurfaceVariant),
+                  ),
+                ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final (i, o) in options.indexed)
+                      ListTile(leading: Icon(o.$1), title: Text(o.$2), subtitle: Text(o.$3), onTap: () => Navigator.pop(ctx, i)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (pick == null || !mounted) return;
+    options[pick].$4();
+    setState(() {});
+  }
+
+  /// Aba "Evento": igual ao fr_logic_list do Sketchware Pro, com as categorias na lateral
+  /// (Activity, View, Componente, Drawer, More Block) e os cartões dos eventos ao lado.
   Widget _eventsTab() {
     final cs = Theme.of(context).colorScheme;
     if (p.isCustomView(s)) {
@@ -1967,7 +2106,7 @@ class _ScreenEditorState extends State<ScreenEditor> {
           Text('${s.name}.xml é uma Custom View', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           const Text(
-            'Custom View é só o desenho (layout extra, ex.: item de lista). Adicione e arrume componentes na aba Tela. '
+            'Custom View é só o desenho (layout extra, ex.: item de lista). Adicione e arrume componentes na aba View. '
             'Eventos e blocos ficam nas telas (View).',
             textAlign: TextAlign.center,
           ),
@@ -1976,178 +2115,202 @@ class _ScreenEditorState extends State<ScreenEditor> {
         ],
       );
     }
-    Widget tile(IconData icon, String title, String sub, int n, VoidCallback onTap) => Card(
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: cs.primaryContainer,
-          child: Icon(icon, color: cs.onPrimaryContainer),
-        ),
-        title: Text(title),
-        subtitle: Text(sub),
-        trailing: n == 0 ? const Icon(Icons.chevron_right) : Badge(label: Text('$n'), child: const Icon(Icons.extension)),
-        onTap: onTap,
-      ),
-    );
-    int count(List<AppAction> l) => l.length;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
-      children: [
-        Text(
-          'ATIVIDADE',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: cs.primary),
-        ),
-        tile(
-          Icons.play_circle_outline,
-          'Ao abrir a tela',
-          'onCreate · ${s.activity}',
-          count(s.onOpen),
-          () => _openEvent('Ao abrir a tela', s.onOpen),
-        ),
-        Card(
-          child: SwitchListTile(
-            secondary: CircleAvatar(
-              backgroundColor: cs.primaryContainer,
-              child: Icon(Icons.add_circle, color: cs.onPrimaryContainer),
-            ),
-            title: const Text('Botão flutuante (FAB)'),
-            subtitle: const Text('botão redondo no canto da tela'),
-            value: s.fab,
-            onChanged: (v) {
-              setState(() => s.fab = v);
-              _save();
-            },
+    final cards = <Widget>[];
+    switch (_eventCat) {
+      case 0:
+        cards.add(
+          SwEventCard(
+            icon: Icons.code,
+            targetType: 'Activity',
+            targetId: s.activity,
+            eventName: 'onCreate',
+            eventIcon: Icons.play_circle_outline,
+            blocks: s.onOpen.length,
+            onTap: () => _openEvent('Ao abrir a tela', s.onOpen),
+            onReset: () => _confirmClear('Limpar onCreate?', s.onOpen.clear),
           ),
-        ),
-        if (s.fab) tile(Icons.touch_app, 'Ao tocar no FAB', '_fab · onClick', count(s.onFab), () => _openEvent('Ao tocar no FAB', s.onFab)),
-        ExpansionTile(
-          key: const ValueKey('actEvents'),
-          tilePadding: EdgeInsets.zero,
-          leading: const Icon(Icons.phone_android),
-          title: const Text('Mais eventos da tela'),
-          subtitle: const Text('voltar, onStart, onResume, onPause…'),
-          initiallyExpanded: s.activityEvents.values.any((l) => l.isNotEmpty),
-          children: [
-            for (final e in AppScreen.activityEventNames.entries)
-              tile(
-                Icons.phone_android,
-                e.value,
-                e.key,
-                count(s.activityEvents[e.key] ?? const []),
-                () => _openEvent(e.value, s.activityEvents.putIfAbsent(e.key, () => [])),
+        );
+        cards.addAll([
+          for (final e in AppScreen.activityEventNames.entries)
+            if (s.activityEvents.containsKey(e.key))
+              SwEventCard(
+                icon: Icons.code,
+                targetType: 'Activity',
+                targetId: s.activity,
+                eventName: e.key,
+                eventIcon: swEventIcon(e.key),
+                blocks: s.activityEvents[e.key]!.length,
+                onTap: () => _openEvent(e.value, s.activityEvents[e.key]!),
+                onReset: () => _confirmClear('Limpar ${e.key}?', () => s.activityEvents[e.key]?.clear()),
+                onDelete: () => _confirmClear('Remover ${e.key}?', () => s.activityEvents.remove(e.key)),
               ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'COMPONENTES',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: cs.primary),
-        ),
-        if (!s.all.any((c) => c.type.events.isNotEmpty) && !s.vars.any((v) => v.kind.events.isNotEmpty))
-          const Padding(padding: EdgeInsets.all(12), child: Text('Adicione botões, textos, caixas ou listas para ter eventos.')),
-        for (final v in s.vars)
-          for (final e in v.kind.events)
-            tile(
-              Icons.memory,
-              '${v.name} · ${e.label}',
-              '${e.name} · ${v.kind.label}',
-              count(v.events[e.name] ?? const []),
-              () => _openEvent(
-                '${v.name} · ${e.label}',
-                v.events.putIfAbsent(e.name, () => []),
-                args: [for (final a in e.args.entries) '${a.key}:${a.value.$2}'],
-              ),
+        ]);
+      case 1:
+        if (s.fab) {
+          cards.add(
+            SwEventCard(
+              icon: Icons.add_circle_outline,
+              targetType: 'FloatingActionButton',
+              targetId: '_fab',
+              eventName: 'onClick',
+              blocks: s.onFab.length,
+              onTap: () => _openEvent('Ao tocar no FAB', s.onFab),
+              onReset: () => _confirmClear('Limpar _fab · onClick?', s.onFab.clear),
             ),
-        for (final c in s.all)
-          for (final e in c.type.events)
-            if (e != EventType.bindItem || c.itemLayout.isNotEmpty || (c.events[e]?.isNotEmpty ?? false))
-              tile(
-                compIcon(c.type),
-                '${c.id} · ${e.label}',
-                switch (e) {
-                  EventType.click => 'onClick',
-                  EventType.longClick => 'onLongClick',
-                  EventType.textChange => 'onTextChanged',
-                  EventType.change => 'onCheckedChange',
-                  EventType.itemClick => 'onItemClicked',
-                  EventType.itemLongClick => 'onItemLongClicked',
-                  EventType.progress => 'onProgressChanged',
-                  EventType.itemSelect => 'onItemSelected',
-                  EventType.querySubmit => 'onQueryTextSubmit',
-                  EventType.queryChange => 'onQueryTextChanged',
-                  EventType.videoEnd => 'onCompletion',
-                  EventType.tabSelected => 'onTabSelected',
-                  EventType.navSelected => 'onNavigationItemSelected',
-                  EventType.refresh => 'onRefresh',
-                  EventType.pageSelected => 'onPageSelected',
-                  EventType.bindItem =>
-                    c.itemLayout.isEmpty
-                        ? 'onBindCustomView · escolha a Custom View do item na lista'
-                        : 'onBindCustomView · ${c.itemLayout}.xml',
-                },
-                count(c.events[e] ?? const []),
-                () => _openCompEvent(c, e),
+          );
+        }
+        cards.addAll([
+          for (final c in s.all)
+            if (!_isDrawerWidget(c)) ...[for (final e in _shownEvents(c)) _widgetEventCard(c, e)],
+        ]);
+      case 2:
+        cards.addAll([
+          for (final v in s.vars)
+            for (final e in v.kind.events)
+              SwEventCard(
+                icon: swCompIcon(v.kind),
+                targetType: swCompName(v.kind),
+                targetId: v.name,
+                eventName: e.name,
+                eventIcon: swEventIcon(e.name),
+                blocks: v.events[e.name]?.length ?? 0,
+                onTap: () => _openVarEvent(v, e),
+                onReset: () => _confirmClear('Limpar ${v.name} · ${e.name}?', () => v.events[e.name]?.clear()),
               ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'MORE BLOCKS',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: cs.primary),
-              ),
-            ),
-            TextButton.icon(onPressed: _newMoreBlock, icon: const Icon(Icons.add, size: 18), label: const Text('Novo More Block')),
-          ],
-        ),
-        if (s.funcs.isEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: Text('Blocos seus, com variáveis próprias, para reaproveitar ações (como o Moreblock do Sketchware).'),
-          ),
-        for (final f in s.funcs)
-          Card(
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(moreBlocksColor),
-                child: Icon(Icons.extension, color: Colors.white),
-              ),
-              title: Text(f.name),
-              subtitle: Text(
-                f.problem ?? f.spec,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: f.problem == null ? null : TextStyle(color: cs.error),
-              ),
+        ]);
+      case 3:
+        cards.addAll([
+          for (final c in s.all)
+            if (_isDrawerWidget(c)) ...[for (final e in _shownEvents(c)) _widgetEventCard(c, e)],
+        ]);
+      case 4:
+        cards.addAll([
+          for (final f in s.funcs)
+            SwEventCard(
+              icon: Icons.extension,
+              targetType: 'More Block',
+              targetId: f.name,
+              eventName: f.problem ?? f.spec,
+              eventIcon: f.problem == null ? Icons.extension_outlined : Icons.error_outline,
+              error: f.problem != null,
+              blocks: f.actions.length,
               onTap: () => _openEvent('More Block · ${f.name}', f.actions, args: moreBlockArgs(f)),
-              trailing: PopupMenuButton<String>(
-                tooltip: 'Opções do More Block',
-                onSelected: (v) => v == 'edit' ? _editMoreBlock(f) : _deleteMoreBlock(f),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Editar nome e variáveis')),
-                  PopupMenuItem(value: 'del', child: Text('Excluir')),
+              extraMenu: [('Editar nome e variáveis', () => _editMoreBlock(f))],
+              onDelete: () => _deleteMoreBlock(f),
+            ),
+        ]);
+    }
+    return Stack(
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 420),
+                child: IntrinsicHeight(
+                  child: NavigationRail(
+                    key: const ValueKey('eventRail'),
+                    backgroundColor: Colors.transparent,
+                    labelType: NavigationRailLabelType.all,
+                    minWidth: 72,
+                    groupAlignment: -1,
+                    selectedIndex: _eventCat,
+                    onDestinationSelected: (i) => setState(() => _eventCat = i),
+                    destinations: const [
+                      NavigationRailDestination(
+                        icon: Icon(Icons.change_circle_outlined),
+                        selectedIcon: Icon(Icons.change_circle),
+                        label: Text('Activity'),
+                        padding: EdgeInsets.only(bottom: 20),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.view_agenda_outlined),
+                        selectedIcon: Icon(Icons.view_agenda),
+                        label: Text('View'),
+                        padding: EdgeInsets.only(bottom: 20),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.category_outlined),
+                        selectedIcon: Icon(Icons.category),
+                        label: Text('Componente'),
+                        padding: EdgeInsets.only(bottom: 20),
+                      ),
+                      NavigationRailDestination(icon: Icon(Icons.menu_open), label: Text('Drawer'), padding: EdgeInsets.only(bottom: 20)),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.extension_outlined),
+                        selectedIcon: Icon(Icons.extension),
+                        label: Text('More Block'),
+                        padding: EdgeInsets.only(bottom: 20),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.only(top: 8, bottom: 88),
+                children: [
+                  if (_eventCat == 4)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+                      child: ElevatedButton(onPressed: _importMoreBlock, child: const Text('Importar da coleção')),
+                    ),
+                  if (cards.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 120),
+                      child: Text(
+                        switch (_eventCat) {
+                          2 => 'Nenhum evento para mostrar.\nAdicione componentes (Intent, Timer, RequestNetwork…) na aba Componente.',
+                          3 =>
+                            s.drawer.isEmpty
+                                ? 'Nenhum evento para mostrar.\nLigue o Drawer da tela no Gerenciador de telas (menu lateral).'
+                                : 'Nenhum evento para mostrar.',
+                          4 => 'Nenhum More Block.\nToque em + para criar um bloco seu.',
+                          _ => 'Nenhum evento para mostrar.',
+                        },
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                  ...cards,
                 ],
               ),
             ),
-          ),
-        const SizedBox(height: 8),
-        Text(
-          'MAIS',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: cs.primary),
+          ],
         ),
-        tile(Icons.image_outlined, 'Imagens do projeto', 'fotos e ícones para ImageView e "mostrar imagem"', p.images.length, () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => ImagesPage(project: p)));
-          if (mounted) setState(() {});
-        }),
-        tile(Icons.music_note_outlined, 'Sons do projeto', 'músicas e efeitos para MediaPlayer e SoundPool', p.sounds.length, () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => SoundsPage(project: p)));
-          if (mounted) setState(() {});
-        }),
-        tile(Icons.extension, 'Meus blocos', 'blocos novos criados por você ou pela IA', p.customBlocks.length, () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => MyBlocksPage(project: p)));
-          if (mounted) setState(() {});
-        }),
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: FloatingActionButton(
+            key: const ValueKey('addEvent'),
+            heroTag: 'addEvent',
+            tooltip: _eventCat == 4 ? 'Novo More Block' : 'Adicionar evento',
+            onPressed: _addEvent,
+            child: const Icon(Icons.add, size: 32),
+          ),
+        ),
       ],
     );
+  }
+
+  Future<void> _openVarEvent(ScreenVar v, VarEvent e) => _openEvent(
+    '${v.name} · ${e.label}',
+    v.events.putIfAbsent(e.name, () => []),
+    args: [for (final a in e.args.entries) '${a.key}:${a.value.$2}'],
+  );
+
+  /// "Importar da coleção": abre a coleção de blocos salvos (More Blocks e pedaços) do Sketchware Pro.
+  Future<void> _importMoreBlock() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BlockCollectionPage(project: p, screen: s),
+      ),
+    );
+    if (mounted) setState(() {});
+    _save();
   }
 
   Iterable<Block> _calls(String name) =>
@@ -2385,187 +2548,263 @@ class _ScreenEditorState extends State<ScreenEditor> {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) => ScreenEditor(project: p, screen: other),
+        builder: (_) => ScreenEditor(project: p, screen: other, root: widget.root),
+      ),
+    );
+  }
+
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  Future<void> _push(Widget page) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    if (mounted) setState(() {});
+  }
+
+  /// Menu lateral do editor (DesignDrawer do Sketchware Pro), com os gerenciadores do projeto.
+  Widget _designDrawer() {
+    final cs = Theme.of(context).colorScheme;
+    Widget item(IconData icon, String title, String sub, Future<void> Function() onTap, {Key? key}) => SwDrawerItem(
+      key: key,
+      icon: icon,
+      title: title,
+      subtitle: sub,
+      onTap: () {
+        Navigator.pop(context);
+        onTap();
+      },
+    );
+    Widget header(String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+      child: Text(
+        t,
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: cs.primary),
+      ),
+    );
+    return Drawer(
+      key: const ValueKey('designDrawer'),
+      width: 320,
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 16),
+          children: [
+            header('Configuração'),
+            item(Icons.category_outlined, 'Bibliotecas', 'Firebase, AppCompat e configurações de build', () async {
+              await editAppSettings(context, p);
+              if (mounted) setState(() {});
+            }),
+            item(Icons.devices_outlined, 'Gerenciador de telas', 'Gerenciar várias telas', _screens),
+            item(Icons.image_outlined, 'Gerenciador de imagens', 'Importar fotos e ícones', () => _push(ImagesPage(project: p))),
+            item(
+              Icons.music_note_outlined,
+              'Gerenciador de sons',
+              'Importar músicas e efeitos sonoros',
+              () => _push(SoundsPage(project: p)),
+            ),
+            item(Icons.font_download_outlined, 'Gerenciador de fontes', 'Importar fontes diferentes', () => _push(FontsPage(project: p))),
+            item(Icons.coffee_outlined, 'Gerenciador Java', 'Importar arquivos Java', () => _push(JavaFilesPage(project: p))),
+            item(Icons.folder_zip_outlined, 'Gerenciador de assets', 'Arquivos extras do app', () => _push(AssetsPage(project: p))),
+            item(Icons.verified_user_outlined, 'Gerenciador de permissões', 'Permissões do app', () => _push(PermissionsPage(project: p))),
+            item(Icons.description_outlined, 'AndroidManifest', 'Editar o AndroidManifest', () => _push(ManifestPage(project: p))),
+            item(
+              Icons.extension_outlined,
+              'Blocos personalizados',
+              'Meus blocos e os criados pela IA',
+              () => _push(MyBlocksPage(project: p)),
+            ),
+            item(Icons.code, 'Mostrar código-fonte', 'Ver os arquivos Java e XML', () async => showScreenSource(context, p, s)),
+            item(Icons.data_object, 'Editor XML direto', 'Editar o layout desta tela em XML', _xmlEditor),
+            item(Icons.error_outline, 'Último erro de compilação', 'Ver o erro do último build', () async => _lastError()),
+            item(Icons.bookmark_outline, 'Gerenciador de coleção', 'Minhas coleções salvas', _importMoreBlock),
+            header('Criador de Apps IA'),
+            item(Icons.auto_fix_high, 'Assistente IA do projeto', 'Arrumar, ajustar, criar blocos, testar', () async => _assistant()),
+            item(Icons.auto_awesome, 'Melhorar esta tela com IA', 'A IA refaz só esta tela', () async => _ai()),
+            item(Icons.title, 'Título da tela', 'Nome que aparece na barra do app', () async => _rename()),
+            item(Icons.apps_outlined, 'Logo, exportar e backup', 'Ícone do app, exportar para o Sketchware Pro', () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => ProjectScreen(project: p)));
+              if (mounted) setState(() {});
+            }),
+          ],
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          titleSpacing: 0,
-          title: PopupMenuButton<AppScreen>(
-            tooltip: 'Trocar de tela',
-            onSelected: _switchScreen,
-            itemBuilder: (_) => [
-              for (final x in p.screens) CheckedPopupMenuItem(value: x, checked: x == s, child: Text('${x.name}.xml  ·  ${x.title}')),
-            ],
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    // como no Sketchware Pro: nome do app e, embaixo, o número do projeto (a tela fica na barra de baixo)
-                    children: [
-                      Text(p.name, style: const TextStyle(fontSize: 18), overflow: TextOverflow.ellipsis),
-                      Text(
-                        [if (p.number > 0) '${p.number}', p.isCustomView(s) ? 'Custom View' : s.activity].join(' · '),
-                        style: const TextStyle(fontSize: 11),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.arrow_drop_down),
-              ],
-            ),
-          ),
-          actions: [
-            SaveAction(project: p),
-            PopupMenuButton<String>(
-              tooltip: 'IA',
-              enabled: !_aiBusy,
-              icon: _aiBusy
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.auto_awesome),
-              onSelected: (v) => v == 'screen' ? _ai() : _assistant(),
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: 'all',
-                  child: ListTile(
-                    leading: Icon(Icons.auto_fix_high),
-                    title: Text('Assistente IA do projeto'),
-                    subtitle: Text('Arrumar, ajustar, criar blocos, testar'),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'screen',
-                  child: ListTile(leading: Icon(Icons.auto_awesome), title: Text('Melhorar só esta tela')),
-                ),
-              ],
-            ),
-            PopupMenuButton<String>(
-              onSelected: (v) async {
-                if (v == 'title') _rename();
-                if (v == 'src') showScreenSource(context, p, s);
-                if (v == 'xml') {
-                  await _xmlEditor();
-                }
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'title', child: Text('Título da tela')),
-                PopupMenuItem(value: 'src', child: Text('Mostrar código-fonte')),
-                PopupMenuItem(value: 'xml', child: Text('Editor XML direto')),
-              ],
-            ),
+    final scaffold = _editorScaffold(context);
+    if (!widget.root) return scaffold;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (did, _) async {
+        if (did) return;
+        if (_scaffoldKey.currentState?.isEndDrawerOpen ?? false) {
+          _scaffoldKey.currentState!.closeEndDrawer();
+          return;
+        }
+        if (await confirmLeaveProject(context, p) && context.mounted) Navigator.pop(context);
+      },
+      child: scaffold,
+    );
+  }
+
+  Widget _editorScaffold(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      key: _scaffoldKey,
+      endDrawer: _designDrawer(),
+      appBar: AppBar(
+        titleSpacing: 0,
+        // como no Sketchware Pro: nome do app e, embaixo, o número do projeto
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(p.name, style: const TextStyle(fontSize: 20), overflow: TextOverflow.ellipsis),
+            if (p.number > 0 || p.isCustomView(s))
+              Text(
+                [if (p.number > 0) '${p.number}', if (p.isCustomView(s)) 'Custom View'].join(' · '),
+                style: TextStyle(fontSize: 13, color: cs.secondary),
+              ),
           ],
-          bottom: const TabBar(
-            tabs: [
-              Tab(icon: Icon(Icons.phone_android, size: 20), text: 'Tela', iconMargin: EdgeInsets.zero, height: 52),
-              Tab(icon: Icon(Icons.bolt, size: 20), text: 'Eventos', iconMargin: EdgeInsets.zero, height: 52),
-              Tab(icon: Icon(Icons.data_object, size: 20), text: 'Componentes', iconMargin: EdgeInsets.zero, height: 52),
+        ),
+        actions: [
+          if (_aiBusy)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+          SaveAction(project: p),
+          IconButton(
+            key: const ValueKey('openDesignDrawer'),
+            tooltip: 'Menu do projeto',
+            icon: const Icon(Icons.more_vert),
+            onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(49),
+          child: Column(
+            children: [
+              TabBar(
+                controller: _tabs,
+                dividerHeight: 0,
+                tabs: const [
+                  Tab(text: 'View'),
+                  Tab(text: 'Evento'),
+                  Tab(text: 'Componente'),
+                ],
+              ),
+              Divider(height: 1, color: cs.surfaceContainerHighest),
             ],
           ),
         ),
-        bottomNavigationBar: SafeArea(
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-            color: Theme.of(context).colorScheme.surfaceContainerHigh,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Material(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                    shape: const StadiumBorder(),
-                    child: InkWell(
-                      customBorder: const StadiumBorder(),
-                      onTap: _screens,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.crop_portrait, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text('${s.name}.xml', overflow: TextOverflow.ellipsis)),
-                            const Icon(Icons.arrow_drop_down),
-                          ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Divider(height: 1, color: cs.surfaceContainerHighest),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              color: cs.surfaceContainer,
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Card(
+                      margin: const EdgeInsets.only(right: 8),
+                      color: cs.surfaceContainerLowest,
+                      elevation: 0,
+                      child: InkWell(
+                        key: const ValueKey('fileName'),
+                        onTap: _screens,
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Row(
+                            children: [
+                              const SizedBox(width: 4),
+                              Icon(Icons.stay_current_portrait, size: 20, color: cs.onSurfaceVariant),
+                              const SizedBox(width: 16),
+                              Expanded(child: Text('${s.name}.xml', overflow: TextOverflow.ellipsis)),
+                              Icon(Icons.arrow_drop_down, size: 20, color: cs.onSurfaceVariant),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.horizontal(left: Radius.circular(24), right: Radius.circular(6)),
-                    ),
-                  ),
-                  onPressed: () async {
-                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                    await Navigator.push(context, MaterialPageRoute(builder: (_) => BuildScreen(project: p)));
-                    if (mounted) setState(() {});
-                  },
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Gerar APK'),
-                ),
-                const SizedBox(width: 3),
-                MenuAnchor(
-                  alignmentOffset: const Offset(-180, 0),
-                  menuChildren: [
-                    MenuItemButton(
-                      leadingIcon: const Icon(Icons.settings_outlined),
-                      onPressed: () async {
-                        await editAppSettings(context, p);
-                        if (mounted) setState(() {});
-                      },
-                      child: const Text('Configurações de build'),
-                    ),
-                    MenuItemButton(
-                      leadingIcon: const Icon(Icons.error_outline),
-                      onPressed: _lastError,
-                      child: const Text('Último erro de compilação'),
-                    ),
-                    MenuItemButton(
-                      leadingIcon: const Icon(Icons.code),
-                      onPressed: () => showScreenSource(context, p, s),
-                      child: const Text('Mostrar código-fonte'),
-                    ),
-                    MenuItemButton(
-                      leadingIcon: const Icon(Icons.data_object),
-                      onPressed: _xmlEditor,
-                      child: const Text('Editor XML direto'),
-                    ),
-                  ],
-                  builder: (ctx, ctl, _) => IconButton.filled(
-                    key: const ValueKey('runMenu'),
-                    style: IconButton.styleFrom(
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 44),
                       shape: const RoundedRectangleBorder(
-                        borderRadius: BorderRadius.horizontal(left: Radius.circular(6), right: Radius.circular(24)),
+                        borderRadius: BorderRadius.horizontal(left: Radius.circular(22), right: Radius.circular(4)),
                       ),
                     ),
-                    tooltip: 'Mais opções de build',
-                    icon: Icon(ctl.isOpen ? Icons.expand_less : Icons.expand_more),
-                    onPressed: () => ctl.isOpen ? ctl.close() : ctl.open(),
+                    onPressed: () async {
+                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                      await Navigator.push(context, MaterialPageRoute(builder: (_) => BuildScreen(project: p)));
+                      if (mounted) setState(() {});
+                    },
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('Executar'),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 2),
+                  MenuAnchor(
+                    alignmentOffset: const Offset(-200, 0),
+                    menuChildren: [
+                      MenuItemButton(
+                        leadingIcon: const Icon(Icons.settings_outlined),
+                        onPressed: () async {
+                          await editAppSettings(context, p);
+                          if (mounted) setState(() {});
+                        },
+                        child: const Text('Configurações de build'),
+                      ),
+                      MenuItemButton(
+                        leadingIcon: const Icon(Icons.error_outline),
+                        onPressed: _lastError,
+                        child: const Text('Mostrar último erro de compilação'),
+                      ),
+                      MenuItemButton(
+                        leadingIcon: const Icon(Icons.code),
+                        onPressed: () => showScreenSource(context, p, s),
+                        child: const Text('Mostrar código-fonte'),
+                      ),
+                      MenuItemButton(
+                        leadingIcon: const Icon(Icons.data_object),
+                        onPressed: _xmlEditor,
+                        child: const Text('Editor XML direto'),
+                      ),
+                    ],
+                    builder: (ctx, ctl, _) => IconButton.filled(
+                      key: const ValueKey('runMenu'),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.horizontal(left: Radius.circular(4), right: Radius.circular(22)),
+                        ),
+                      ),
+                      tooltip: 'Mais opções de build',
+                      icon: Icon(ctl.isOpen ? Icons.expand_less : Icons.expand_more),
+                      onPressed: () => ctl.isOpen ? ctl.close() : ctl.open(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ),
             ),
-          ),
-        ),
-        body: TabBarView(
-          physics: const NeverScrollableScrollPhysics(), // o arraste lateral é da paleta
-          children: [
-            _viewTab(),
-            _eventsTab(),
-            VarsPage(screen: s, onChanged: _save, embedded: true),
           ],
         ),
+      ),
+      // arrastar a tela para o lado troca entre View, Evento e Componente (ViewPager do Sketchware Pro);
+      // na paleta, arrastar para o lado pega o widget.
+      body: TabBarView(
+        controller: _tabs,
+        children: [
+          _viewTab(),
+          _eventsTab(),
+          SwComponentsTab(screen: s, onChanged: _save, onOpenEvent: _openVarEvent),
+        ],
       ),
     );
   }

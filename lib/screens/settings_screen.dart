@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/app_project.dart';
 import '../services/storage.dart';
 import '../widgets/block_translation_page.dart';
+import '../widgets/sw_design.dart';
 import 'ai_settings_screen.dart';
 import 'signing_screen.dart';
 
@@ -12,55 +13,62 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    Widget header(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
-      child: Text(
-        t,
-        style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600, fontSize: 13.5),
-      ),
-    );
-    Widget item(String key, IconData icon, String title, String sub, VoidCallback onTap) => ListTile(
-      key: ValueKey(key),
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: Text(sub),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: onTap,
-    );
+    Widget item(String key, IconData icon, String title, String sub, VoidCallback onTap) =>
+        SwSettingsItem(key: ValueKey(key), icon: icon, title: title, subtitle: sub, onTap: onTap);
     void go(Widget page) => Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    // mesmo desenho do AppSettings do Sketchware Pro: grupos "Gerenciadores" e "Geral" em cartões
     return Scaffold(
       appBar: AppBar(title: const Text('Configurações')),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.only(bottom: 12),
         children: [
-          header('Gerenciadores'),
-          item(
-            'set:translate',
-            Icons.translate,
-            'Tradução dos blocos',
-            'Mudar o texto que aparece nas peças',
-            () => go(const BlockTranslationPage()),
+          SwSettingsGroup(
+            title: 'Gerenciadores',
+            items: [
+              item(
+                'set:translate',
+                Icons.translate,
+                'Tradução dos blocos',
+                'Mudar o texto que aparece nas peças',
+                () => go(const BlockTranslationPage()),
+              ),
+              item(
+                'set:libs',
+                Icons.inventory_2_outlined,
+                'Bibliotecas locais',
+                'AppCompat, Material e AndroidX que vêm no app',
+                () => go(const LibrariesPage()),
+              ),
+              item(
+                'set:sign',
+                Icons.key_outlined,
+                'Chave de assinatura',
+                'Assinar os APKs com a sua chave',
+                () => go(const SigningScreen()),
+              ),
+              item('set:ai', Icons.auto_awesome_outlined, 'IA', 'Chave de API e como a IA ajuda', () => go(const AiSettingsScreen())),
+            ],
           ),
-          item(
-            'set:libs',
-            Icons.local_library_outlined,
-            'Bibliotecas locais',
-            'AppCompat, Material e AndroidX que vêm no app',
-            () => go(const LibrariesPage()),
+          SwSettingsGroup(
+            title: 'Geral',
+            items: [
+              item(
+                'set:app',
+                Icons.settings_applications_outlined,
+                'Configurações do app',
+                'Salvamento, blocos, build e backup',
+                () => go(const AppSettingsPage()),
+              ),
+              item('set:look', Icons.palette_outlined, 'Aparência', 'Tema claro, escuro ou do sistema', () => pickTheme(context)),
+              item(
+                'set:system',
+                Icons.settings_outlined,
+                'Sistema',
+                'Salvamento automático e vibração',
+                () => go(const AppSettingsPage(system: true)),
+              ),
+            ],
           ),
-          item('set:sign', Icons.key_outlined, 'Chave de assinatura', 'Assinar os APKs com a sua chave', () => go(const SigningScreen())),
-          item('set:ai', Icons.auto_awesome, 'IA', 'Chave de API e como a IA ajuda', () => go(const AiSettingsScreen())),
-          header('Geral'),
-          item(
-            'set:app',
-            Icons.settings_outlined,
-            'Configurações do app',
-            'Salvamento, blocos, build e backup',
-            () => go(const AppSettingsPage()),
-          ),
-          item('set:look', Icons.palette_outlined, 'Aparência', 'Tema claro, escuro ou do sistema', () => pickTheme(context)),
-          item('set:system', Icons.tune, 'Sistema', 'Salvamento automático e vibração', () => go(const AppSettingsPage(system: true))),
         ],
       ),
     );
@@ -182,44 +190,52 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     return Scaffold(
       appBar: AppBar(title: Text(widget.system ? 'Sistema' : 'Configurações do app')),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.only(bottom: 12),
         children: [
-          if (widget.system)
-            ...system
-          else ...[
-            ...system,
-            _switch(
-              'allPaletteBlocks',
-              'Mostrar todos os blocos das paletas',
-              'Mostra cada bloco disponível, mesmo os de componentes que a tela ainda não tem. Deixa a paleta mais longa.',
-              st.allPaletteBlocks,
-              def: false,
+          SwSettingsGroup(title: 'Sistema', items: system),
+          if (!widget.system) ...[
+            SwSettingsGroup(
+              title: 'Blocos e build',
+              items: [
+                _switch(
+                  'allPaletteBlocks',
+                  'Mostrar todos os blocos das paletas',
+                  'Mostra cada bloco disponível, mesmo os de componentes que a tela ainda não tem. Deixa a paleta mais longa.',
+                  st.allPaletteBlocks,
+                  def: false,
+                ),
+                _switch(
+                  'installAfterBuild',
+                  'Instalar depois de gerar o APK',
+                  'Abre o instalador do Android assim que o APK fica pronto.',
+                  st.installAfterBuild,
+                  def: false,
+                ),
+              ],
             ),
-            _switch(
-              'installAfterBuild',
-              'Instalar depois de gerar o APK',
-              'Abre o instalador do Android assim que o APK fica pronto.',
-              st.installAfterBuild,
-              def: false,
-            ),
-            ListTile(
-              key: const ValueKey('opt:backupName'),
-              title: const Text('Formato do nome do backup'),
-              subtitle: Text('Atual: "${st.backupName}"'),
-              onTap: _backupName,
-            ),
-            ListTile(
-              key: const ValueKey('opt:theme'),
-              title: const Text('Aparência'),
-              subtitle: Text(switch (st.theme) {
-                'light' => 'Claro',
-                'dark' => 'Escuro',
-                _ => 'Igual ao sistema',
-              }),
-              onTap: () async {
-                await pickTheme(context);
-                if (mounted) setState(() {});
-              },
+            SwSettingsGroup(
+              title: 'Geral',
+              items: [
+                ListTile(
+                  key: const ValueKey('opt:backupName'),
+                  title: const Text('Formato do nome do backup'),
+                  subtitle: Text('Atual: "${st.backupName}"'),
+                  onTap: _backupName,
+                ),
+                ListTile(
+                  key: const ValueKey('opt:theme'),
+                  title: const Text('Aparência'),
+                  subtitle: Text(switch (st.theme) {
+                    'light' => 'Claro',
+                    'dark' => 'Escuro',
+                    _ => 'Igual ao sistema',
+                  }),
+                  onTap: () async {
+                    await pickTheme(context);
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ],
             ),
           ],
         ],

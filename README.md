@@ -76,6 +76,6 @@ O workflow `.github/workflows/build-apk.yml` roda os testes e gera o APK a cada 
 
 ### Créditos
 
-A lista de blocos extras, a ordem da paleta e a organização das telas usam como referência o [Sketchware Pro](https://github.com/Sketchware-Pro/Sketchware-Pro), que também é código aberto sob a GPL v3.0. Obrigado a toda a equipe do Sketchware Pro. O Criador não é um produto oficial do Sketchware nem do Sketchware Pro.
+O visual do Criador (abas View / Evento / Componente, categorias de eventos na lateral, componentes, menu do editor, cores, formato dos blocos), a lista de blocos extras, a ordem da paleta e a organização das telas seguem o [Sketchware Pro](https://github.com/Sketchware-Pro/Sketchware-Pro), que também é código aberto sob a GPL v3.0. Obrigado a toda a equipe e aos colaboradores do Sketchware Pro (Hilal Saif, Agus/JCoderz, Hey! Studios, Alucard, Bobur, JBK, Khaled, Pranav, Remaker, Tyron e muitos outros) e ao Sketchware original, da Besome. Os créditos também aparecem no app, em ☰ → Sobre a equipe e em Informações do app → Licenças. O Criador não é um produto oficial do Sketchware nem do Sketchware Pro.
 
 Quer contribuir? Faça um fork, mexa à vontade e abra um Pull Request. Só o autor envia código para este repositório.

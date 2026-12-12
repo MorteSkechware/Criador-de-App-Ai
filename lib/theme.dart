@@ -1,13 +1,90 @@
 import 'package:material_ui/material_ui.dart';
 
-const seed = Color(0xFF4F5BD5);
+const seed = Color(0xFF006493);
 
-/// Tema Material 3 moderno: superfícies tonais (sem sombra), cantos bem arredondados,
-/// campos preenchidos, transições suaves e snackbars flutuantes.
+/// Cores exatas do Sketchware Pro (res/values/m3_colors.xml, GPL-3.0).
+const _light = ColorScheme(
+  brightness: Brightness.light,
+  primary: Color(0xFF006493),
+  onPrimary: Color(0xFFFFFFFF),
+  primaryContainer: Color(0xFFCAE6FF),
+  onPrimaryContainer: Color(0xFF001E30),
+  secondary: Color(0xFF4D5F7C),
+  onSecondary: Color(0xFFFFFFFF),
+  secondaryContainer: Color(0xFFD5E3FF),
+  onSecondaryContainer: Color(0xFF071C36),
+  tertiary: Color(0xFF535B8B),
+  onTertiary: Color(0xFFFFFFFF),
+  tertiaryContainer: Color(0xFFDEE1FF),
+  onTertiaryContainer: Color(0xFF0E1744),
+  error: Color(0xFFBA1A1A),
+  onError: Color(0xFFFFFFFF),
+  errorContainer: Color(0xFFFFDAD6),
+  onErrorContainer: Color(0xFF410002),
+  surface: Color(0xFFF6F9FF),
+  onSurface: Color(0xFF141C23),
+  surfaceDim: Color(0xFFD3DBE4),
+  surfaceBright: Color(0xFFF6F9FF),
+  surfaceContainerLowest: Color(0xFFFFFFFF),
+  surfaceContainerLow: Color(0xFFECF4FE),
+  surfaceContainer: Color(0xFFE6EFF8),
+  surfaceContainerHigh: Color(0xFFE1E9F3),
+  surfaceContainerHighest: Color(0xFFDBE3ED),
+  onSurfaceVariant: Color(0xFF3D4852),
+  outline: Color(0xFF6D7883),
+  outlineVariant: Color(0xFFB1C0CE),
+  shadow: Color(0xFF000000),
+  scrim: Color(0xFF000000),
+  inverseSurface: Color(0xFF293139),
+  onInverseSurface: Color(0xFFE9F2FB),
+  inversePrimary: Color(0xFF8DCDFF),
+  surfaceTint: Color(0xFF006493),
+);
+
+const _dark = ColorScheme(
+  brightness: Brightness.dark,
+  primary: Color(0xFF8DCDFF),
+  onPrimary: Color(0xFF00344F),
+  primaryContainer: Color(0xFF004B70),
+  onPrimaryContainer: Color(0xFFCAE6FF),
+  secondary: Color(0xFFB5C7E9),
+  onSecondary: Color(0xFF1F314C),
+  secondaryContainer: Color(0xFF364764),
+  onSecondaryContainer: Color(0xFFD5E3FF),
+  tertiary: Color(0xFFBBC3FA),
+  onTertiary: Color(0xFF242D5A),
+  tertiaryContainer: Color(0xFF3B4472),
+  onTertiaryContainer: Color(0xFFDEE1FF),
+  error: Color(0xFFFFB4AB),
+  onError: Color(0xFF690005),
+  errorContainer: Color(0xFF93000A),
+  onErrorContainer: Color(0xFFFFDAD6),
+  surface: Color(0xFF0C141B),
+  onSurface: Color(0xFFDBE3ED),
+  surfaceDim: Color(0xFF0C141B),
+  surfaceBright: Color(0xFF323A42),
+  surfaceContainerLowest: Color(0xFF070F16),
+  surfaceContainerLow: Color(0xFF141C23),
+  surfaceContainer: Color(0xFF182027),
+  surfaceContainerHigh: Color(0xFF232B32),
+  surfaceContainerHighest: Color(0xFF2D363D),
+  onSurfaceVariant: Color(0xFFBDC8D3),
+  outline: Color(0xFF87929D),
+  outlineVariant: Color(0xFF3F4D5C),
+  shadow: Color(0xFF000000),
+  scrim: Color(0xFF000000),
+  inverseSurface: Color(0xFFDBE3ED),
+  onInverseSurface: Color(0xFF293139),
+  inversePrimary: Color(0xFF006493),
+  surfaceTint: Color(0xFF8DCDFF),
+);
+
+/// Tema Material 3 igual ao do Sketchware Pro: cartões elevados (cantos 12),
+/// barra de cima na cor da superfície, abas com indicador na cor primária.
 ThemeData buildTheme(Brightness b) {
-  final cs = ColorScheme.fromSeed(seedColor: seed, brightness: b);
+  final cs = b == Brightness.dark ? _dark : _light;
   final r12 = BorderRadius.circular(12);
-  final r16 = BorderRadius.circular(16);
+  final r12card = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
   return ThemeData(
     useMaterial3: true,
     colorScheme: cs,
@@ -24,9 +101,11 @@ ThemeData buildTheme(Brightness b) {
     ),
     cardTheme: CardThemeData(
       clipBehavior: Clip.antiAlias,
-      elevation: 0,
+      elevation: 1,
       color: cs.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: r16, side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5))),
+      shadowColor: cs.shadow,
+      surfaceTintColor: Colors.transparent,
+      shape: r12card,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -43,9 +122,11 @@ ThemeData buildTheme(Brightness b) {
       style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), shape: RoundedRectangleBorder(borderRadius: r12)),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      elevation: 2,
+      elevation: 3,
       highlightElevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      backgroundColor: cs.primaryContainer,
+      foregroundColor: cs.onPrimaryContainer,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     listTileTheme: ListTileThemeData(shape: RoundedRectangleBorder(borderRadius: r12)),
     chipTheme: ChipThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
@@ -59,7 +140,7 @@ ThemeData buildTheme(Brightness b) {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     ),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: r12)),
-    tabBarTheme: TabBarThemeData(dividerColor: cs.outlineVariant.withValues(alpha: 0.4)),
+    tabBarTheme: TabBarThemeData(dividerColor: cs.surfaceContainerHighest, labelColor: cs.primary, unselectedLabelColor: cs.onSurfaceVariant, indicatorColor: cs.primary),
     dividerTheme: DividerThemeData(color: cs.outlineVariant.withValues(alpha: 0.5), space: 1),
     navigationDrawerTheme: NavigationDrawerThemeData(backgroundColor: cs.surfaceContainerLow),
     popupMenuTheme: PopupMenuThemeData(shape: RoundedRectangleBorder(borderRadius: r12)),

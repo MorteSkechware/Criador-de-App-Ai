@@ -29,6 +29,7 @@ import 'package:criador_apps_ia/screens/build_screen.dart';
 import 'package:criador_apps_ia/screens/ai_create_screen.dart';
 import 'package:criador_apps_ia/screens/sketchware_screen.dart';
 import 'package:criador_apps_ia/screens/team_screen.dart';
+import 'package:criador_apps_ia/screens/settings_screen.dart';
 import 'package:criador_apps_ia/services/github_service.dart';
 
 const fonts = '/opt/flutter/bin/cache/artifacts/material_fonts';
@@ -142,6 +143,27 @@ void main() {
     final all = (await t.runAsync(() => Storage.instance.list()))!;
     final tarefas = all.firstWhere((x) => x.name == 'Minhas Tarefas');
     await page('2_editor_tela', ScreenEditor(project: tarefas, screen: tarefas.screens.first));
+    // abas do editor como no Sketchware Pro: View / Evento (categorias na lateral) / Componente
+    nav.push(MaterialPageRoute<void>(builder: (_) => ScreenEditor(project: placar, screen: placar.screens.first, root: true)));
+    await settle();
+    await t.tap(find.text('Evento'));
+    await shot('2b_editor_evento');
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('eventRail')), matching: find.text('View')));
+    await shot('2c_editor_evento_view');
+    await t.tap(find.text('Componente').last);
+    await shot('2d_editor_componente');
+    await t.tap(find.byKey(const ValueKey('addComponent')));
+    await shot('2e_adicionar_componente');
+    await t.tap(find.byKey(const ValueKey('kind:requestNetwork')));
+    await shot('2f_adicionar_componente_nome');
+    Navigator.of(t.element(find.byKey(const ValueKey('compName')))).pop();
+    await settle();
+    await t.tap(find.byKey(const ValueKey('openDesignDrawer')));
+    await shot('2g_editor_menu');
+    Navigator.of(t.element(find.byKey(const ValueKey('designDrawer')))).pop();
+    await settle();
+    nav.pop();
+    await settle();
     final sc = placar.screens.first;
     final btn = sc.components.firstWhere((c) => c.id == 'mais');
     await page('3_blocos', EventBlocksPage(
@@ -155,6 +177,8 @@ void main() {
     nav.pop();
     await settle();
     await page('7_sketchware', const SketchwareScreen());
+    await page('7b_configuracoes', const SettingsScreen());
+    await page('7c_config_app', const AppSettingsPage());
     final demo = MockClient((r) async {
       final p = r.url.path;
       Object body;
