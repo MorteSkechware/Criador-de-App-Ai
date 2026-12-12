@@ -61,6 +61,29 @@ const blockDefs = <BlockDef>[
   BlockDef(moreBlocksCategory, 'funcReturnStr', 'devolver %s', 'f', 'if (true) return {0};'),
   BlockDef(moreBlocksCategory, 'funcReturnVoid', 'sair do More Block', 'f', 'if (true) return;'),
   BlockDef('Controle', 'finishActivity', 'fechar tela', 'f', 'finish();'),
+  // Firebase (Realtime Database e Auth): mesmo nome e mesmo código do Sketchware, pelo FirebaseLite (sem biblioteca)
+  BlockDef('Componentes', 'firebaseAdd', '%m.firebase gravar na chave %s o mapa %m.varMap', ' ', '{0}.child({1}).updateChildren({2});'),
+  BlockDef('Componentes', 'firebasePush', '%m.firebase adicionar com chave nova o mapa %m.varMap', ' ', '{0}.push().updateChildren({1});'),
+  BlockDef('Componentes', 'firebaseGetPushKey', 'chave nova de %m.firebase', 's', '{0}.push().getKey()'),
+  BlockDef('Componentes', 'firebaseDelete', '%m.firebase apagar a chave %s', ' ', '{0}.child({1}).removeValue();'),
+  BlockDef('Componentes', 'firebaseGetChildren', '%m.firebase ler os itens para %m.listMap e então', 'c',
+      '{0}.addListenerForSingleValueEvent(new ValueEventListener() {\n@Override\npublic void onDataChange(DataSnapshot _dataSnapshot) {\n{1} = new ArrayList<>();\ntry {\nGenericTypeIndicator<HashMap<String, Object>> _ind = new GenericTypeIndicator<HashMap<String, Object>>() {};\nfor (DataSnapshot _data : _dataSnapshot.getChildren()) {\nHashMap<String, Object> _map = _data.getValue(_ind);\n{1}.add(_map);\n}\n} catch (Exception _e) {\n_e.printStackTrace();\n}\n{s1}\n}\n@Override\npublic void onCancelled(DatabaseError _databaseError) {\n}\n});'),
+  BlockDef('Componentes', 'firebaseStartListen', '%m.firebase começar a acompanhar', ' ', '{0}.addChildEventListener(_{0}_child_listener);'),
+  BlockDef('Componentes', 'firebaseStopListen', '%m.firebase parar de acompanhar', ' ', '{0}.removeEventListener(_{0}_child_listener);'),
+  BlockDef('Componentes', 'firebaseauthCreateUser', '%m.firebaseauth criar conta com e-mail %s e senha %s', ' ',
+      '{0}.createUserWithEmailAndPassword({1}, {2}).addOnCompleteListener(_{0}_create_user_listener);'),
+  BlockDef('Componentes', 'firebaseauthSignInUser', '%m.firebaseauth entrar com e-mail %s e senha %s', ' ',
+      '{0}.signInWithEmailAndPassword({1}, {2}).addOnCompleteListener(_{0}_sign_in_listener);'),
+  BlockDef('Componentes', 'firebaseauthSignInAnonymously', '%m.firebaseauth entrar sem conta (anônimo)', ' ',
+      '{0}.signInAnonymously().addOnCompleteListener(_{0}_sign_in_listener);'),
+  BlockDef('Componentes', 'firebaseauthResetPassword', '%m.firebaseauth enviar e-mail de nova senha para %s', ' ',
+      '{0}.sendPasswordResetEmail({1}).addOnCompleteListener(_{0}_reset_password_listener);'),
+  BlockDef('Componentes', 'firebaseauthIsLoggedIn', 'usuário entrou (Firebase)', 'b', '(FirebaseAuth.getInstance().getCurrentUser() != null)'),
+  BlockDef('Componentes', 'firebaseauthGetCurrentUser', 'e-mail do usuário (Firebase)', 's',
+      '(FirebaseAuth.getInstance().getCurrentUser() != null ? FirebaseAuth.getInstance().getCurrentUser().getEmail() : "")'),
+  BlockDef('Componentes', 'firebaseauthGetUid', 'id do usuário (Firebase)', 's',
+      '(FirebaseAuth.getInstance().getCurrentUser() != null ? FirebaseAuth.getInstance().getCurrentUser().getUid() : "")'),
+  BlockDef('Componentes', 'firebaseauthSignOutUser', 'sair da conta (Firebase)', ' ', 'FirebaseAuth.getInstance().signOut();'),
   BlockDef('Componentes', 'openDrawer', 'abrir menu lateral', ' ', '_drawer.openDrawer(androidx.core.view.GravityCompat.START);'),
   BlockDef('Componentes', 'closeDrawer', 'fechar menu lateral', ' ', '_drawer.closeDrawer(androidx.core.view.GravityCompat.START);'),
   BlockDef('Componentes', 'isDrawerOpen', 'menu lateral está aberto', 'b', '_drawer.isDrawerOpen(androidx.core.view.GravityCompat.START)'),
@@ -737,6 +760,8 @@ enum VarKind {
   speechToText('SpeechToText (ouvir voz)', 'stt', ''),
   requestNetwork('RequestNetwork (internet)', 'requestnetwork', ''),
   filePicker('FilePicker (escolher arquivos)', 'filepicker', ''),
+  firebase('Firebase Database (banco online)', 'firebase', ''),
+  firebaseAuth('Firebase Auth (login)', 'firebaseauth', ''),
   custom('Declaração Java', 'custom', '');
 
   const VarKind(this.label, this.menu, this.reporter);
@@ -765,6 +790,17 @@ enum VarKind {
         VarKind.filePicker => const [
             VarEvent('onFilesPicked', 'Ao escolher arquivos', {'filePath': ('_filePath', '')}),
             VarEvent('onFilesPickedCancel', 'Ao cancelar a escolha'),
+          ],
+        VarKind.firebase => const [
+            VarEvent('onChildAdded', 'Ao chegar um item novo', {'childKey': ('_childKey', 's'), 'childValue': ('_childValue', '')}),
+            VarEvent('onChildChanged', 'Ao mudar um item', {'childKey': ('_childKey', 's'), 'childValue': ('_childValue', '')}),
+            VarEvent('onChildRemoved', 'Ao apagar um item', {'childKey': ('_childKey', 's'), 'childValue': ('_childValue', '')}),
+            VarEvent('onCancelled', 'Ao dar erro no banco', {'errorCode': ('_errorCode', 'd'), 'errorMessage': ('_errorMessage', 's')}),
+          ],
+        VarKind.firebaseAuth => const [
+            VarEvent('onCreateUserComplete', 'Ao terminar de criar a conta', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
+            VarEvent('onSignInUserComplete', 'Ao terminar de entrar', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
+            VarEvent('onResetPasswordEmailSent', 'Ao enviar o e-mail de nova senha', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
           ],
         _ => const [],
       };
@@ -831,6 +867,12 @@ class ScreenVar {
         VarKind.requestNetwork => 'private RequestNetwork $name;\n    private RequestNetwork.RequestListener _${name}_request_listener;',
         VarKind.filePicker => 'private Intent $name = new Intent(Intent.ACTION_GET_CONTENT);\n    private final int _REQ_$name = ${reqCode(name)};'
             '\n    public final int REQ_CD_${name.toUpperCase()} = _REQ_$name;',
+        VarKind.firebase => 'private DatabaseReference $name = FirebaseDatabase.getInstance().getReference(${_q(extra)});'
+            '\n    private ChildEventListener _${name}_child_listener;',
+        VarKind.firebaseAuth => 'private FirebaseAuth $name = FirebaseAuth.getInstance();'
+            '\n    private OnCompleteListener<AuthResult> _${name}_create_user_listener;'
+            '\n    private OnCompleteListener<AuthResult> _${name}_sign_in_listener;'
+            '\n    private OnCompleteListener<Void> _${name}_reset_password_listener;',
         VarKind.custom => extra.trim().endsWith(';') ? extra.trim() : '${extra.trim()};',
       };
 

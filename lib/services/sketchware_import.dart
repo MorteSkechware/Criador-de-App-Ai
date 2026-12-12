@@ -389,6 +389,19 @@ class SketchwareImport {
         p.useAndroidx = true;
         notes.add('AppCompat e Material (AndroidX) ligados, como no projeto original.');
       }
+      // Firebase do Library Manager: URL do banco (data) e chave da web (reserved2)
+      final f = t.indexOf('@firebaseDB');
+      if (f >= 0) {
+        final end = t.indexOf('\n@', f + 1);
+        try {
+          final m = jsonDecode(t.substring(t.indexOf('{', f), end < 0 ? t.length : end).trim()) as Map;
+          if ('${m['useYn']}' == 'Y' && '${m['data'] ?? ''}'.trim().isNotEmpty) {
+            p.firebaseUrl = '${m['data']}'.trim();
+            p.firebaseApiKey = '${m['reserved2'] ?? ''}'.trim();
+            notes.add('Firebase importado (URL do banco e chave da web), funcionando sem biblioteca extra.');
+          }
+        } catch (_) {}
+      }
     }
     if (p.assets.isNotEmpty) notes.add('${p.assets.length} arquivo(s) de assets importado(s).');
     if (secrets > 0) notes.add('$secrets arquivo(s) de chave/credencial ficaram de fora por segurança.');
@@ -973,6 +986,8 @@ class SketchwareImport {
           8 => VarKind.mediaPlayer,
           9 => VarKind.soundPool,
           10 => VarKind.objectAnimator,
+          6 => VarKind.firebase,
+          12 => VarKind.firebaseAuth,
           16 => VarKind.filePicker,
           17 => VarKind.requestNetwork,
           18 => VarKind.textToSpeech,
@@ -985,6 +1000,7 @@ class SketchwareImport {
           s.vars.add(ScreenVar(kind: kind, name: n, extra: switch (kind) {
             VarKind.file => '${j['param1'] ?? n}',
             VarKind.filePicker => '${j['param1'] ?? ''}',
+            VarKind.firebase => '${j['param1'] ?? ''}',
             _ => '',
           }));
         }

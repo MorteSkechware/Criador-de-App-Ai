@@ -1,3 +1,4 @@
+import 'firebase_lite.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -65,6 +66,9 @@ class CodeGen {
     for (final s in p.screens) {
       files['res/layout/${s.name}.xml'] = layout(p, s);
       files['src/$pkgPath/${s.activity}.java'] = activity(p, s);
+    }
+    if (_JavaScreen.usesFirebase(p)) {
+      files['src/$pkgPath/FirebaseLite.java'] = firebaseLiteJava.replaceFirst('package PKG;', 'package ${p.packageName};');
     }
     for (final v in p.customViews) {
       if (p.screen(v.name) == null) files['res/layout/${v.name}.xml'] = layout(p, v, item: true);
@@ -205,7 +209,9 @@ class CodeGen {
       }
       if (actionsOf(s).any((a) => a.type == ActionType.vibrate)) perms.add('android.permission.VIBRATE');
       if (s.vars.any((v) => v.kind == VarKind.vibrator)) perms.add('android.permission.VIBRATE');
-      if (s.vars.any((v) => v.kind == VarKind.requestNetwork)) perms.add('android.permission.INTERNET');
+      if (s.vars.any((v) => v.kind == VarKind.requestNetwork || v.kind == VarKind.firebase || v.kind == VarKind.firebaseAuth)) {
+        perms.add('android.permission.INTERNET');
+      }
       if (s.vars.any((v) => v.kind == VarKind.speechToText)) perms.add('android.permission.RECORD_AUDIO');
       if (actionsOf(s).any((a) => (a.type == ActionType.java && a.code.contains('http')) || const {'httpRequest', 'setImageUrl'}.contains(a.block?.op))) {
         perms.add('android.permission.INTERNET');
@@ -808,6 +814,9 @@ class CodeGen {
       final w = manifestXmlProblem(x);
       if (w != null) out.add('Manifesto ($label): $w');
     }
+    if (_JavaScreen.usesFirebase(p) && p.firebaseUrl.isEmpty) {
+      out.add('Firebase: coloque a URL do Realtime Database em Configurações do app > Firebase');
+    }
     for (final s in p.screens) {
       if (s.drawer.isNotEmpty && p.customView(s.drawer) == null) {
         out.add('${s.name}: o menu lateral usa a Custom View "${s.drawer}", que não existe');
@@ -864,7 +873,11 @@ class CodeGen {
       // Java que usa componentes do Sketchware que não existem aqui (ex.: RequestNetwork)
       for (final a in actionsOf(s)) {
         final code = a.type == ActionType.java ? a.code : (a.block == null ? '' : a.block!.params.whereType<String>().join(' '));
-        final rn = {for (final v in s.vars) if (v.kind == VarKind.requestNetwork) '_${v.name}_request_listener'};
+        final rn = {
+          for (final v in s.vars) if (v.kind == VarKind.requestNetwork) '_${v.name}_request_listener',
+          for (final v in s.vars) if (v.kind == VarKind.firebase) '_${v.name}_child_listener',
+          if (_JavaScreen.usesFirebase(p)) 'FirebaseDatabase',
+        };
         final m = RegExp(r'\b(_\w+_request_listener|RequestNetwork\w*|_\w+_child_listener|FirebaseDatabase|_\w+_(?:onCompleteListener|upload_progress_listener))\b')
             .allMatches(code)
             .where((m) => !(rn.contains(m.group(1)) || (rn.isNotEmpty && m.group(1)!.startsWith('RequestNetwork'))))
@@ -1479,10 +1492,57 @@ class _JavaScreen {
           b
             ..writeln('            }')
             ..writeln('        };');
+        case VarKind.firebase:
+          // como o Sketchware: o listener é ligado ao abrir a tela (só se algum evento tiver blocos)
+          b.writeln('        _${n}_child_listener = new ChildEventListener() {');
+          for (final e in const ['onChildAdded', 'onChildChanged', 'onChildRemoved']) {
+            b
+              ..writeln('            @Override')
+              ..writeln(e == 'onChildRemoved'
+                  ? '            public void $e(DataSnapshot _param1) {'
+                  : '            public void $e(DataSnapshot _param1, String _param2) {')
+              ..writeln('                GenericTypeIndicator<HashMap<String, Object>> _ind = new GenericTypeIndicator<HashMap<String, Object>>() {};')
+              ..writeln('                final String _childKey = _param1.getKey();')
+              ..writeln('                final HashMap<String, Object> _childValue = _param1.getValue(_ind);');
+            body(def(v, e), ev(v, e), 16);
+            b.writeln('            }');
+          }
+          b
+            ..writeln('            @Override public void onChildMoved(DataSnapshot _param1, String _param2) {}')
+            ..writeln('            @Override')
+            ..writeln('            public void onCancelled(DatabaseError _param1) {')
+            ..writeln('                final double _errorCode = _param1.getCode();')
+            ..writeln('                final String _errorMessage = _param1.getMessage();');
+          body(def(v, 'onCancelled'), ev(v, 'onCancelled'), 16);
+          b
+            ..writeln('            }')
+            ..writeln('        };');
+          if (v.events.values.any((l) => l.isNotEmpty)) b.writeln('        $n.addChildEventListener(_${n}_child_listener);');
+        case VarKind.firebaseAuth:
+          for (final (e, field, type) in const [
+            ('onCreateUserComplete', 'create_user', 'AuthResult'),
+            ('onSignInUserComplete', 'sign_in', 'AuthResult'),
+            ('onResetPasswordEmailSent', 'reset_password', 'Void'),
+          ]) {
+            b
+              ..writeln('        _${n}_${field}_listener = new OnCompleteListener<$type>() {')
+              ..writeln('            @Override')
+              ..writeln('            public void onComplete(Task<$type> _param1) {')
+              ..writeln('                final boolean _success = _param1.isSuccessful();')
+              ..writeln('                final String _errorMessage = _param1.getException() != null ? _param1.getException().getMessage() : "";');
+            body(def(v, e), ev(v, e), 16);
+            b
+              ..writeln('            }')
+              ..writeln('        };');
+          }
         default:
       }
     }
   }
+
+  /// Alguma tela usa Firebase (vai junto o FirebaseLite.java).
+  static bool usesFirebase(AppProject p) => p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.firebase || v.kind == VarKind.firebaseAuth)) ||
+      p.screens.any((s) => CodeGen.actionsOf(s).any((a) => a.block != null && a.block!.op.startsWith('firebase')));
 
   /// Resultado do FilePicker (onFilesPicked / onFilesPickedCancel).
   void _activityResult(StringBuffer b) {
@@ -1865,6 +1925,7 @@ class _JavaScreen {
     for (final i in CodeGen.extraImports(p, s)) {
       b.writeln('import $i;');
     }
+    if (_JavaScreen.usesFirebase(p)) b.writeln('import ${p.packageName}.FirebaseLite.*;');
     b
       ..writeln()
       ..writeln('// Gerado pelo Criador de Apps IA. Este app pertence ao seu criador.')
@@ -1910,6 +1971,7 @@ class _JavaScreen {
       ..writeln('    protected void onCreate(Bundle savedInstanceState) {')
       ..writeln('        super.onCreate(savedInstanceState);')
       ..writeln('        _prefs = getSharedPreferences("dados", MODE_PRIVATE);')
+      ..write(_JavaScreen.usesFirebase(p) ? '        FirebaseLite.init(this, ${CodeGen.javaStr(p.firebaseUrl)}, ${CodeGen.javaStr(p.firebaseApiKey)});\n' : '')
       ..writeln('        setContentView(R.layout.${s.name});')
       ..writeln('        _ligar();')
       ..writeln('        _aoAbrir();')

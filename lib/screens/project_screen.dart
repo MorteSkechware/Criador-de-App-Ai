@@ -468,6 +468,8 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
   var free = p.freeLayout;
   var compat = p.useAndroidx;
   var crash = p.crashScreen;
+  final fbUrl = TextEditingController(text: p.firebaseUrl);
+  final fbKey = TextEditingController(text: p.firebaseApiKey);
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -562,6 +564,25 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
                 value: crash,
                 onChanged: (v) => set(() => crash = v),
               ),
+              ExpansionTile(
+                key: const ValueKey('firebase'),
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Firebase'),
+                subtitle: const Text('Banco online e login, como no Library Manager do Sketchware', style: TextStyle(fontSize: 12)),
+                initiallyExpanded: p.firebaseUrl.isNotEmpty,
+                children: [
+                  TextField(
+                    controller: fbUrl,
+                    decoration: const InputDecoration(labelText: 'URL do Realtime Database', hintText: 'meuapp-default-rtdb.firebaseio.com'),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: fbKey,
+                    decoration: const InputDecoration(labelText: 'Chave da web (Web API Key)', hintText: 'AIza…'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
             ],
           ),
         ),
@@ -581,7 +602,9 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
     ..darkTheme = dark
     ..freeLayout = free
     ..useAndroidx = compat
-    ..crashScreen = crash;
+    ..crashScreen = crash
+    ..firebaseUrl = fbUrl.text.trim()
+    ..firebaseApiKey = fbKey.text.trim();
   final newPkg = pkg.text.trim().toLowerCase();
   if (AppProject.validPackage.hasMatch(newPkg)) {
     p.packageName = newPkg;

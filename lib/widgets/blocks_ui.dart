@@ -1008,6 +1008,8 @@ class _VarsPageState extends State<VarsPage> {
         VarKind.speechToText => Icons.mic_none,
         VarKind.requestNetwork => Icons.wifi,
         VarKind.filePicker => Icons.description_outlined,
+        VarKind.firebase => Icons.cloud_outlined,
+        VarKind.firebaseAuth => Icons.person_outline,
         VarKind.custom => Icons.code,
         VarKind.boolean => Icons.toggle_on_outlined,
         VarKind.number => Icons.pin_outlined,
@@ -1097,7 +1099,7 @@ class _VarsPageState extends State<VarsPage> {
             ),
             const SizedBox(height: 10),
             TextField(controller: name, decoration: InputDecoration(labelText: 'Nome', errorText: err)),
-            if (kind == VarKind.file || kind == VarKind.custom || kind == VarKind.filePicker) ...[
+            if (kind == VarKind.file || kind == VarKind.custom || kind == VarKind.filePicker || kind == VarKind.firebase) ...[
               const SizedBox(height: 10),
               TextField(
                 controller: extra,
@@ -1105,6 +1107,7 @@ class _VarsPageState extends State<VarsPage> {
                   labelText: switch (kind) {
                     VarKind.file => 'Nome do arquivo de dados',
                     VarKind.filePicker => 'Tipo de arquivo (ex.: image/*, audio/*; vazio = qualquer)',
+                    VarKind.firebase => 'Caminho no banco (ex.: usuarios)',
                     _ => 'Declaração (ex.: private int x = 0)',
                   },
                 ),

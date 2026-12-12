@@ -702,7 +702,7 @@ class AppScreen {
   bool rootScroll;
 
   /// Menu lateral (Drawer, como no Sketchware Pro): nome da Custom View que aparece ao deslizar da esquerda
-  /// ('' = sem menu lateral). Os widgets dela entram na tela como "_drawer_<id>", como no Sketchware Pro.
+  /// ('' = sem menu lateral). Os widgets dela entram na tela como "_drawer_" + id, como no Sketchware Pro.
   String drawer;
 
   /// Eventos dos widgets do menu lateral (id do widget -> eventos).
@@ -711,7 +711,7 @@ class AppScreen {
   /// Id do container do menu lateral no layout gerado (o mesmo do Sketchware Pro).
   static const navViewId = '_nav_view';
 
-  /// Os widgets do menu lateral aparecem na tela como "_drawer_<id>" (igual ao Java do Sketchware Pro).
+  /// Os widgets do menu lateral aparecem na tela como "_drawer_" + id (igual ao Java do Sketchware Pro).
   static const drawerPrefix = '_drawer_';
 
   /// Cor de fundo da tela (0 = a do tema).
@@ -953,6 +953,8 @@ class AppProject {
     List<String>? permissions,
     this.manifestTop = '',
     this.manifestApp = '',
+    this.firebaseUrl = '',
+    this.firebaseApiKey = '',
   }) : customBlocks = customBlocks ?? [],
        fonts = fonts ?? {},
        assets = assets ?? {},
@@ -995,6 +997,11 @@ class AppProject {
 
   /// Número do projeto, como no Sketchware (601, 602, 603…). 0 = ainda não recebeu (ganha ao salvar).
   int number;
+
+  /// Firebase (como o Library Manager do Sketchware): URL do Realtime Database (ex.: meuapp-default-rtdb.firebaseio.com)
+  /// e a chave da web (Web API Key) para o login. Vão dentro do APK, como no Sketchware.
+  String firebaseUrl;
+  String firebaseApiKey;
 
   /// Primeiro número dado a um projeto (igual ao Sketchware).
   static const firstNumber = 601;
@@ -1162,6 +1169,8 @@ class AppProject {
       ],
       manifestTop: '${j['manifestTop'] ?? ''}',
       manifestApp: '${j['manifestApp'] ?? ''}',
+      firebaseUrl: '${j['firebaseUrl'] ?? ''}'.trim(),
+      firebaseApiKey: '${j['firebaseApiKey'] ?? ''}'.trim(),
     );
     if (!p.screens.any((s) => s.name == 'main')) {
       p.screens.insert(0, AppScreen(name: 'main', title: p.name));
@@ -1196,6 +1205,8 @@ class AppProject {
     if (permissions.isNotEmpty) 'permissions': permissions,
     if (manifestTop.trim().isNotEmpty) 'manifestTop': manifestTop,
     if (manifestApp.trim().isNotEmpty) 'manifestApp': manifestApp,
+    if (firebaseUrl.isNotEmpty) 'firebaseUrl': firebaseUrl,
+    if (firebaseApiKey.isNotEmpty) 'firebaseApiKey': firebaseApiKey,
   };
 
   AppProject duplicate() => AppProject.fromJson({...toJson(), 'id': newId(), 'name': '$name (cópia)', 'packageName': '$packageName.copia'});
