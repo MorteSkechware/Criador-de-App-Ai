@@ -110,11 +110,24 @@ class SketchwareImport {
     try {
       zip = ZipDecoder().decodeBytes(bytes);
     } catch (_) {
-      throw const FormatException('Não é um arquivo .swb válido.');
+      throw const FormatException('Não é um arquivo .swb/.backup válido.');
+    }
+    // .backup (Sketchware Pro novo): mesmo conteúdo do .swb dentro de "temp/" (às vezes com "//"):
+    // temp/list/project, temp/data/*, temp/fonts|icons|images|sounds/* -> nomes do .swb
+    final byName = <String, ArchiveFile>{};
+    for (final f in zip.files) {
+      if (!f.isFile) continue;
+      byName[backupEntryName(f.name)] = f;
     }
     Uint8List? get(String n) {
-      final f = zip.files.where((f) => f.isFile && f.name == n).firstOrNull;
+      final f = byName[n];
       return f == null ? null : Uint8List.fromList(f.content as List<int>);
+    }
+
+    Iterable<(String, ArchiveFile)> under(String prefix) sync* {
+      for (final e in byName.entries) {
+        if (e.key.startsWith(prefix)) yield (e.key, e.value);
+      }
     }
 
     final project = get('project'), logic = get('data/logic');
@@ -131,28 +144,36 @@ class SketchwareImport {
         'logic': _decode(logic),
         'custom_blocks': _decode(get('data/custom_blocks') ?? Uint8List(0)),
       },
-      icon: get('resources/icons/icon.png'),
+      icon: (get('resources/icons/icon.png')?.isEmpty ?? true) ? null : get('resources/icons/icon.png'),
       images: {
-        for (final f in zip.files)
-          if (f.isFile && f.name.startsWith('resources/images/') && !f.name.endsWith('.nomedia') && f.size <= _maxImage)
-            pth.basename(f.name): Uint8List.fromList(f.content as List<int>),
+        for (final (n, f) in under('resources/images/'))
+          if (!n.endsWith('.nomedia') && f.size <= _maxImage && f.size > 0) pth.basename(n): Uint8List.fromList(f.content as List<int>),
       },
       sounds: {
-        for (final f in zip.files)
-          if (f.isFile && f.name.startsWith('resources/sounds/') && !f.name.endsWith('.nomedia') && f.size <= _maxSound)
-            pth.basename(f.name): Uint8List.fromList(f.content as List<int>),
+        for (final (n, f) in under('resources/sounds/'))
+          if (!n.endsWith('.nomedia') && f.size <= _maxSound && f.size > 0) pth.basename(n): Uint8List.fromList(f.content as List<int>),
       },
       fonts: {
-        for (final f in zip.files)
-          if (f.isFile && f.name.startsWith('resources/fonts/') && !f.name.endsWith('.nomedia') && f.size <= _maxSound)
-            pth.basename(f.name): Uint8List.fromList(f.content as List<int>),
+        for (final (n, f) in under('resources/fonts/'))
+          if (!n.endsWith('.nomedia') && f.size <= _maxSound && f.size > 0) pth.basename(n): Uint8List.fromList(f.content as List<int>),
       },
       dataFiles: {
-        for (final f in zip.files)
-          if (f.isFile && f.name.startsWith('data/') && SwSource.wantedData(f.name.substring(5)) && f.size <= _maxSound)
-            f.name.substring(5): Uint8List.fromList(f.content as List<int>),
+        for (final (n, f) in under('data/'))
+          if (SwSource.wantedData(n.substring(5)) && f.size <= _maxSound) n.substring(5): Uint8List.fromList(f.content as List<int>),
       },
     );
+  }
+
+  /// Nome de um arquivo de .backup (pasta temp/) no formato do .swb. Nomes do .swb ficam iguais.
+  static String backupEntryName(String raw) {
+    var n = raw.replaceAll('\\', '/').replaceAll(RegExp('/+'), '/');
+    if (!n.startsWith('temp/')) return n;
+    n = n.substring(5);
+    if (n == 'list/project') return 'project';
+    for (final d in const ['fonts', 'icons', 'images', 'sounds']) {
+      if (n.startsWith('$d/')) return 'resources/$n';
+    }
+    return n;
   }
 
   static const _maxImage = 3 * 1024 * 1024;
@@ -211,7 +232,7 @@ class SketchwareImport {
           if (late()) return;
           final name = pth.basename(f.path);
           if (f is File) {
-            if (name.toLowerCase().endsWith('.swb') && seen.add(f.path)) add(SwFound(pth.basenameWithoutExtension(f.path), f.path, true));
+            if (RegExp(r'\.(swb|backup)$').hasMatch(name.toLowerCase()) && seen.add(f.path)) add(SwFound(pth.basenameWithoutExtension(f.path), f.path, true));
           } else if (f is Directory && depth < 4 && !name.startsWith('.') && name != 'Android') {
             subs.add(f);
           }

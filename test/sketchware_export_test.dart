@@ -1,3 +1,4 @@
+import 'package:archive/archive.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -71,6 +72,31 @@ void main() {
     expect(qs.find('nome')!.weight, 1);
     expect(qs.find('rolagem')!.type, CompType.scrollV);
     expect(qs.find('coluna')!.children.map((c) => c.id), ['rotulo', 'aceito']);
+  });
+
+  test('.backup do Sketchware Pro novo (pasta temp/) importa igual ao .swb', () {
+    expect(SketchwareImport.backupEntryName('temp//list//project'), 'project');
+    expect(SketchwareImport.backupEntryName('temp//data//logic'), 'data/logic');
+    expect(SketchwareImport.backupEntryName('temp//images//a.png'), 'resources/images/a.png');
+    expect(SketchwareImport.backupEntryName('data/view'), 'data/view');
+    final e = SketchwareExport.export(nested());
+    final a = Archive();
+    for (final f in e.files.entries) {
+      var n = f.key;
+      if (n == 'project') {
+        n = 'list/project';
+      } else if (n.startsWith('resources/')) {
+        n = n.substring(10);
+      }
+      a.addFile(ArchiveFile('temp//${n.replaceAll('/', '//')}', f.value.length, f.value));
+    }
+    a.addFile(ArchiveFile('temp//icons//icon.png', 0, Uint8List(0)));
+    final bytes = Uint8List.fromList(ZipEncoder().encode(a));
+    final src = SketchwareImport.fromSwb(bytes, '601 - teste.backup');
+    expect(src.icon, isNull);
+    final q = SketchwareImport.convert(src).project;
+    expect(q.screens.first.components.map((c) => c.id), ['titulo', 'linha', 'rolagem']);
+    expect(CodeGen.problems(q), isEmpty);
   });
 
   test('formato de código dos blocos personalizados ida e volta', () {

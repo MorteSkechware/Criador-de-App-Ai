@@ -67,9 +67,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final res = await FilePicker.platform.pickFiles(type: FileType.any);
       final path = res?.files.single.path;
       if (path == null) return;
-      if (path.toLowerCase().endsWith('.swb')) {
+      if (RegExp(r'\.(swb|backup)$').hasMatch(path.toLowerCase())) {
         _sketchware();
-        _msg('Para .swb, use "Escolher um arquivo .swb" nesta tela.');
+        _msg('Para .swb ou .backup, use "Escolher um arquivo .swb" nesta tela.');
         return;
       }
       final p = await Storage.instance.importFile(path);
@@ -264,7 +264,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final list = _projects == null
         ? null
         : (_projects!
-            .where((p) => q.isEmpty || p.name.toLowerCase().contains(q) || p.packageName.toLowerCase().contains(q))
+            .where((p) => q.isEmpty || p.name.toLowerCase().contains(q) || '${p.number}' == q || p.packageName.toLowerCase().contains(q))
             .toList()
           ..sort((a, b) => _az ? a.name.toLowerCase().compareTo(b.name.toLowerCase()) : b.updatedAt.compareTo(a.updatedAt)));
     return Scaffold(
@@ -404,7 +404,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis),
                           const SizedBox(height: 2),
-                          Text('${p.screens.length} tela(s) - ${p.versionName} (${p.versionCode})',
+                          Text('${p.number > 0 ? 'Nº ${p.number} · ' : ''}${p.screens.length} tela(s) - ${p.versionName} (${p.versionCode})',
                               style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
                           Text(p.packageName,
                               style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),

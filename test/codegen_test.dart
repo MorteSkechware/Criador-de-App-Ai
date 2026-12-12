@@ -7,6 +7,7 @@ import 'package:criador_apps_ia/models/blocks.dart';
 import 'package:criador_apps_ia/services/block_java.dart';
 import 'package:criador_apps_ia/models/templates.dart';
 import 'package:criador_apps_ia/services/codegen.dart';
+import 'package:criador_apps_ia/services/crash_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// App com TODAS as ações e componentes, para testar o gerador.
@@ -416,6 +417,24 @@ void main() {
     expect(CodeGen.problems(q).any((x) => x.contains('onCreateOptionsMenu')), isTrue);
   });
 
+  test('tela de erro amigável: Application + DebugActivity no manifesto, e dá para desligar', () {
+    final p = appTemplates.first.build('Erro');
+    final files = CodeGen.generate(p);
+    final m = CodeGen.manifest(p);
+    expect(m, contains('android:name=".CriadorApplication"'));
+    expect(m, contains('<activity android:name=".CriadorDebugActivity"'));
+    final pkg = p.packageName.replaceAll('.', '/');
+    expect(files['src/$pkg/CriadorApplication.java'], contains('package ${p.packageName};'));
+    expect(files['src/$pkg/CriadorDebugActivity.java'], contains('NumberFormatException'));
+    p.crashScreen = false;
+    expect(CodeGen.manifest(p), isNot(contains('CriadorApplication')));
+    expect(CodeGen.generate(p).keys.any((k) => k.contains('Criador')), isFalse);
+    expect(AppProject.fromJson(p.toJson()).crashScreen, isFalse);
+    // projeto com Application própria não ganha a nossa
+    final q = appTemplates.first.build('Outro')..javaFiles['MeuApp.java'] = 'public class MeuApp extends Application {}';
+    expect(CodeGen.manifest(q), isNot(contains('CriadorApplication')));
+  });
+
   test('gera todos os modelos e o app "tudo"', () {
     final out = Platform.environment['GEN_OUT'];
     final livre = blocksApp()
@@ -424,7 +443,7 @@ void main() {
     final projects = [for (final t in appTemplates) t.build('App ${t.title}'), everything(), blocksApp(), livre];
     for (final p in projects) {
       final files = CodeGen.generate(p);
-      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length);
+      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0));
       if (out != null) {
         for (final e in files.entries) {
           final f = File('$out/${p.packageName}/${e.key}')..createSync(recursive: true);

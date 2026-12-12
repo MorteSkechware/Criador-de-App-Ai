@@ -467,6 +467,7 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
   var dark = p.darkTheme;
   var free = p.freeLayout;
   var compat = p.useAndroidx;
+  var crash = p.crashScreen;
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -480,12 +481,12 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
                 controller: name,
                 decoration: const InputDecoration(labelText: 'Nome'),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 16),
               TextField(
                 controller: pkg,
                 decoration: const InputDecoration(labelText: 'Pacote (ex.: com.meusapps.app)'),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 16),
               Row(
                 children: [
                   Expanded(
@@ -504,7 +505,7 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -550,6 +551,17 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
                 value: compat,
                 onChanged: (v) => set(() => compat = v),
               ),
+              SwitchListTile(
+                key: const ValueKey('crashScreen'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Tela de erro amigável'),
+                subtitle: const Text(
+                  'Se o app travar, abre uma tela explicando o erro (com botão para copiar), em vez de só fechar.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: crash,
+                onChanged: (v) => set(() => crash = v),
+              ),
             ],
           ),
         ),
@@ -568,7 +580,8 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
     ..color = color
     ..darkTheme = dark
     ..freeLayout = free
-    ..useAndroidx = compat;
+    ..useAndroidx = compat
+    ..crashScreen = crash;
   final newPkg = pkg.text.trim().toLowerCase();
   if (AppProject.validPackage.hasMatch(newPkg)) {
     p.packageName = newPkg;

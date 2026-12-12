@@ -133,7 +133,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
                   TextField(key: const ValueKey('backupField'), controller: c, maxLines: 2, onChanged: (_) => setD(() {})),
                   const SizedBox(height: 8),
                   const Text(
-                    r'Use: $projectName, $versionName, $versionCode, $pkgName, $time ou $time(yyyy-MM-dd)',
+                    r'Use: $projectNumber, $projectName, $versionName, $versionCode, $pkgName, $time ou $time(yyyy-MM-dd)',
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 8),

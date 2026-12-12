@@ -6,6 +6,7 @@ import 'package:xml/xml.dart';
 
 import '../models/app_project.dart';
 import 'sketchware_support.dart';
+import 'crash_screen.dart';
 import '../models/blocks.dart';
 import 'block_java.dart';
 
@@ -85,6 +86,7 @@ class CodeGen {
       files[path] = code;
     }
     files.addAll(sketchwareSupportFiles(p.packageName, files));
+    files.addAll(crashScreenFiles(p));
     // valores que o projeto já define em res/values (ex.: AppTheme, colorPrimary) valem no lugar dos gerados,
     // como no Sketchware Pro; o resto das cores padrão do Sketchware é gerado para os estilos do projeto acharem
     final own = projectValueNames(p);
@@ -215,6 +217,7 @@ class CodeGen {
     if (p.manifestTop.trim().isNotEmpty) b.writeln(_indent(p.manifestTop, '    '));
     b
       ..writeln('    <application')
+      ..write(usesCrashScreen(p) ? '        android:name=".CriadorApplication"\n' : '')
       ..writeln('        android:label="@string/app_name"')
       ..writeln('        android:icon="@mipmap/ic_launcher"')
       ..writeln('        android:allowBackup="true"')
@@ -233,6 +236,7 @@ class CodeGen {
         b.writeln('        <activity android:name=".${s.activity}" android:label="$label" android:exported="false" />');
       }
     }
+    if (usesCrashScreen(p)) b.writeln('        <activity android:name=".CriadorDebugActivity" android:label="Erro" android:exported="false" />');
     if (usesAndroidx(p)) {
       // o que o Gradle juntaria dos manifestos das bibliotecas (inicialização do AndroidX)
       b

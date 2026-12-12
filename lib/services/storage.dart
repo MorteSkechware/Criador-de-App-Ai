@@ -25,7 +25,7 @@ class Storage {
   /// Muda quando uma configuração muda (o tema do app escuta isto).
   final ValueNotifier<int> settingsRevision = ValueNotifier(0);
 
-  static const defaultBackupName = r'$projectName v$versionName ($pkgName, $versionCode) $time';
+  static const defaultBackupName = r'$projectNumber - $projectName v$versionName ($pkgName, $versionCode) $time';
 
   bool get autoSave => settings['autoSave'] != false;
   bool get vibrate => settings['vibrate'] != false;
@@ -83,12 +83,13 @@ class Storage {
           .replaceAll('ss', two(t.second));
     });
     name = name
+        .replaceAll(r'$projectNumber', '${pr.number > 0 ? pr.number : ''}')
         .replaceAll(r'$projectName', pr.name)
         .replaceAll(r'$versionName', pr.versionName)
         .replaceAll(r'$versionCode', '${pr.versionCode}')
         .replaceAll(r'$pkgName', pr.packageName)
         .replaceAll(r'$time', '${t.year}-${two(t.month)}-${two(t.day)}T${two(t.hour)}${two(t.minute)}${two(t.second)}');
-    name = name.replaceAll(RegExp(r'[\\/:*?"<>|\n\r\t]'), '_').trim();
+    name = name.replaceAll(RegExp(r'[\\/:*?"<>|\n\r\t]'), '_').replaceFirst(RegExp(r'^\s*-\s*'), '').trim();
     if (name.isEmpty) name = AppProject.slug(pr.name);
     return name.length > 120 ? name.substring(0, 120) : name;
   }
@@ -97,6 +98,7 @@ class Storage {
     final docs = await getApplicationDocumentsDirectory();
     _dir = Directory(p.join(docs.path, 'criador_apps', 'projetos'));
     await _dir.create(recursive: true);
+    _scanNumbers();
     _collFile = File(p.join(docs.path, 'criador_apps', 'colecao_blocos.json'));
     _labelsFile = File(p.join(docs.path, 'criador_apps', 'traducao_blocos.json'));
     _settingsFile = File(p.join(docs.path, 'criador_apps', 'configuracoes.json'));
@@ -193,16 +195,58 @@ class Storage {
         out.add(AppProject.fromJson(jsonDecode(await f.readAsString()) as Map<String, dynamic>));
       } catch (_) {}
     }
+    // projetos antigos (sem número) ganham 601, 602… na ordem em que foram criados
+    final semNumero = out.where((p) => p.number <= 0).toList()..sort((a, b) => a.id.compareTo(b.id));
+    if (semNumero.isNotEmpty) {
+      final n = nextNumber(out) - 1;
+      if (n > _maxNumber) _maxNumber = n;
+    }
+    for (final pr in semNumero) {
+      pr.number = _takeNumber();
+      await _write(pr);
+    }
     out.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return out;
   }
 
-  Future<void> save(AppProject pr) async {
-    pr.updatedAt = DateTime.now();
+  /// Próximo número livre de projeto (601 no primeiro, depois o maior + 1, como no Sketchware).
+  static int nextNumber(Iterable<AppProject> all) {
+    var max = AppProject.firstNumber - 1;
+    for (final p in all) {
+      if (p.number > max) max = p.number;
+    }
+    return max + 1;
+  }
+
+  /// Maior número de projeto já dado (lido dos arquivos na hora de abrir o app).
+  int _maxNumber = AppProject.firstNumber - 1;
+
+  int _takeNumber() => _maxNumber = (_maxNumber < AppProject.firstNumber - 1 ? AppProject.firstNumber - 1 : _maxNumber) + 1;
+
+  void _scanNumbers() {
+    for (final f in _dir.listSync().whereType<File>().where((f) => f.path.endsWith('.json'))) {
+      try {
+        final m = RegExp(r'"number":\s*(\d+)').firstMatch(f.readAsStringSync());
+        final n = m == null ? 0 : int.parse(m.group(1)!);
+        if (n > _maxNumber) _maxNumber = n;
+      } catch (_) {}
+    }
+  }
+
+  int _tmpSeq = 0;
+
+  Future<void> _write(AppProject pr) async {
     final f = File(p.join(_dir.path, '${pr.id}.json'));
-    final tmp = File('${f.path}.tmp');
+    // nome temporário único: dois salvamentos ao mesmo tempo não brigam pelo mesmo arquivo
+    final tmp = File('${f.path}.${DateTime.now().microsecondsSinceEpoch}${_tmpSeq++}.tmp');
     await tmp.writeAsString(const JsonEncoder.withIndent(' ').convert(pr.toJson()));
     await tmp.rename(f.path);
+  }
+
+  Future<void> save(AppProject pr) async {
+    pr.updatedAt = DateTime.now();
+    if (pr.number <= 0) pr.number = _takeNumber();
+    await _write(pr);
     unsaved.remove(pr.id);
     revision.value++;
   }
@@ -224,7 +268,7 @@ class Storage {
 
   Future<AppProject> importFile(String path) async {
     final j = jsonDecode(await File(path).readAsString()) as Map<String, dynamic>;
-    final pr = AppProject.fromJson({...j, 'id': AppProject.newId()});
+    final pr = AppProject.fromJson({...j, 'id': AppProject.newId()})..number = 0; // ganha um número novo
     await save(pr);
     return pr;
   }

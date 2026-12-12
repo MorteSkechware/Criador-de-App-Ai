@@ -880,6 +880,8 @@ class AppProject {
     this.darkTheme = false,
     this.freeLayout = false,
     this.useAndroidx = false,
+    this.crashScreen = true,
+    this.number = 0,
     List<AppScreen>? screens,
     DateTime? updatedAt,
     this.icon = '',
@@ -930,6 +932,15 @@ class AppProject {
 
   /// Usa AppCompat e Material (bibliotecas AndroidX) mesmo sem widgets que precisem.
   bool useAndroidx;
+
+  /// Tela de erro amigável: se o app gerado travar, abre uma tela que explica o erro (em vez de fechar).
+  bool crashScreen;
+
+  /// Número do projeto, como no Sketchware (601, 602, 603…). 0 = ainda não recebeu (ganha ao salvar).
+  int number;
+
+  /// Primeiro número dado a um projeto (igual ao Sketchware).
+  static const firstNumber = 601;
   List<AppScreen> screens;
   DateTime updatedAt;
 
@@ -1051,6 +1062,8 @@ class AppProject {
       darkTheme: j['darkTheme'] == true,
       freeLayout: j['freeLayout'] == true,
       useAndroidx: j['useAndroidx'] == true,
+      crashScreen: j['crashScreen'] != false,
+      number: (j['number'] as num?)?.toInt() ?? 0,
       screens: (j['screens'] as List? ?? const []).whereType<Map>().map((m) => AppScreen.fromJson(Map<String, dynamic>.from(m))).toList(),
       updatedAt: DateTime.tryParse('${j['updatedAt']}'),
       icon: '${j['icon'] ?? ''}',
@@ -1102,6 +1115,7 @@ class AppProject {
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    if (number > 0) 'number': number,
     'name': name,
     'packageName': packageName,
     'versionName': versionName,
@@ -1110,6 +1124,7 @@ class AppProject {
     'darkTheme': darkTheme,
     if (freeLayout) 'freeLayout': true,
     if (useAndroidx) 'useAndroidx': true,
+    if (!crashScreen) 'crashScreen': false,
     'screens': screens.map((s) => s.toJson()).toList(),
     'updatedAt': updatedAt.toIso8601String(),
     if (icon.isNotEmpty) 'icon': icon,
