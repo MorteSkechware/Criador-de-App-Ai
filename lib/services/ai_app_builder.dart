@@ -1,0 +1,117 @@
+import '../models/app_project.dart';
+import '../models/blocks.dart';
+import 'codegen.dart';
+
+/// Deixa o app que a IA criou inteiro e funcionando: toda tela que um botão abre existe,
+/// a variável Intent que os blocos de navegação usam existe, e cada tela nova tem como voltar.
+class AiAppBuilder {
+  AiAppBuilder._();
+
+  static final _screenName = RegExp(r'^[a-z][a-z0-9_]{0,40}$');
+
+  /// Nome de tela a partir do que a IA escreveu ("PerfilActivity", "perfil", "Perfil do usuário").
+  static String screenNameOf(String v) {
+    var t = v.trim();
+    if (t.endsWith('Activity') && t.length > 8) t = t.substring(0, t.length - 8);
+    t = t
+        .replaceAllMapped(RegExp(r'(?<=[a-z0-9])([A-Z])'), (m) => '_${m[1]}')
+        .toLowerCase()
+        .replaceAll(RegExp(r'[áàâã]'), 'a')
+        .replaceAll(RegExp(r'[éê]'), 'e')
+        .replaceAll('í', 'i')
+        .replaceAll(RegExp(r'[óôõ]'), 'o')
+        .replaceAll('ú', 'u')
+        .replaceAll('ç', 'c')
+        .replaceAll(RegExp(r'[^a-z0-9_]+'), '_')
+        .replaceAll(RegExp(r'_+'), '_')
+        .replaceAll(RegExp(r'^_|_$'), '');
+    if (t.isEmpty) return '';
+    if (!RegExp(r'^[a-z]').hasMatch(t)) t = 'tela_$t';
+    return t;
+  }
+
+  static AppScreen? _find(AppProject p, String v) {
+    final n = screenNameOf(v);
+    return p.screen(v) ?? p.screen(n) ?? p.screens.where((s) => s.activity == v).firstOrNull;
+  }
+
+  /// Completa o projeto. Devolve o que foi acrescentado (para mostrar ao criador).
+  static List<String> complete(AppProject p, {bool reportIdle = true}) {
+    final notes = <String>[];
+    // telas que alguém abre
+    for (var i = 0; i < p.screens.length; i++) {
+      final s = p.screens[i];
+      final intents = <String>{};
+      for (final a in CodeGen.actionsOf(s).toList()) {
+        if (a.type == ActionType.goTo && a.screen.trim().isNotEmpty) {
+          a.screen = _ensure(p, a.screen, s, notes).name;
+        }
+        final b = a.block;
+        if (b == null) continue;
+        _walk(b, (x) {
+          if (x.op == 'intentSetScreen' && x.params.length >= 2 && x.params[1] is String && '${x.params[1]}'.trim().isNotEmpty) {
+            x.params[1] = _ensure(p, '${x.params[1]}', s, notes).name;
+          }
+          if (const {'intentSetScreen', 'intentPutExtra', 'startActivity', 'intentSetFlags', 'intentSetAction', 'intentSetData'}.contains(x.op) &&
+              x.params.isNotEmpty &&
+              x.params[0] is String) {
+            final v = '${x.params[0]}'.trim();
+            intents.add(v.isEmpty ? 'intent' : v);
+            if (v.isEmpty) x.params[0] = 'intent';
+          }
+        });
+      }
+      for (final n in intents) {
+        if (!ScreenVar.validName.hasMatch(n) || s.vars.any((v) => v.name == n) || s.all.any((c) => c.id == n)) continue;
+        s.vars.add(ScreenVar(kind: VarKind.intent, name: n));
+        notes.add('${s.name}: variável Intent "$n" criada para abrir as telas.');
+      }
+    }
+    // botões sem nada para fazer
+    for (final s in reportIdle ? p.screens : const <AppScreen>[]) {
+      for (final c in s.all) {
+        if (const {CompType.button, CompType.materialButton}.contains(c.type) && (c.events[EventType.click]?.isEmpty ?? true)) {
+          notes.add('${s.name}: o botão "${c.text.isEmpty ? c.id : c.text}" ainda não faz nada.');
+        }
+      }
+    }
+    return notes;
+  }
+
+  static void _walk(Block b, void Function(Block) f) {
+    f(b);
+    for (final x in b.params) {
+      if (x is Block) _walk(x, f);
+    }
+    for (final a in [...b.sub1, ...b.sub2]) {
+      if (a.block != null) _walk(a.block!, f);
+    }
+  }
+
+  /// A tela [v] (cria uma simples, com título e botão voltar, se não existir).
+  static AppScreen _ensure(AppProject p, String v, AppScreen from, List<String> notes) {
+    final have = _find(p, v);
+    if (have != null) return have;
+    var name = screenNameOf(v);
+    if (!_screenName.hasMatch(name)) name = 'tela${p.screens.length + 1}';
+    final title = v.trim().endsWith('Activity')
+        ? name.split('_').map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}').join(' ')
+        : v.trim();
+    final s = AppScreen(name: name, title: title.isEmpty ? name : title);
+    s.components.addAll([
+      AppComponent(id: 'titulo', type: CompType.text, text: s.title, textSize: 22, bold: true),
+      AppComponent(id: 'conteudo', type: CompType.text, text: 'Conteúdo de ${s.title}.'),
+      AppComponent(
+        id: 'voltar',
+        type: CompType.button,
+        text: 'Voltar',
+        events: {
+          EventType.click: [AppAction.ofBlock(Block(op: 'finishActivity'))],
+        },
+      ),
+    ]);
+    p.screens.add(s);
+    notes.add('Tela "${s.name}" criada: o ${from.name} abre ela.');
+    return s;
+  }
+}

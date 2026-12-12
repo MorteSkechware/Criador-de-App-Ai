@@ -83,7 +83,12 @@ class AiBlocks {
         ..clear()
         ..addAll(saved);
     }
-    final vars = [...s.vars, ...newVars];
+    fixVars(actions, [...s.vars, ...newVars], issues);
+    return AiBlocksDraft('${r['summary'] ?? ''}', actions, newBlocks, newVars, issues);
+  }
+
+  /// Acerta o tipo dos blocos de variável (texto/número/condição) pelas variáveis da tela.
+  static void fixVars(List<AppAction> actions, List<ScreenVar> vars, List<String> issues) {
     void fix(Block b) {
       if (b.op == 'getVar') {
         final v = vars.where((v) => v.name == b.spec).firstOrNull;
@@ -102,9 +107,19 @@ class AiBlocks {
     }
 
     for (final a in actions) {
-      fix(a.block!);
+      if (a.block != null) fix(a.block!);
     }
-    return AiBlocksDraft('${r['summary'] ?? ''}', actions, newBlocks, newVars, issues);
+  }
+
+  /// Blocos (formato da IA: op/args/inside/otherwise) -> ações da tela [s].
+  static List<AppAction> statements(Object? raw, AppScreen s, List<String> issues) {
+    final out = <AppAction>[];
+    for (final m in (raw as List? ?? const []).whereType<Map>()) {
+      final a = _stmt(m, issues);
+      if (a != null) out.add(a);
+    }
+    fixVars(out, s.vars, issues);
+    return out;
   }
 
   static AppAction? _stmt(Map m, List<String> issues) {

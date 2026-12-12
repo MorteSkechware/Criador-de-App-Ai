@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_project.dart';
 import '../models/blocks.dart';
+import 'ai_app_builder.dart';
+import 'ai_blocks.dart';
 import 'prompt_sanitizer.dart';
 
 enum AiTask {
@@ -419,10 +421,13 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
 - Marcadores em textos: {id} = texto do campo/estado; {num:nome} = número; {salvo:chave} = valor salvo; {item} = item tocado.
 - Prefira ações visuais; use "java" só quando não der com elas. Cores agradáveis, textos curtos em português.''';
 
+  @visibleForTesting
+  static String debugRules(AiTask t) => instance._rules(t);
+  @visibleForTesting
+  static Map<String, dynamic> debugSchema(AiTask t) => _schema(t);
+
   String _rules(AiTask t) => switch (t) {
-        AiTask.createApp => '$_model\n'
-            'Crie o app completo pedido: name, color ("#RRGGBB"), darkTheme, screens. '
-            'Use campos vazios ("", 0, false, []) quando não se aplicarem. summary: o que o app faz, em 2 frases.',
+        AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules',
         AiTask.editScreen => '$_model\n'
             'Devolva a tela inteira já melhorada conforme o pedido (mesmo name), mantendo o que já funciona. '
             'summary: o que mudou.',
@@ -446,6 +451,23 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
             '(o id do componente ou o valor escolhido). Se não souber fazer algum, deixe-o fora da lista. '
             'blocks: os blocos criados, cada um com explanation curta; summary: o que foi criado.',
       };
+
+  /// App inteiro (tela principal + telas que os botões abrem + lógica em blocos).
+  static const _fullAppRules = '''
+APP COMPLETO (obrigatório):
+- Crie o app INTEIRO, não só a tela principal: name, color ("#RRGGBB"), darkTheme e screens.
+  A primeira tela é "main". Cada botão, cartão ou item que leva a outro lugar abre uma tela que VOCÊ cria em screens,
+  já com o conteúdo dela (textos, campos, listas) e a lógica dela. Ex.: "crie um dashboard" = main com os cartões/botões
+  + uma tela para cada um (relatorios, usuarios, configuracoes…) + o que cada uma faz.
+- A lógica fica em BLOCOS (como no Sketchware), não em "actions": deixe events dos componentes e onOpen como [] e use
+  logic: [{target: id do componente, event, blocks}] e onOpenBlocks (blocos ao abrir a tela).
+- Navegação com Intent: em vars da tela crie {"kind":"intent","name":"intent","extra":""} e, no clique,
+  intentSetScreen(args ["intent", "nome_da_tela"]) seguido de startActivity(args ["intent"]). Para mandar dados:
+  intentPutExtra antes do startActivity e, na outra tela, intentGetString. Para voltar: finishActivity.
+- Nenhum botão sem lógica. Use variáveis (vars: string/number/boolean/list…, sharedPreferences para salvar) e os blocos
+  da lista para fazer o app funcionar de verdade (validar campos, somar, salvar, mostrar mensagens, preencher listas).
+- Não há "newBlocks" aqui: use só os blocos da lista. Use campos vazios ("", 0, false, []) quando não se aplicarem.
+- summary: o que o app faz e quais telas tem, em 2 ou 3 frases.''';
 
   static String get _assistantRules => '''
 $_model
@@ -481,7 +503,10 @@ $_newBlockRules
 
 Você é o assistente do projeto e tem liberdade para arrumar e ajustar: corrigir erros (o contexto pode ter o log do build),
 ajustar tamanhos, alinhamentos e cores, reorganizar com layouts, criar blocos novos, criar variáveis, trocar ações e código Java.
-Siga as permissões do pedido: o que não foi permitido, não mude. Mantenha o que já funciona e os mesmos ids sempre que possível.
+Siga as permissões do pedido: o que não foi permitido, não mude.
+Quando o pedido for um app ou uma parte nova (ex.: "crie um dashboard"), faça tudo: as telas que os botões abrem (em screens,
+com conteúdo) e a lógica de cada evento em blocos (navegação: variável kind "intent" + intentSetScreen + startActivity;
+voltar: finishActivity). Nenhum botão novo fica sem lógica. Mantenha o que já funciona e os mesmos ids sempre que possível.
 Nada é aplicado sem o criador revisar e aprovar.
 Resposta:
 - summary: o que você fez, em 1 a 3 frases.
@@ -581,12 +606,28 @@ $_newBlockRules''';
         if (depth > 0) 'children': _arr(_comp(depth - 1)),
       });
 
-  static Map<String, dynamic> _screen() => _obj({
+  static Map<String, dynamic> _screen({bool logic = false}) => _obj({
         'name': _s,
         'title': _s,
         'components': _arr(_comp(2)),
         'onOpen': _arr(_action(withBranches: true)),
+        if (logic) ..._screenLogic,
       });
+
+  /// Lógica em blocos da tela (app completo): variáveis, blocos ao abrir e blocos de cada evento.
+  static Map<String, dynamic> get _screenLogic => {
+        'vars': _arr(_obj({
+          'kind': {'type': 'string', 'enum': VarKind.values.map((k) => k.name).toList()},
+          'name': _s,
+          'extra': _s,
+        })),
+        'onOpenBlocks': _arr(_stmt(2)),
+        'logic': _arr(_obj({
+          'target': _s,
+          'event': {'type': 'string', 'enum': EventType.values.map((t) => t.name).toList()},
+          'blocks': _arr(_stmt(2)),
+        })),
+      };
 
   static Map<String, dynamic> _schema(AiTask t) => switch (t) {
         AiTask.createApp => _obj({
@@ -594,7 +635,7 @@ $_newBlockRules''';
             'name': _s,
             'color': _s,
             'darkTheme': _b,
-            'screens': _arr(_screen()),
+            'screens': _arr(_screen(logic: true)),
           }),
         AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
         AiTask.javaCode => _obj({'code': _s, 'explanation': _s}),
@@ -642,17 +683,44 @@ $_newBlockRules''';
     return AppScreen.fromJson(m);
   }
 
-  static AppProject projectFrom(Map<String, dynamic> d) {
+  static AppProject projectFrom(Map<String, dynamic> d, {List<String>? notes}) {
     final name = '${d['name'] ?? 'Meu app'}'.trim();
+    final raws = (d['screens'] as List? ?? const []).whereType<Map>().toList();
     final p = AppProject(
       id: AppProject.newId(),
       name: name.isEmpty ? 'Meu app' : name,
       color: parseColor(d['color'], 0xFF3F51B5),
       darkTheme: d['darkTheme'] == true,
-      screens: (d['screens'] as List? ?? const []).whereType<Map>().map(screenFrom).toList(),
+      screens: raws.map(screenFrom).toList(),
     );
     if (p.screens.isEmpty) p.screens.add(AppScreen(name: 'main', title: p.name));
     if (!p.screens.any((s) => s.name == 'main')) p.screens.first.name = 'main';
+    final issues = notes ?? <String>[];
+    // lógica em blocos de cada tela
+    for (var i = 0; i < raws.length && i < p.screens.length; i++) {
+      final s = p.screens[i];
+      final raw = raws[i];
+      s.vars.removeWhere((v) => !ScreenVar.validName.hasMatch(v.name) || s.all.any((c) => c.id == v.name));
+      s.onOpen.addAll(AiBlocks.statements(raw['onOpenBlocks'], s, issues));
+      for (final l in (raw['logic'] as List? ?? const []).whereType<Map>()) {
+        final id = '${l['target'] ?? ''}'.trim().toLowerCase();
+        final blocks = AiBlocks.statements(l['blocks'], s, issues);
+        if (blocks.isEmpty) continue;
+        final c = s.all.where((c) => c.id == id).firstOrNull;
+        if (c == null) {
+          if (id.isEmpty || id == s.name) {
+            s.onOpen.addAll(blocks);
+          } else {
+            issues.add('${s.name}: componente "$id" não existe; blocos ignorados.');
+          }
+          continue;
+        }
+        final ev = EventType.from(l['event']);
+        (c.events[ev] ??= []).addAll(blocks);
+      }
+    }
+    issues.addAll(AiAppBuilder.complete(p));
     return p;
   }
+
 }

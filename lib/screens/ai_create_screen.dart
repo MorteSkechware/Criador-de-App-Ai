@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/app_project.dart';
 import '../services/ai_service.dart';
+import '../services/codegen.dart';
 import '../services/storage.dart';
 import '../widgets/phone_preview.dart';
 import 'ai_settings_screen.dart';
@@ -20,6 +21,10 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
   String? _error;
   AppProject? _draft;
   String _summary = '';
+  List<String> _notes = const [];
+
+  static int _blockCount(AppProject p) =>
+      p.screens.fold(0, (n, s) => n + CodeGen.actionsOf(s).where((a) => a.type == ActionType.block).length);
   int _page = 0;
 
   static const _ideas = [
@@ -48,8 +53,10 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
     try {
       final r = await AiService.instance.run(AiTask.createApp, _desc.text);
       setState(() {
-        _draft = AiService.projectFrom(r);
+        final notes = <String>[];
+        _draft = AiService.projectFrom(r, notes: notes);
         _summary = '${r['summary'] ?? ''}';
+        _notes = notes;
         _page = 0;
       });
     } catch (e) {
@@ -94,8 +101,14 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
           const Divider(height: 32),
           Text(d.name, style: Theme.of(context).textTheme.titleLarge),
           if (_summary.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_summary)),
+          if (_notes.isNotEmpty)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text('${_notes.length} ajuste(s) feitos para o app ficar completo', style: const TextStyle(fontSize: 13)),
+              children: [for (final n in _notes) ListTile(dense: true, leading: const Icon(Icons.check, size: 16), title: Text(n))],
+            ),
           const SizedBox(height: 8),
-          Text('${d.screens.length} tela(s) · revise antes de salvar', style: Theme.of(context).textTheme.bodySmall),
+          Text('${d.screens.length} tela(s) · ${_blockCount(d)} bloco(s) de lógica · revise antes de salvar', style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),
           if (d.screens.length > 1)
             SegmentedButton<int>(

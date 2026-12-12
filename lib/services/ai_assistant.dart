@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../models/app_project.dart';
 import '../models/blocks.dart';
+import 'ai_app_builder.dart';
 import 'ai_service.dart';
 import 'codegen.dart';
 import 'local_materials.dart';
@@ -149,6 +150,8 @@ class AiAssistant {
     for (final s in q.screens) {
       _fixIds(s);
     }
+    // telas que os botões abrem e variáveis Intent que faltaram
+    final added = perm.screens ? AiAppBuilder.complete(q, reportIdle: false) : const <String>[];
 
     // os blocos novos precisam estar registrados para checar o projeto
     useProjectBlocks(q.customBlocks);
@@ -157,7 +160,7 @@ class AiAssistant {
 
     return AiProposal(
       summary: '${r['summary'] ?? ''}'.trim(),
-      changes: (r['changes'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList(),
+      changes: [...(r['changes'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty), ...added],
       project: q,
       diff: diff(p, q),
       problems: problems,
