@@ -659,7 +659,7 @@ class _PhonePreviewState extends State<PhonePreview> {
             physics: const NeverScrollableScrollPhysics(),
             shrinkWrap: true,
             children: [
-              for (final i in items.isEmpty ? ['(lista vazia)'] : items)
+              for (final i in items.isEmpty ? const ['Item 1', 'Item 2', 'Item 3'] : items)
                 Container(
                   padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
                   decoration: BoxDecoration(border: Border(bottom: BorderSide(color: fg.withValues(alpha: 0.08)))),

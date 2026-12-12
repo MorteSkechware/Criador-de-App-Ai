@@ -98,6 +98,7 @@ class AiBlocks {
           b.type = v.kind.reporter.isEmpty ? 's' : v.kind.reporter;
         }
       }
+      _fixListArgs(b, vars, issues);
       for (final x in b.params) {
         if (x is Block) fix(x);
       }
@@ -108,6 +109,30 @@ class AiBlocks {
 
     for (final a in actions) {
       if (a.block != null) fix(a.block!);
+    }
+  }
+
+  /// Conserta um erro comum da IA nos blocos de lista: trocar a posição pela lista
+  /// (ex.: "texto na posição [lista] de (position)") ou usar o id da ListView no lugar da variável.
+  static void _fixListArgs(Block b, List<ScreenVar> vars, List<String> issues) {
+    final d = b.def;
+    if (d == null) return;
+    final li = d.params.indexWhere((t) => t.startsWith('m.list') && t != 'm.listview');
+    final di = d.params.indexOf('d');
+    if (li < 0 || di < 0 || b.params.length <= li || b.params.length <= di) return;
+    final kind = switch (d.params[li]) { 'm.listStr' => VarKind.listStr, 'm.listInt' => VarKind.listNum, 'm.listMap' => VarKind.listMap, _ => null };
+    final lists = vars.where((v) => kind == null ? v.kind.menu.startsWith('list') : v.kind == kind).toList();
+    bool isList(Object? x) => x is String && lists.any((v) => v.name == x.trim());
+    final lp = b.params[li], dp = b.params[di];
+    if (lp is Block && lp.op == 'getArg' && dp is String && double.tryParse(dp.trim()) == null) {
+      b.params[li] = dp;
+      b.params[di] = lp;
+      issues.add('Bloco "${d.op}": posição e lista estavam trocadas; corrigido.');
+    }
+    final now = b.params[li];
+    if (now is String && now.trim().isNotEmpty && !isList(now) && lists.length == 1) {
+      issues.add('Bloco "${d.op}": "$now" não é uma lista; usei "${lists.single.name}".');
+      b.params[li] = lists.single.name;
     }
   }
 

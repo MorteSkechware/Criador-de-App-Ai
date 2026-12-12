@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:criador_apps_ia/models/app_project.dart';
 import 'package:criador_apps_ia/models/blocks.dart';
 import 'package:criador_apps_ia/services/ai_service.dart';
+import 'package:criador_apps_ia/services/ai_blocks.dart';
 import 'package:criador_apps_ia/services/codegen.dart';
 import 'package:criador_apps_ia/services/sketchware_export.dart';
 import 'package:criador_apps_ia/services/sketchware_import.dart';
@@ -122,6 +123,20 @@ Map<String, dynamic> _loja() => {
     };
 
 void main() {
+  test('IA trocou posição e lista (como no lojafuncional): conserta sozinho', () {
+    final s = AppScreen(name: 'main', title: 'Loja', components: [AppComponent(id: 'lista_produtos', type: CompType.list)]);
+    s.vars.add(ScreenVar(kind: VarKind.listStr, name: 'produtos'));
+    final issues = <String>[];
+    final acts = AiBlocks.statements([
+      {'op': 'doToast', 'args': ['=getAtListStr(lista_produtos, =arg:position)'], 'inside': [], 'otherwise': []},
+    ], s, issues);
+    s.components.first.events[EventType.itemClick] = acts;
+    final p = AppProject(id: 'x', name: 'Loja', packageName: 'com.teste.loja', screens: [s]);
+    expect(CodeGen.problems(p), isEmpty, reason: '$issues');
+    final java = CodeGen.generate(p).entries.firstWhere((e) => e.key.endsWith('MainActivity.java')).value as String;
+    expect(java, contains('produtos.get((int)(_pos))'));
+  });
+
   test('IA cria a Custom View do item junto, e o que não existe no projeto sai', () {
     final notes = <String>[];
     final p = AiService.projectFrom(_loja(), notes: notes);
