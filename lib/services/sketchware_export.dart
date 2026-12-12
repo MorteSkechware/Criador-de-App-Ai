@@ -87,7 +87,8 @@ class SketchwareExport {
         'fileName': s.name,
         'fileType': 0,
         'keyboardSetting': 0,
-        'options': s.fab ? 1 | 8 : 1, // 1 = barra de título, 8 = botão flutuante (FAB)
+        // 1 = barra de título, 4 = menu lateral (drawer), 8 = botão flutuante (FAB)
+        'options': 1 | (s.fab ? 8 : 0) | (s.drawer.isNotEmpty && p.customView(s.drawer) != null ? 4 : 0),
         'orientation': 2,
         'theme': -1,
       }));
@@ -106,12 +107,21 @@ class SketchwareExport {
       logic.write(sx.logic());
     }
     file.writeln('@customview');
+    // menu lateral: no Sketchware o layout se chama "_drawer_<tela>" (fileType 2)
+    final drawerOf = <String, List<String>>{};
+    for (final s in p.screens) {
+      if (s.drawer.isNotEmpty) drawerOf.putIfAbsent(s.drawer, () => []).add(s.name);
+    }
     for (final v in p.customViews) {
-      file.writeln(jsonEncode({'fileName': v.name, 'fileType': 1, 'keyboardSetting': 0, 'options': 0, 'orientation': 0, 'theme': -1}));
-      view
-        ..writeln('@${v.name}.xml')
-        ..write(_Screen(p, v, notes).views())
-        ..writeln();
+      final names = drawerOf[v.name] ?? [v.name];
+      for (final n in names) {
+        final fileName = drawerOf.containsKey(v.name) ? '_drawer_$n' : n;
+        file.writeln(jsonEncode({'fileName': fileName, 'fileType': drawerOf.containsKey(v.name) ? 2 : 1, 'keyboardSetting': 0, 'options': 0, 'orientation': 0, 'theme': -1}));
+        view
+          ..writeln('@$fileName.xml')
+          ..write(_Screen(p, v, notes).views())
+          ..writeln();
+      }
     }
 
     final custom = [
@@ -190,7 +200,7 @@ class SketchwareExport {
       'data/file': encrypt(file.toString()),
       'data/view': encrypt(view.toString()),
       'data/logic': encrypt(logic.toString()),
-      'data/library': encrypt(_library),
+      'data/library': encrypt(_library(p)),
       'data/resource': encrypt(resource.toString()),
       'data/permission': Uint8List.fromList(utf8.encode(jsonEncode(CodeGen.permissionsOf(p)))),
       'data/custom_blocks': Uint8List.fromList(utf8.encode(jsonEncode(custom))),
@@ -206,10 +216,13 @@ class SketchwareExport {
     return SwExport(files, notes);
   }
 
-  static final _library = [
-    for (final e in const {'firebaseDB': 0, 'compat': 1, 'admob': 2, 'googleMap': 3}.entries)
-      '@${e.key}\n${jsonEncode({'adUnits': [], 'data': '', 'libType': e.value, 'reserved1': '', 'reserved2': '', 'reserved3': '', 'testDevices': [], 'useYn': 'N'})}',
-  ].join('\n');
+  static String _library(AppProject p) => [
+        for (final e in const {'firebaseDB': 0, 'compat': 1, 'admob': 2, 'googleMap': 3}.entries)
+          if (e.key == 'firebaseDB' && p.firebaseUrl.isNotEmpty)
+            '@${e.key}\n${jsonEncode({'adUnits': [], 'data': p.firebaseUrl, 'libType': e.value, 'reserved1': '', 'reserved2': p.firebaseApiKey, 'reserved3': '', 'testDevices': [], 'useYn': 'Y'})}'
+          else
+            '@${e.key}\n${jsonEncode({'adUnits': [], 'data': '', 'libType': e.value, 'reserved1': '', 'reserved2': '', 'reserved3': '', 'testDevices': [], 'useYn': 'N'})}',
+      ].join('\n');
 
   /// Código do bloco no formato do Sketchware (String.format): {0} -> %1$s, {s1} -> depois dos parâmetros.
   static String toFormat(CustomBlock c) {
@@ -291,7 +304,7 @@ const _gravityBits = {'start': 3, 'end': 5, 'center': 17, 'top': 48, 'bottom': 8
 const _compType = <VarKind, int>{
   VarKind.intent: 1, VarKind.file: 2, VarKind.calendar: 3, VarKind.vibrator: 4, VarKind.timer: 5, VarKind.dialog: 7,
   VarKind.mediaPlayer: 8, VarKind.soundPool: 9, VarKind.objectAnimator: 10, VarKind.filePicker: 16,
-  VarKind.requestNetwork: 17, VarKind.textToSpeech: 18, VarKind.speechToText: 19,
+  VarKind.requestNetwork: 17, VarKind.textToSpeech: 18, VarKind.speechToText: 19, VarKind.firebase: 6, VarKind.firebaseAuth: 12,
 };
 
 class _Screen {
@@ -382,7 +395,7 @@ class _Screen {
       }
     }
     s.onOpen = [...init, ..._acts(s.onOpen, false, null)];
-    for (final c in s.all.where((c) => !c.isIncluded)) {
+    for (final c in s.all.where((c) => !c.isIncluded || c.includeOf == AppScreen.navViewId)) {
       for (final e in c.events.entries) {
         c.events[e.key] = _acts(e.value, e.key == EventType.itemClick || e.key == EventType.itemLongClick, c.id);
       }
@@ -849,7 +862,10 @@ class _Screen {
     final onCreate = _Chain(s).lines(s.onOpen);
     final events = <String, List<String>>{};
     final evLines = <String>[];
-    for (final c in s.all.where((c) => !c.isIncluded)) {
+    for (final c in s.all.where((c) => !c.isIncluded || c.includeOf == AppScreen.navViewId)) {
+      // widgets do menu lateral: eventType 4 com o id original
+      final drawer = c.includeOf == AppScreen.navViewId;
+      final id = drawer ? c.innerId : c.id;
       for (final e in c.events.entries) {
         if (e.value.isEmpty) continue;
         final name = switch (e.key) {
@@ -870,8 +886,8 @@ class _Screen {
           EventType.refresh => 'onRefresh',
           EventType.pageSelected => 'onPageSelected',
         };
-        evLines.add(jsonEncode({'eventName': name, 'eventType': 1, 'targetId': c.id, 'targetType': viewType(c.type)}));
-        events['_${c.id}_$name'] = _Chain(s).lines(e.value);
+        evLines.add(jsonEncode({'eventName': name, 'eventType': drawer ? 4 : 1, 'targetId': id, 'targetType': viewType(c.type)}));
+        events['_${id}_$name'] = _Chain(s).lines(e.value);
       }
     }
     for (final v in s.vars) {
@@ -910,6 +926,7 @@ class _Screen {
             'param1': switch (v.kind) {
               VarKind.file => v.extra.isEmpty ? v.name : v.extra,
               VarKind.filePicker => v.mime,
+              VarKind.firebase => v.extra,
               _ => '',
             },
             'param2': '',

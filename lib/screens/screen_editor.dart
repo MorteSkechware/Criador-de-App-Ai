@@ -135,7 +135,7 @@ class _ScreenEditorState extends State<ScreenEditor> {
 
   /// "Create a widget": monta um widget configurado e guarda na coleção.
   Future<void> _createWidget() async {
-    final types = [..._layouts, ..._widgets, ..._lists, ..._androidx];
+    final types = [..._layouts, ..._widgets];
     var type = CompType.button;
     final name = TextEditingController(text: 'Meu botão');
     final text = TextEditingController(text: 'Botão');
@@ -358,6 +358,7 @@ class _ScreenEditorState extends State<ScreenEditor> {
     _save();
   }
 
+  // Mesma ordem da paleta do Sketchware Pro (ViewEditor): Layouts e Widgets
   static const _layouts = [
     CompType.linearH,
     CompType.linearV,
@@ -365,7 +366,12 @@ class _ScreenEditorState extends State<ScreenEditor> {
     CompType.scrollV,
     CompType.radioGroup,
     CompType.relative,
+    CompType.tabLayout,
+    CompType.bottomNav,
     CompType.card,
+    CompType.textInput,
+    CompType.swipeRefresh,
+    CompType.include,
     CompType.space,
     CompType.divider,
   ];
@@ -387,16 +393,11 @@ class _ScreenEditorState extends State<ScreenEditor> {
     CompType.search,
     CompType.video,
     CompType.web,
-  ];
-  static const _lists = [CompType.list, CompType.grid, CompType.spinner];
-  static const _androidx = [
-    CompType.tabLayout,
-    CompType.bottomNav,
-    CompType.textInput,
-    CompType.swipeRefresh,
+    CompType.list,
+    CompType.grid,
     CompType.recycler,
+    CompType.spinner,
     CompType.viewPager,
-    CompType.include,
   ];
 
   static String _paletteName(CompType t) => switch (t) {
@@ -587,10 +588,6 @@ class _ScreenEditorState extends State<ScreenEditor> {
           for (final t in _layouts) item(t),
           header('Widgets'),
           for (final t in _widgets) item(t),
-          header('List'),
-          for (final t in _lists) item(t),
-          header('AndroidX'),
-          for (final t in _androidx) item(t),
         ],
       ),
     );
@@ -2413,10 +2410,11 @@ class _ScreenEditorState extends State<ScreenEditor> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
+                    // como no Sketchware Pro: nome do app e, embaixo, o número do projeto (a tela fica na barra de baixo)
                     children: [
-                      Text('${s.name}.xml', style: const TextStyle(fontSize: 18), overflow: TextOverflow.ellipsis),
+                      Text(p.name, style: const TextStyle(fontSize: 18), overflow: TextOverflow.ellipsis),
                       Text(
-                        p.isCustomView(s) ? 'Custom View' : s.activity,
+                        [if (p.number > 0) '${p.number}', p.isCustomView(s) ? 'Custom View' : s.activity].join(' · '),
                         style: const TextStyle(fontSize: 11),
                         overflow: TextOverflow.ellipsis,
                       ),

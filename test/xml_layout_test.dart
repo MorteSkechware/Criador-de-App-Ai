@@ -13,12 +13,12 @@ void main() {
     for (final p in projects) {
       for (final s in [...p.screens, ...p.customViews]) {
         final custom = p.isCustomView(s);
-        final xml = CodeGen.layout(p, s, item: custom);
+        final xml = CodeGen.layoutBody(p, s, item: custom);
         final r = XmlLayout(p, s).parse(xml);
         final copy = AppScreen(name: s.name, title: s.title, components: r.components, vars: s.vars, funcs: s.funcs, fab: s.fab);
-        expect(CodeGen.layout(p, copy, item: custom), xml, reason: '${p.name}/${s.name}: ${r.notes}');
+        expect(CodeGen.layoutBody(p, copy, item: custom), xml, reason: '${p.name}/${s.name}: ${r.notes}');
         // eventos continuam ligados pelo id
-        for (final c in s.all) {
+        for (final c in s.all.where((c) => c.includeOf != AppScreen.navViewId)) {
           if (c.events.isEmpty) continue;
           expect(copy.find(c.id)?.events, same(c.events), reason: '${p.name}/${c.id}');
         }

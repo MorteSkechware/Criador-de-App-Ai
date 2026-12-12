@@ -524,6 +524,7 @@ class SketchwareImport {
     final cvIds = <String, Map<String, String>>{};
     for (final fileName in customs) {
       var sn = fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+      if (sn.startsWith('_drawer_')) sn = sn.substring(1); // "_drawer_main" -> "drawer_main"
       if (!RegExp(r'^[a-z]').hasMatch(sn)) sn = 'item_$sn';
       if (sn.length > 31) sn = sn.substring(0, 31);
       while (!usedNames.add(sn)) {

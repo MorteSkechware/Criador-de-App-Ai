@@ -126,6 +126,10 @@ void main() {
 
     await t.pumpWidget(RepaintBoundary(key: key, child: const CriadorApp()));
     await shot('1_inicio');
+    t.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+    await shot('1b_menu');
+    t.state<ScaffoldState>(find.byType(Scaffold).first).closeDrawer();
+    await settle();
 
     final nav = Navigator.of(t.element(find.byType(HomeScreen)));
     Future<void> page(String name, Widget w) async {

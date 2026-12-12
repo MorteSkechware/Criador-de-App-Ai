@@ -198,6 +198,17 @@ AppProject blocksApp() {
     AppComponent(id: 'titulo', type: CompType.text, text: 'Título'),
     AppComponent(id: 'icone', type: CompType.image, text: 'foto'),
   ]));
+  // menu lateral (drawer) com um botão e Firebase configurado
+  p.customViews.add(AppScreen(name: 'drawer_main', title: 'drawer_main', components: [
+    AppComponent(id: 'menu_sair', type: CompType.button, text: 'Sair'),
+  ]));
+  s.drawer = 'drawer_main';
+  p.link();
+  s.drawerEvents['menu_sair'] = {
+    EventType.click: [AppAction.ofBlock(Block(op: 'closeDrawer'))],
+  };
+  p.firebaseUrl = 'teste-default-rtdb.firebaseio.com';
+  p.firebaseApiKey = 'AIzaTeste';
   for (final k in VarKind.values) {
     s.vars.add(ScreenVar(kind: k, name: 'v_${k.name}', extra: switch (k) {
       VarKind.custom => 'private int v_custom = 3',
@@ -457,7 +468,7 @@ void main() {
     final projects = [for (final t in appTemplates) t.build('App ${t.title}'), everything(), blocksApp(), livre];
     for (final p in projects) {
       final files = CodeGen.generate(p);
-      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0));
+      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0) + (CodeGen.usesFirebase(p) ? 1 : 0));
       if (out != null) {
         for (final e in files.entries) {
           final f = File('$out/${p.packageName}/${e.key}')..createSync(recursive: true);

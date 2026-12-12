@@ -90,7 +90,7 @@ class _XmlEditorPageState extends State<XmlEditorPage> {
   bool _restoring = false;
 
   String _generated() =>
-      CodeGen.layout(widget.project, widget.screen, item: widget.project.isCustomView(widget.screen)).replaceFirst('<?xml version="1.0" encoding="utf-8"?>\n', '');
+      CodeGen.layoutBody(widget.project, widget.screen, item: widget.project.isCustomView(widget.screen)).replaceFirst('<?xml version="1.0" encoding="utf-8"?>\n', '');
 
   @override
   void initState() {

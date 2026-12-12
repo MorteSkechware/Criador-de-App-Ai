@@ -2,7 +2,7 @@
 // mod/hilal/saif/blocks/BlocksHandler.java e pro/sketchware/blocks/ExtraBlocks.java.
 // São os blocos "extras" do Sketchware Pro que o Criador ainda não tinha com o mesmo nome.
 // Cada linha: (nome, categoria no Criador, spec original, tipo, código no formato do Sketchware Pro, cor).
-// Não edite à mão: rode scripts/gen_swpro_blocks.py de novo.
+// Não edite à mão: para atualizar, gere de novo a partir desses dois arquivos do Sketchware Pro.
 
 const sketchwareProExtraBlocks = <(String, String, String, String, String, String)>[
   ("refreshingList", "Views", "%m.listview invalidate views", " ", "%s.invalidateViews();", "#4A6CD4"),

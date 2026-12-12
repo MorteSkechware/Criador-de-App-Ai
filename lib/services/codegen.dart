@@ -40,6 +40,9 @@ class CodeGen {
   // ---------------------------------------------------------------------------
   // Projeto
   // ---------------------------------------------------------------------------
+  /// O app usa Firebase (gera o FirebaseLite.java junto).
+  static bool usesFirebase(AppProject p) => _JavaScreen.usesFirebase(p);
+
   static Map<String, Object> generate(AppProject p) {
     p.link();
     final files = <String, Object>{
@@ -340,7 +343,7 @@ class CodeGen {
   static bool fills(AppComponent c) => ((c.type.hasItemLayout && c.type != CompType.spinner) || c.type == CompType.web) && c.height <= 0;
 
   static String layout(AppProject p, AppScreen s, {bool item = false}) {
-    final body = _layoutBody(p, s, item: item);
+    final body = layoutBody(p, s, item: item);
     if (item || !hasDrawer(p, s)) return body;
     // Menu lateral (como o Sketchware Pro): DrawerLayout com a tela e o _nav_view com a Custom View do menu
     final m = RegExp(r'^<([A-Za-z.]+) (xmlns:android="[^"]*"(?: xmlns:app="[^"]*")?)').firstMatch(body.replaceFirst('<?xml version="1.0" encoding="utf-8"?>\n', ''));
@@ -368,7 +371,8 @@ class CodeGen {
         '</androidx.drawerlayout.widget.DrawerLayout>\n';
   }
 
-  static String _layoutBody(AppProject p, AppScreen s, {bool item = false}) {
+  /// Layout da tela sem o menu lateral (é o que o editor XML mostra e lê de volta).
+  static String layoutBody(AppProject p, AppScreen s, {bool item = false}) {
     p.link();
     final free = p.freeLayout;
     final scroll = !item && (s.rootScroll || (!free && !s.components.any((c) => fills(c) || c.type == CompType.scrollV)));

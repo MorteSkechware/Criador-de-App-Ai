@@ -109,7 +109,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
     });
     await t.pumpAndSettle();
-    expect(find.text('Criar app com IA'), findsOneWidget);
+    expect(find.byTooltip('Criar app com IA'), findsOneWidget);
 
     await t.tap(find.text('Novo projeto'));
     await t.pumpAndSettle();
@@ -122,7 +122,7 @@ void main() {
     await t.tap(find.text('main · tela inicial'));
     await t.pumpAndSettle();
     expect(find.byType(ScreenEditor), findsOneWidget);
-    expect(find.text('Widgets'), findsOneWidget);
+    expect(find.text('Layouts'), findsOneWidget);
 
     // arrasta o Botão da paleta para a tela: entra e fica selecionado
     await paletteDrop(t, find.descendant(of: find.byType(Draggable<Object>), matching: find.text('Button')),
@@ -167,7 +167,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
     });
     await t.pumpAndSettle();
-    expect(find.text('Restaurar projetos'), findsOneWidget);
+    expect(find.byTooltip('Restaurar projetos do Sketchware'), findsOneWidget);
     await t.enterText(find.byType(TextField).first, 'zebra');
     await t.pumpAndSettle();
     expect(find.text('Zebra Busca'), findsOneWidget);
@@ -567,7 +567,7 @@ void main() {
     await t.tap(find.text('Criar'));
     await settle(t);
     expect(p.customViews.single.name, 'itemcontato');
-    expect(find.text('Custom View'), findsWidgets);
+    expect(find.textContaining('Custom View'), findsWidgets);
     expect(t.takeException(), isNull);
   });
 

@@ -10,7 +10,10 @@ import '../services/github_service.dart';
 
 /// "Equipe e novidades": colaboradores, commits (changelog) e builds do repositório no GitHub.
 class TeamScreen extends StatefulWidget {
-  const TeamScreen({super.key, this.service, this.installer, this.downloadDir});
+  const TeamScreen({super.key, this.service, this.installer, this.downloadDir, this.initialTab = 0});
+
+  /// Aba que abre primeiro (0 Equipe, 1 Changelog, 2 Builds).
+  final int initialTab;
   final GithubService? service;
 
   /// Abre o instalador do Android com o APK baixado (troca nos testes).
@@ -65,6 +68,7 @@ class _TeamScreenState extends State<TeamScreen> {
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 3,
+      initialIndex: widget.initialTab,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Equipe e novidades'),
