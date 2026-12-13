@@ -526,6 +526,12 @@ class CodeGen {
         a
           ..add('android:layout_height="${height('240dp')}"')
           ..add(margin);
+      case CompType.analogClock || CompType.digitalClock || CompType.timePicker || CompType.datePicker || CompType.calendarView:
+        // Date & Time do Sketchware Pro: do tamanho do conteúdo
+        a
+          ..[1] = c.width.isEmpty ? 'android:layout_width="wrap_content"' : a[1]
+          ..add('android:layout_height="${height('wrap_content')}"')
+          ..add(margin);
       case CompType.image:
         a
           ..add('android:layout_height="${height('wrap_content')}"')
@@ -643,6 +649,11 @@ class CodeGen {
       CompType.circleImage => 'ImageView',
       CompType.search => 'SearchView',
       CompType.video => 'VideoView',
+      CompType.analogClock => 'AnalogClock',
+      CompType.digitalClock => 'DigitalClock',
+      CompType.timePicker => 'TimePicker',
+      CompType.datePicker => 'DatePicker',
+      CompType.calendarView => 'CalendarView',
       CompType.textInput => 'com.google.android.material.textfield.TextInputEditText',
       CompType.tabLayout => 'com.google.android.material.tabs.TabLayout',
       CompType.bottomNav => 'com.google.android.material.bottomnavigation.BottomNavigationView',

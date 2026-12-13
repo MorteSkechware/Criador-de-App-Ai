@@ -1,3 +1,4 @@
+import 'blank_with_title.dart';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -890,7 +891,7 @@ void main() {
 
   testWidgets('menu da tela: código-fonte e editor XML direto', (t) async {
     await big(t);
-    final p = appTemplates.first.build('Xml');
+    final p = blankWithTitle('Xml');
     final sc = p.screens.first;
     await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
     await settle(t);

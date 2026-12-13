@@ -32,11 +32,8 @@ Block _fmt(Object? n) => _val('toStringFormat', [n, '0.##']);
 Block _join(List<Object?> parts) => parts.length == 1 ? (parts.first is Block ? parts.first as Block : _val('stringJoin', [parts.first, ''])) : _val('stringJoin', [parts.first, _join(parts.sublist(1))]);
 
 final appTemplates = <AppTemplate>[
-  AppTemplate('blank', 'Em branco', 'Uma tela com um título.', (name) {
-    final p = AppProject(id: AppProject.newId(), name: name, freeLayout: true);
-    p.screens.first.components.add(_t('titulo', name, size: 24, bold: true));
-    return p;
-  }),
+  // como no Sketchware Pro: projeto novo vem com a tela vazia (o nome só aparece na barra de cima)
+  AppTemplate('blank', 'Em branco', 'Uma tela vazia, como no Sketchware Pro.', (name) => AppProject(id: AppProject.newId(), name: name, freeLayout: true)),
   AppTemplate('tarefas', 'Lista de tarefas', 'Adicione tarefas, toque para concluir. Fica salvo no aparelho.', (name) {
     final p = AppProject(id: AppProject.newId(), name: name, color: 0xFF00897B);
     p.screens.first.components.addAll([

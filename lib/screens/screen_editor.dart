@@ -65,6 +65,11 @@ String _baseId(CompType t) => switch (t) {
   CompType.circleImage => 'foto',
   CompType.search => 'busca',
   CompType.video => 'video',
+  CompType.analogClock => 'relogio',
+  CompType.digitalClock => 'relogio_digital',
+  CompType.timePicker => 'hora',
+  CompType.datePicker => 'data',
+  CompType.calendarView => 'calendario',
   CompType.textInput => 'campo',
   CompType.tabLayout => 'abas',
   CompType.bottomNav => 'navegacao',
@@ -341,8 +346,11 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       max: t == CompType.rating ? 5 : 100,
       hint: t == CompType.textInput ? 'Nome' : (t.isInput ? 'Digite aqui' : (t == CompType.search ? 'Buscar…' : '')),
       color: t == CompType.button || t == CompType.materialButton ? 0xFFFFFFFF : 0,
-      height: t == CompType.space ? 16 : 0,
-      align: t == CompType.linearH ? 'start' : 'start',
+      // tamanhos de quando sai da paleta, como no Sketchware Pro (IconLinearVertical etc.):
+      // Linear(V)/Scroll(V) = largura do conteúdo e altura toda; Linear(H)/Scroll(H)/Relative = largura toda
+      height: t == CompType.space ? 16 : (t == CompType.linearV || t == CompType.scrollV ? -1 : 0),
+      width: t == CompType.linearV || t == CompType.scrollV ? 'wrap' : '',
+      align: 'start',
     );
     if (t == CompType.radioGroup) {
       c.children.addAll([AppComponent(id: s.freeId('opcao'), type: CompType.radio, text: 'Opção 1')]);
@@ -414,6 +422,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       ],
     ),
     ('List', [CompType.list, CompType.grid, CompType.recycler, CompType.spinner, CompType.viewPager]),
+    ('Date & Time', [CompType.analogClock, CompType.digitalClock, CompType.timePicker, CompType.datePicker, CompType.calendarView]),
     ('Outros', [CompType.include, CompType.space, CompType.divider]),
   ];
   static final _layouts = [for (final g in _paletteGroups.take(2)) ...g.$2, ..._paletteGroups.last.$2];
@@ -449,6 +458,11 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     CompType.circleImage => 'CircleImageView',
     CompType.search => 'SearchView',
     CompType.video => 'VideoView',
+    CompType.analogClock => 'AnalogClock',
+    CompType.digitalClock => 'DigitalClock',
+    CompType.timePicker => 'TimePicker',
+    CompType.datePicker => 'DatePicker',
+    CompType.calendarView => 'CalendarView',
     CompType.textInput => 'TextInputLayout',
     CompType.tabLayout => 'TabLayout',
     CompType.bottomNav => 'BottomNavigationView',

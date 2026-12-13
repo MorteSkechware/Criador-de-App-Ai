@@ -755,6 +755,11 @@ class SketchwareImport {
       14 => CompType.seek,
       20 => CompType.rating,
       25 => CompType.grid,
+      15 => CompType.calendarView,
+      26 => CompType.analogClock,
+      27 => CompType.datePicker,
+      28 => CompType.timePicker,
+      29 => CompType.digitalClock,
       _ => null,
     };
   }

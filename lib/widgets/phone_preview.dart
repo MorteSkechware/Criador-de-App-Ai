@@ -36,6 +36,11 @@ IconData compIcon(CompType t) => switch (t) {
   CompType.circleImage => Icons.account_circle_outlined,
   CompType.search => Icons.search,
   CompType.video => Icons.movie_outlined,
+  CompType.analogClock => Icons.access_time,
+  CompType.digitalClock => Icons.timer_outlined,
+  CompType.timePicker => Icons.schedule,
+  CompType.datePicker => Icons.date_range,
+  CompType.calendarView => Icons.calendar_month,
   CompType.textInput => Icons.edit_note,
   CompType.tabLayout => Icons.tab_outlined,
   CompType.bottomNav => Icons.space_dashboard_outlined,
@@ -132,10 +137,10 @@ class _PhonePreviewState extends State<PhonePreview> {
     _fg = _dark ? Colors.white : const Color(0xFF1C1B1F);
     _primary = Color(project.color);
     final free = project.freeLayout;
-    final fills = !free && screen.components.any((c) => _fill(c) || c.type == CompType.scrollV);
+    final fills = (!free && screen.components.any((c) => _fill(c) || c.type == CompType.scrollV)) || screen.components.any(_fullHeight);
     final top = screen.components;
     final children = [
-      for (var i = 0; i < top.length; i++) _target(top, i, expand: fills && (_fill(top[i]) || top[i].type == CompType.scrollV)),
+      for (var i = 0; i < top.length; i++) _target(top, i, expand: fills && (_fill(top[i]) || top[i].type == CompType.scrollV || _fullHeight(top[i]))),
       if (_editable) _endTarget(top, false),
     ];
     final cv = project.isCustomView(screen);
@@ -174,7 +179,7 @@ class _PhonePreviewState extends State<PhonePreview> {
                         onAcceptWithDetails: (d) => _drop(d.data, top, top.length),
                         builder: (_, _, _) => fills
                             ? Padding(
-                                padding: const EdgeInsets.all(16),
+                                padding: EdgeInsets.all(free ? 0 : 16),
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
                               )
                             : SingleChildScrollView(
@@ -284,7 +289,7 @@ class _PhonePreviewState extends State<PhonePreview> {
   /// Componente [i] da lista [list]: alvo (metade de cima/esquerda = antes, de baixo/direita = depois).
   Widget _target(List<AppComponent> list, int i, {bool horizontal = false, bool expand = false}) {
     final c = list[i];
-    final child = _comp(c, horizontal);
+    final child = _comp(c, horizontal, filled: expand);
     if (!_editable) return expand ? Expanded(child: child) : child;
     final key = _keys.putIfAbsent(c, GlobalKey.new);
     final draggable = widget.onMove == null
@@ -362,9 +367,12 @@ class _PhonePreviewState extends State<PhonePreview> {
     return EdgeInsets.fromLTRB(p[0].toDouble(), p[1].toDouble(), p[2].toDouble(), p[3].toDouble());
   }
 
+  /// Layout com altura "match_parent" (Linear(V)/Scroll(V) novos do Sketchware Pro).
+  static bool _fullHeight(AppComponent c) => c.height == -1 && c.type.isContainer;
+
   static bool _fill(AppComponent c) => ((c.type.hasItemLayout && c.type != CompType.spinner) || c.type == CompType.web) && c.height <= 0;
 
-  Widget _comp(AppComponent c, bool inRow) {
+  Widget _comp(AppComponent c, bool inRow, {bool filled = false}) {
     final fg = _fg, primary = _primary, dark = _dark;
     final color = c.color == 0 ? fg : Color(c.color);
     final style = TextStyle(
@@ -528,6 +536,34 @@ class _PhonePreviewState extends State<PhonePreview> {
               ),
             ],
           ),
+        );
+      case CompType.analogClock:
+        w = Container(
+          width: 120,
+          height: 120,
+          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: fg.withValues(alpha: 0.5), width: 2)),
+          child: Icon(Icons.access_time, size: 96, color: fg.withValues(alpha: 0.7)),
+        );
+      case CompType.digitalClock:
+        w = Text('10:08:00', style: style);
+      case CompType.timePicker || CompType.datePicker || CompType.calendarView:
+        final cal = c.type != CompType.timePicker;
+        w = Container(
+          width: 300,
+          height: cal ? 300 : 340,
+          decoration: BoxDecoration(border: Border.all(color: fg.withValues(alpha: 0.15))),
+          child: Column(children: [
+            Container(
+              height: c.type == CompType.calendarView ? 0 : 72,
+              color: primary,
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: c.type == CompType.calendarView
+                  ? null
+                  : Text(cal ? 'Dom, 13 de dez.' : '10:08', style: const TextStyle(color: Colors.white, fontSize: 28)),
+            ),
+            Expanded(child: Center(child: Icon(cal ? Icons.calendar_month : Icons.schedule, size: 96, color: fg.withValues(alpha: 0.35)))),
+          ]),
         );
       case CompType.video:
         w = Container(
@@ -896,7 +932,14 @@ class _PhonePreviewState extends State<PhonePreview> {
         child: SizedBox(width: wd.toDouble(), child: w),
       );
     } else if (c.width == 'wrap' && !inRow) {
-      w = Align(alignment: AlignmentDirectional.centerStart, child: w);
+      if (c.type.isContainer) {
+        // layout "wrap_content" de verdade (só a largura do que tem dentro); com altura toda, estica para baixo
+        w = filled
+            ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [IntrinsicWidth(child: w)])
+            : Align(alignment: AlignmentDirectional.centerStart, child: IntrinsicWidth(child: w));
+      } else {
+        w = Align(alignment: AlignmentDirectional.centerStart, child: w);
+      }
     }
     if (c.alpha != 1) w = Opacity(opacity: c.alpha.clamp(0, 1).toDouble(), child: w);
     if (c.rotation != 0 || c.scaleX != 1 || c.scaleY != 1 || c.translationX != 0 || c.translationY != 0) {

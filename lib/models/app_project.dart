@@ -40,6 +40,12 @@ enum CompType {
   swipeRefresh('Puxar para atualizar', 'SwipeRefreshLayout'),
   recycler('Lista Recycler', 'RecyclerView'),
   viewPager('Páginas (ViewPager)', 'ViewPager'),
+  // Date & Time do Sketchware Pro (widgets nativos do Android, sem biblioteca)
+  analogClock('Relógio analógico', 'AnalogClock'),
+  digitalClock('Relógio digital', 'DigitalClock'),
+  timePicker('Escolher hora', 'TimePicker'),
+  datePicker('Escolher data', 'DatePicker'),
+  calendarView('Calendário', 'CalendarView'),
   // Reaproveita uma Custom View dentro da tela (<include>): cada cópia tem os seus próprios widgets nos blocos
   include('Incluir layout (include)', 'View');
 

@@ -1,3 +1,4 @@
+import 'blank_with_title.dart';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -8,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:criador_apps_ia/models/app_project.dart';
 import 'package:criador_apps_ia/models/blocks.dart';
-import 'package:criador_apps_ia/models/templates.dart';
 import 'package:criador_apps_ia/screens/screen_editor.dart';
 import 'package:criador_apps_ia/services/ai_service.dart';
 import 'package:criador_apps_ia/services/codegen.dart';
@@ -40,7 +40,7 @@ void main() {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 2.75;
     addTearDown(t.view.reset);
-    p = appTemplates.first.build('Canvas');
+    p = blankWithTitle('Canvas');
     s = p.screens.first..looseBlocks.clear();
     acts = [_toast('AAA'), _toast('BBB'), _toast('CCC')];
     await t.pumpWidget(MaterialApp(
@@ -151,7 +151,7 @@ void main() {
       t.view.physicalSize = Size(width, 2400);
       t.view.devicePixelRatio = 2.75;
       addTearDown(t.view.reset);
-      p = appTemplates.first.build('Campos');
+      p = blankWithTitle('Campos');
       s = p.screens.first..looseBlocks.clear();
       acts = list;
       await t.pumpWidget(MaterialApp(
@@ -190,7 +190,7 @@ void main() {
     });
 
     testWidgets('a setinha abre a lista de escolha (spinner) e escolher muda o campo', (t) async {
-      final ids = [for (final c in appTemplates.first.build('x').screens.first.all) if (c.type.name.toLowerCase().contains('text') || c.type.name.toLowerCase().contains('button')) c.id];
+      final ids = [for (final c in blankWithTitle('x').screens.first.all) if (c.type.name.toLowerCase().contains('text') || c.type.name.toLowerCase().contains('button')) c.id];
       await openWith(t, [AppAction.ofBlock(Block(op: 'setText', params: ['', 'oi']))]);
       await t.tap(find.byKey(const ValueKey('slot:setText:0')));
       await t.pumpAndSettle();
