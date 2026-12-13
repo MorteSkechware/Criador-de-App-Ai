@@ -46,7 +46,13 @@ LIÇÕES DE APPS DE FERRAMENTA FEITOS NO CRIADOR (gerador/leitor de token):
 - Cadastro (ex.: tokens de bots do BotFather): lista + tela "detalhe". Botão Novo abre detalhe sem extra; tocar num item
   manda intentPutExtra(intent, "pos", toString(position)). No detalhe: se houver "pos", preencha os campos com
   getAtListMap(toNumber(pos), chave, lista); Salvar faz setListMap (editar) ou addMapToList (novo), salva com fileSetData e
-  finishActivity; Excluir remove o item e salva; a lista recarrega no onResume. Token de bot é segredo: nunca no código.''';
+  finishActivity; Excluir remove o item e salva; a lista recarrega no onResume. Token de bot é segredo: nunca no código.
+- Bot do Telegram (API oficial, sem biblioteca): o usuário cola o token do BotFather num campo (salvo em Dados salvos).
+  url = stringJoin("https://api.telegram.org/bot", token, "/metodo"). Testar: getMe. Enviar: sendMessage com params
+  chat_id e text (requestnetworkSetParams + GET ou POST). Receber: getUpdates com offset = último update_id + 1, chamado
+  por um Timer (timerEvery 0 ms, a cada 3000 ms) enquanto o app está aberto; no onResponse strToMap e leia "result" (lista) com
+  "message" -> "text" e "chat" -> "id"; responda com sendMessage. Explique no summary que o bot só responde com o app
+  aberto (para 24 h precisa de servidor). Nunca escreva um token de verdade no projeto.''';
 
   /// O AI.Senix resumido no formato createApp (2 telas + 2 Custom Views, lógica toda em blocos).
   static const Map<String, dynamic> chatApp = {

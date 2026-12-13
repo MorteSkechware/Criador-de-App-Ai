@@ -26,5 +26,6 @@ void main() {
     expect(AiService.debugRules(AiTask.createApp), contains('AI.Senix'));
     expect(txt, contains('SecureRandom'));
     expect(txt, contains('não é um JWT'));
+    expect(txt, contains('api.telegram.org'));
   });
 }
