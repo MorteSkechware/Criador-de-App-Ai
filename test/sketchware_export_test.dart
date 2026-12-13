@@ -169,4 +169,16 @@ void main() {
       }
     }
   });
+
+  test('CardView liga AppCompat e Design (senão o Sketchware dá contentPadding not found)', () {
+    String compat(AppProject p) {
+      final lib = SketchwareImport.decrypt(SketchwareExport.export(p).files['data/library']!);
+      return lib.split('\n').skipWhile((l) => l != '@compat').elementAt(1);
+    }
+
+    final p = AppProject(id: 'c', name: 'Card', packageName: 'com.teste.card');
+    expect(compat(p), contains('"useYn":"N"'));
+    p.screens.first.components.add(AppComponent(id: 'cartao', type: CompType.card));
+    expect(compat(p), contains('"useYn":"Y"'));
+  });
 }

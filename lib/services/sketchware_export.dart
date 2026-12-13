@@ -221,8 +221,14 @@ class SketchwareExport {
           if (e.key == 'firebaseDB' && p.firebaseUrl.isNotEmpty)
             '@${e.key}\n${jsonEncode({'adUnits': [], 'data': p.firebaseUrl, 'libType': e.value, 'reserved1': '', 'reserved2': p.firebaseApiKey, 'reserved3': p.firebaseBucket, 'testDevices': [], 'useYn': 'Y'})}'
           else
-            '@${e.key}\n${jsonEncode({'adUnits': [], 'data': '', 'libType': e.value, 'reserved1': '', 'reserved2': '', 'reserved3': '', 'testDevices': [], 'useYn': 'N'})}',
+            // AppCompat e Design: o Sketchware precisa dela ligada para CardView, RecyclerView, ViewPager etc.
+            // (sem ela, o aapt dá "attribute contentPadding not found").
+            '@${e.key}\n${jsonEncode({'adUnits': [], 'data': '', 'libType': e.value, 'reserved1': '', 'reserved2': '', 'reserved3': '', 'testDevices': [], 'useYn': e.key == 'compat' && _needsCompat(p) ? 'Y' : 'N'})}',
       ].join('\n');
+
+  /// No Sketchware, CardView (tipo 36) e os widgets do AndroidX só compilam com AppCompat e Design ligada.
+  static bool _needsCompat(AppProject p) =>
+      CodeGen.usesAndroidx(p) || [...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type == CompType.card));
 
   /// Código do bloco no formato do Sketchware (String.format): {0} -> %1$s, {s1} -> depois dos parâmetros.
   static String toFormat(CustomBlock c) {
