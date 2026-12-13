@@ -26,6 +26,7 @@ import '../widgets/phone_preview.dart';
 import 'ai_settings_screen.dart';
 import 'build_screen.dart';
 import 'component_editor.dart';
+import 'local_libs_page.dart';
 import 'project_screen.dart' show editAppSettings, ProjectScreen;
 import '../widgets/prop_dialogs.dart';
 
@@ -2661,6 +2662,13 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
               await editAppSettings(context, p);
               if (mounted) setState(() {});
             }),
+            item(
+              Icons.extension_outlined,
+              'Bibliotecas locais',
+              'Usar .jar/.aar e bibliotecas do Maven',
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => LocalLibsPage(project: p))),
+              key: const ValueKey('drawerLocalLibs'),
+            ),
             item(Icons.devices_outlined, 'Gerenciador de telas', 'Gerenciar várias telas', _screens),
             item(Icons.image_outlined, 'Gerenciador de imagens', 'Importar fotos e ícones', () => _push(ImagesPage(project: p))),
             item(

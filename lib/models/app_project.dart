@@ -956,7 +956,9 @@ class AppProject {
     this.firebaseUrl = '',
     this.firebaseApiKey = '',
     this.firebaseBucket = '',
-  }) : customBlocks = customBlocks ?? [],
+    List<String>? localLibs,
+  }) : localLibs = localLibs ?? [],
+       customBlocks = customBlocks ?? [],
        fonts = fonts ?? {},
        assets = assets ?? {},
        javaFiles = javaFiles ?? {},
@@ -1006,6 +1008,9 @@ class AppProject {
 
   /// Bucket do Firebase Storage (ex.: meuapp.appspot.com); vazio = o padrão do projeto.
   String firebaseBucket;
+
+  /// Bibliotecas locais ligadas neste projeto (nomes das pastas, como o local_library do Sketchware Pro).
+  List<String> localLibs;
 
   /// Primeiro número dado a um projeto (igual ao Sketchware).
   static const firstNumber = 601;
@@ -1176,6 +1181,7 @@ class AppProject {
       firebaseUrl: '${j['firebaseUrl'] ?? ''}'.trim(),
       firebaseApiKey: '${j['firebaseApiKey'] ?? ''}'.trim(),
       firebaseBucket: '${j['firebaseBucket'] ?? ''}'.trim(),
+      localLibs: [for (final x in (j['localLibs'] as List? ?? const [])) '$x'],
     );
     if (!p.screens.any((s) => s.name == 'main')) {
       p.screens.insert(0, AppScreen(name: 'main', title: p.name));
@@ -1213,6 +1219,7 @@ class AppProject {
     if (firebaseUrl.isNotEmpty) 'firebaseUrl': firebaseUrl,
     if (firebaseApiKey.isNotEmpty) 'firebaseApiKey': firebaseApiKey,
     if (firebaseBucket.isNotEmpty) 'firebaseBucket': firebaseBucket,
+    if (localLibs.isNotEmpty) 'localLibs': localLibs,
   };
 
   AppProject duplicate() => AppProject.fromJson({...toJson(), 'id': newId(), 'name': '$name (cópia)', 'packageName': '$packageName.copia'});

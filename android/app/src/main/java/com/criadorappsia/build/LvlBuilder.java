@@ -114,6 +114,7 @@ public final class LvlBuilder {
             }
             libFlats.add(flat);
             File pkg = new File(lib, "package.txt");
+            if (!pkg.isFile()) pkg = new File(lib, "config"); // local_libs do Sketchware Pro
             if (pkg.isFile()) {
                 String p = new String(readFile(pkg), StandardCharsets.UTF_8).trim();
                 if (!p.isEmpty()) {
@@ -238,10 +239,13 @@ public final class LvlBuilder {
             }
             // dex já prontos das bibliotecas: classes2.dex, classes3.dex… (minSdk 21 carrega todos)
             for (File lib : c.libs) {
-                File d = new File(lib, "classes.dex");
-                if (!d.isFile()) continue;
-                n++;
-                putEntry(zos, "classes" + n + ".dex", readFile(d), false);
+                File[] ds = lib.listFiles((dir, name) -> name.matches("classes\\d*\\.dex"));
+                if (ds == null) continue;
+                java.util.Arrays.sort(ds);
+                for (File d : ds) {
+                    n++;
+                    putEntry(zos, "classes" + n + ".dex", readFile(d), false);
+                }
             }
         }
 
@@ -484,5 +488,28 @@ public final class LvlBuilder {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         for (byte[] p : parts) b.write(p, 0, p.length);
         return b.toByteArray();
+    }
+
+    /** Gera classes.dex (e classes2.dex…) dos .jar de uma biblioteca local, na própria pasta. */
+    public static void dexLibrary(File lib, File androidJar) throws Exception {
+        File[] jars = lib.listFiles((d, n) -> n.endsWith(".jar"));
+        if (jars == null || jars.length == 0) throw new BuildException("a biblioteca " + lib.getName() + " não tem .jar");
+        File out = new File(lib, "dex.tmp");
+        deleteRecursive(out);
+        out.mkdirs();
+        List<Path> files = new ArrayList<>();
+        for (File f : jars) files.add(f.toPath());
+        D8.run(D8Command.builder()
+                .addProgramFiles(files)
+                .addLibraryFiles(androidJar.toPath())
+                .setMinApiLevel(21)
+                .setMode(CompilationMode.RELEASE)
+                .setOutput(out.toPath(), OutputMode.DexIndexed)
+                .build());
+        File[] old = lib.listFiles((d, n) -> n.matches("classes\\d*\\.dex"));
+        if (old != null) for (File f : old) f.delete();
+        File[] made = out.listFiles();
+        if (made != null) for (File f : made) f.renameTo(new File(lib, f.getName()));
+        deleteRecursive(out);
     }
 }

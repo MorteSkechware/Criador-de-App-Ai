@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/app_project.dart';
 import 'codegen.dart';
+import 'local_libs.dart';
 
 /// Gera o projeto Android e chama o compilador do aparelho (aapt2 → ECJ → D8 → apksig).
 class ApkBuilder {
@@ -48,6 +49,7 @@ class ApkBuilder {
       'versionCode': pr.versionCode,
       'versionName': pr.versionName,
       'androidx': CodeGen.usesAndroidx(pr), // AppCompat/Material vão junto no APK
+      'libs': await LocalLibs.dirsFor(pr.localLibs), // bibliotecas locais ligadas no projeto
     });
     return File(path ?? out.path);
   }

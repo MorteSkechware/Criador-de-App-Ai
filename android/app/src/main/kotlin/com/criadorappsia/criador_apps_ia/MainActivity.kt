@@ -42,10 +42,13 @@ class MainActivity : FlutterActivity() {
                         aapt2 = File(applicationInfo.nativeLibraryDir, "libaapt2.so")
                     }
                     val useLibs = call.argument<Boolean>("androidx") ?: false
+                    // Bibliotecas locais ligadas no projeto (como o local_libs do Sketchware Pro)
+                    val localLibs = (call.argument<List<String>>("libs") ?: emptyList()).map { File(it) }.filter { it.isDirectory }
                     Thread {
                         try {
                             cfg.androidJar = androidJar { line -> log(ch, line) }
                             if (useLibs) cfg.libs = androidxLibs { line -> log(ch, line) }
+                            cfg.libs.addAll(localLibs)
                             LvlBuilder.build(cfg) { line -> log(ch, line) }
                             main.post { result.success(cfg.outApk.absolutePath) }
                         } catch (t: Throwable) {
@@ -53,6 +56,18 @@ class MainActivity : FlutterActivity() {
                             main.post { result.error("build", msg, t.stackTraceToString().take(4000)) }
                         } finally {
                             building = false
+                        }
+                    }.start()
+                }
+                // Biblioteca local importada (.jar/.aar): gera o classes.dex uma vez, na própria pasta.
+                "dexLib" -> {
+                    val dir = File(call.argument<String>("dir")!!)
+                    Thread {
+                        try {
+                            LvlBuilder.dexLibrary(dir, androidJar { line -> log(ch, line) })
+                            main.post { result.success("ok") }
+                        } catch (t: Throwable) {
+                            main.post { result.error("dex", t.message ?: t.toString(), null) }
                         }
                     }.start()
                 }
