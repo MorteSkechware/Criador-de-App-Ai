@@ -512,7 +512,7 @@ const blockDefs = <BlockDef>[
       '{0}.setParams({1}, RequestNetworkController.{2});'),
   BlockDef('Componentes', 'requestnetworkSetHeaders', '%m.requestnetwork cabeçalhos %m.varMap', ' ', '{0}.setHeaders({1});'),
   BlockDef('Componentes', 'requestnetworkStartRequestNetwork', '%m.requestnetwork pedir método %m.method url %s tag %s', ' ',
-      '{0}.startRequestNetwork(RequestNetworkController.{1}, {2}, {3}, _{0}_request_listener);'),
+      '{0}.startRequestNetwork({1}, {2}, {3}, _{0}_request_listener);'),
   // FilePicker (escolher arquivos)
   BlockDef('Componentes', 'filepickerstartpickfiles', '%m.filepicker escolher arquivos', ' ', 'startActivityForResult({0}, _REQ_{0});'),
   // ---------------- Arquivos

@@ -23,4 +23,17 @@ void main() {
     expect(java, contains('lista.remove((int)(pos))'));
     expect(AiAppBuilder.repairBlocks(p), isEmpty, reason: 'já consertado, nada muda');
   });
+
+  test('método do RequestNetwork pode vir de uma variável de texto', () {
+    final p = AppProject(id: 'm', name: 'Met', packageName: 'com.teste.met');
+    final s = p.screens.first;
+    s.vars.add(ScreenVar(name: 'api', kind: VarKind.requestNetwork));
+    s.vars.add(ScreenVar(name: 'metodo', kind: VarKind.string));
+    s.onOpen.add(AppAction.ofBlock(Block(op: 'requestnetworkStartRequestNetwork', params: ['api', 'metodo', 'https://x', 't'])));
+    s.onOpen.add(AppAction.ofBlock(Block(op: 'requestnetworkStartRequestNetwork', params: ['api', 'POST', 'https://x', 't'])));
+    expect(CodeGen.problems(p), isEmpty);
+    final java = CodeGen.activity(p, s);
+    expect(java, contains('api.startRequestNetwork(metodo, "https://x"'));
+    expect(java, contains('api.startRequestNetwork(RequestNetworkController.POST, "https://x"'));
+  });
 }

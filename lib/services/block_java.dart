@@ -317,6 +317,11 @@ class BlockJava {
       return v;
     }
     switch (kind) {
+      case 'method':
+        // método fixo (GET, POST…) ou uma variável de texto com o método escolhido
+        if (fixedMenus['method']!.contains(v)) return 'RequestNetworkController.$v';
+        if (s.vars.any((x) => x.name == v && x.kind == VarKind.string)) return v;
+        throw _Bad('opção "$v" inválida para "method"');
       case 'activity':
         final name = v.endsWith('Activity') ? v.substring(0, v.length - 8).toLowerCase() : v;
         final sc = p.screen(name) ?? p.screens.where((x) => x.activity == v).firstOrNull;
