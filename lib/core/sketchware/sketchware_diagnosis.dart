@@ -214,6 +214,27 @@ class SketchwareDiagnosis {
       issues.add(CompatIssue(CompatLevel.warning, '$off bloco(s) de código Java desativados na importação (citam peças que não vieram)'));
     }
 
+    // 4b) Componentes, widgets e eventos que não vieram (o importador anota cada um)
+    final comps = <String>[], needLib = <String>[];
+    for (final n in r.notes) {
+      final m = RegExp(r'componente "([^"]+)" \(tipo (\d+)\)').firstMatch(n);
+      if (m == null) continue;
+      final t = int.tryParse(m.group(2)!) ?? 0;
+      final name = componentTypeNames[t] ?? 'tipo $t';
+      (_libComponents.contains(t) ? needLib : comps).add('${m.group(1)} ($name)');
+    }
+    if (needLib.isNotEmpty) {
+      issues.add(CompatIssue(CompatLevel.blocker, 'Componentes que precisam de biblioteca do Google (AdMob, login Google/telefone, FCM), que o Criador ainda não tem',
+          _few(needLib)));
+    }
+    if (comps.isNotEmpty) {
+      issues.add(CompatIssue(CompatLevel.warning, 'Componentes que ainda não existem no Criador (os blocos deles não vêm)', _few(comps)));
+    }
+    final lost = [for (final n in r.notes) if (RegExp(r'não importad[oa] \(ainda não existe no Criador\)|evento "[^"]+" de "[^"]+" não importado').hasMatch(n)) n];
+    if (lost.isNotEmpty) {
+      issues.add(CompatIssue(CompatLevel.warning, 'Widgets ou eventos que não vieram', _few(lost)));
+    }
+
     // 5) Avisos do gerador (bloco com escolha inválida, componente que falta...)
     final probs = CodeGen.problems(p).where((x) => !x.contains('código desativado na importação')).toList();
     if (probs.isNotEmpty) {
@@ -223,6 +244,19 @@ class SketchwareDiagnosis {
     issues.sort((a, b) => b.level.index - a.level.index);
     return SketchwareDiagnosis._(p, r.notes, issues);
   }
+
+  /// Nomes dos componentes do Sketchware Pro (ComponentBean.COMPONENT_TYPE_*).
+  static const componentTypeNames = {
+    1: 'Intent', 2: 'SharedPreferences', 3: 'Calendar', 4: 'Vibrator', 5: 'Timer', 6: 'Firebase DB', 7: 'Dialog',
+    8: 'MediaPlayer', 9: 'SoundPool', 10: 'ObjectAnimator', 11: 'Gyroscope', 12: 'Firebase Auth', 13: 'InterstitialAd',
+    14: 'Firebase Storage', 15: 'Camera', 16: 'FilePicker', 17: 'RequestNetwork', 18: 'TextToSpeech', 19: 'SpeechToText',
+    20: 'BluetoothConnect', 21: 'LocationManager', 22: 'RewardedVideoAd', 23: 'ProgressDialog', 24: 'DatePickerDialog',
+    25: 'TimePickerDialog', 26: 'Notification', 27: 'FragmentAdapter', 28: 'Firebase Phone Auth', 30: 'Firebase Cloud Messaging',
+    31: 'Firebase Google Login',
+  };
+
+  /// Componentes que só funcionam com biblioteca do Google (Play Services / Firebase SDK).
+  static const _libComponents = {13, 22, 28, 30, 31};
 
   static int _countOff(Block b) {
     var n = b.op == 'javaOff' ? 1 : 0;

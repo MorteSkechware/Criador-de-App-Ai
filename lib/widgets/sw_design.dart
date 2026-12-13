@@ -28,6 +28,9 @@ String swCompName(VarKind k) => switch (k) {
   VarKind.speechToText => 'SpeechToText',
   VarKind.requestNetwork => 'RequestNetwork',
   VarKind.filePicker => 'FilePicker',
+  VarKind.progressDialog => 'ProgressDialog',
+  VarKind.datePickerDialog => 'DatePickerDialog',
+  VarKind.timePickerDialog => 'TimePickerDialog',
   _ => k.label,
 };
 
@@ -53,6 +56,9 @@ String swCompDescription(VarKind k) => switch (k) {
   VarKind.speechToText => 'SpeechToText é usado para converter fala em texto.',
   VarKind.requestNetwork => 'RequestNetwork é usado para chamar APIs da internet.',
   VarKind.filePicker => 'FilePicker é usado para escolher arquivos, imagens, sons e textos.',
+  VarKind.progressDialog => 'ProgressDialog mostra uma janela de "carregando".',
+  VarKind.datePickerDialog => 'DatePickerDialog abre uma janela para escolher a data.',
+  VarKind.timePickerDialog => 'TimePickerDialog abre uma janela para escolher a hora.',
   _ => k.label,
 };
 
@@ -78,6 +84,9 @@ IconData swCompIcon(VarKind k) => switch (k) {
   VarKind.speechToText => Icons.mic_none,
   VarKind.requestNetwork => Icons.wifi,
   VarKind.filePicker => Icons.insert_drive_file_outlined,
+  VarKind.progressDialog => Icons.hourglass_empty,
+  VarKind.datePickerDialog => Icons.event_outlined,
+  VarKind.timePickerDialog => Icons.schedule,
   VarKind.custom => Icons.code,
   VarKind.boolean => Icons.toggle_on_outlined,
   VarKind.number => Icons.pin_outlined,

@@ -868,9 +868,10 @@ class SketchwareImport {
 
   static AppComponent _component(Map<String, dynamic> v, CompType type, AppScreen s, Map<String, String> ids) {
     final old = '${v['id']}';
-    var id = old.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
-    if (!RegExp(r'^[a-z]').hasMatch(id)) id = 'v_$id';
-    if (id.length > 31) id = id.substring(0, 31);
+    // o Sketchware aceita maiúsculas no id (ex.: linearUs) e o código direto do projeto usa esse nome: mantém igual
+    var id = old.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
+    if (!RegExp(r'^[A-Za-z]').hasMatch(id)) id = 'v_$id';
+    if (id.length > 60) id = id.substring(0, 60);
     if (_reserved.contains(id)) id = '${id}_1';
     var n = 2;
     final base = id;
@@ -1026,6 +1027,9 @@ class SketchwareImport {
           20 => VarKind.bluetooth,
           21 => VarKind.locationManager,
           15 => VarKind.camera,
+          23 => VarKind.progressDialog,
+          24 => VarKind.datePickerDialog,
+          25 => VarKind.timePickerDialog,
           16 => VarKind.filePicker,
           17 => VarKind.requestNetwork,
           18 => VarKind.textToSpeech,
@@ -1125,7 +1129,13 @@ class SketchwareImport {
           'onCompletion' => EventType.videoEnd,
           'onTabSelected' => EventType.tabSelected,
           'onNavigationItemSelected' => EventType.navSelected,
-          'onRefresh' => EventType.refresh,
+          'onRefresh' || 'onSwipeRefreshLayout' => EventType.refresh,
+          'onStartTrackingTouch' => EventType.startTouch,
+          'onStopTrackingTouch' => EventType.stopTouch,
+          'onPrepared' => EventType.videoPrepared,
+          'onError' when c?.type == CompType.video => EventType.videoError,
+          'onDateChange' || 'onDateChanged' || 'onSelectedDayChange' => EventType.dateChange,
+          'onTimeChanged' => EventType.timeChange,
           'onPageSelected' => EventType.pageSelected,
           _ => null,
         };
@@ -1229,6 +1239,8 @@ class SketchwareImport {
       op = const {'close drawer': 'closeDrawer', 'open drawer': 'openDrawer', 'is drawer open': 'isDrawerOpen'}[op] ?? op;
       final asd = op == 'addSourceDirectly' ? const {'s': 'asdString', 'd': 'asdNumber', 'b': 'asdBoolean'}['${j['type']}'.trim()] : null;
       if (op == 'getVar' || op == 'getArg') return Block(op: op, spec: '${j['spec']}', type: '${j['type']}'.trim());
+      // texto de recurso: no Sketchware o nome fica no spec do bloco
+      if (op == 'getResStr') return Block(op: op, params: ['${j['spec']}'.trim()]);
       final params = <Object?>[];
       for (final p in (j['parameters'] as List? ?? const [])) {
         final m = RegExp(r'^@(\d+)$').firstMatch('$p');

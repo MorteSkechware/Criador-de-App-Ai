@@ -535,6 +535,45 @@ const blockDefs = <BlockDef>[
   BlockDef('Arquivos', 'getPublicDir', 'pasta pública %m.directoryType', 's', 'Environment.getExternalStoragePublicDirectory(Environment.{0}).getAbsolutePath()'),
   BlockDef('Arquivos', 'fileutilStartsWith', '%s começa com %s', 'b', '{0}.startsWith({1})'),
   BlockDef('Arquivos', 'getJpegRotate', 'rotação da foto JPEG %s', 'd', '_rotacaoJpeg({0})'),
+  // ---- blocos do núcleo do Sketchware Pro (a/a/a/Fx.java) que faltavam ----
+  BlockDef('Arquivos', 'resizeBitmapFileRetainRatio', 'redimensionar imagem mantendo proporção de %s para %s tamanho máx %d', ' ',
+      'FileUtil.resizeBitmapFileRetainRatio({0}, {1}, (int)({2}));'),
+  BlockDef('Arquivos', 'resizeBitmapFileToSquare', 'redimensionar imagem quadrada de %s para %s tamanho máx %d', ' ',
+      'FileUtil.resizeBitmapFileToSquare({0}, {1}, (int)({2}));'),
+  BlockDef('Arquivos', 'resizeBitmapFileToCircle', 'imagem em círculo de %s para %s', ' ', 'FileUtil.resizeBitmapFileToCircle({0}, {1});'),
+  BlockDef('Arquivos', 'resizeBitmapFileWithRoundedBorder', 'imagem com cantos redondos de %s para %s arredondar %d', ' ',
+      'FileUtil.resizeBitmapFileWithRoundedBorder({0}, {1}, (int)({2}));'),
+  // mesma ordem do Pro: o 3º campo vai como altura e o 4º como largura
+  BlockDef('Arquivos', 'cropBitmapFileFromCenter', 'cortar imagem no centro de %s para %s largura %d altura %d', ' ',
+      'FileUtil.cropBitmapFileFromCenter({0}, {1}, (int)({3}), (int)({2}));'),
+  BlockDef('Arquivos', 'rotateBitmapFile', 'girar imagem de %s para %s ângulo %d', ' ', 'FileUtil.rotateBitmapFile({0}, {1}, (float)({2}));'),
+  BlockDef('Arquivos', 'scaleBitmapFile', 'escalar imagem de %s para %s x %d y %d', ' ', 'FileUtil.scaleBitmapFile({0}, {1}, (float)({2}), (float)({3}));'),
+  BlockDef('Arquivos', 'skewBitmapFile', 'inclinar imagem de %s para %s x %d y %d', ' ', 'FileUtil.skewBitmapFile({0}, {1}, (float)({2}), (float)({3}));'),
+  BlockDef('Arquivos', 'setBitmapFileColorFilter', 'filtro de cor na imagem de %s para %s cor %m.color', ' ',
+      'FileUtil.setBitmapFileColorFilter({0}, {1}, {2});'),
+  BlockDef('Arquivos', 'setBitmapFileBrightness', 'brilho da imagem de %s para %s valor %d', ' ',
+      'FileUtil.setBitmapFileBrightness({0}, {1}, (float)({2}));'),
+  BlockDef('Arquivos', 'setBitmapFileContrast', 'contraste da imagem de %s para %s valor %d', ' ',
+      'FileUtil.setBitmapFileContrast({0}, {1}, (float)({2}));'),
+  BlockDef('Views', 'calendarViewGetDate', '%m.calendarview data (ms)', 'd', '{0}.getDate()'),
+  BlockDef('Views', 'calendarViewSetDate', '%m.calendarview mudar data %d ms', ' ', '{0}.setDate((long)({1}), true, true);'),
+  BlockDef('Views', 'calendarViewSetMinDate', '%m.calendarview data mínima %d ms', ' ', '{0}.setMinDate((long)({1}));'),
+  BlockDef('Views', 'calnedarViewSetMaxDate', '%m.calendarview data máxima %d ms', ' ', '{0}.setMaxDate((long)({1}));'),
+  BlockDef('Operadores', 'getResStr', 'texto do recurso R.string. %s.inputOnly', 's', 'getString(R.string.{0})'),
+  BlockDef('Componentes', 'fileSetFileName', '%m.file usar o arquivo %s', ' ', '{0} = getApplicationContext().getSharedPreferences({1}, Activity.MODE_PRIVATE);'),
+  BlockDef('Views', 'fabSize', 'FAB tamanho %m.fabsize', ' ',
+      'if (_fab != null) { int _t{u} = (int) (("MINI".equals("{0}") ? 40 : 56) * getResources().getDisplayMetrics().density); '
+          '_fab.getLayoutParams().width = _t{u}; _fab.getLayoutParams().height = _t{u}; _fab.requestLayout(); }'),
+  // no Pro abre o DatePickerFragment (AndroidX); aqui abre o DatePickerDialog do componente, sem biblioteca
+  BlockDef('Componentes', 'datePickerDialogShow', 'DatePickerDialog mostrar', ' ', '_datePickerDialogShow();'),
+  // blocos de comando do Pro: não viram código no lugar, mudam o resto do app (manifesto, campos, onCreate)
+  BlockDef('Componentes', 'addPermission', 'Permissão: pedir %m.Permission', ' ', ''),
+  BlockDef('Componentes', 'removePermission', 'Permissão: tirar %m.Permission', ' ', ''),
+  BlockDef('Componentes', 'addCustomVariable', 'Variável Java: declarar %s.inputOnly', ' ', ''),
+  BlockDef('Componentes', 'addInitializer', 'Ao abrir: código inicial %s.inputOnly', ' ', ''),
+  // Command Block do Pro injeta o código numa referência do Java; aqui o código de dentro fica no lugar do bloco
+  BlockDef('Operadores', 'CommandBlockJava', 'Java Command Block: reference %s distance %d frontend %d backend %d command %m.Command', 'c', '{s1}'),
+  BlockDef('Operadores', 'CommandBlockXML', 'XML Command Block: reference %s distance %d frontend %d backend %d command %m.Command xml name %s.inputOnly', 'c', ''),
 ];
 
 final blockDefByOp = {for (final d in blockDefs) d.op: d};
@@ -814,6 +853,9 @@ enum VarKind {
   bluetooth('BluetoothConnect (Bluetooth)', 'bluetoothconnect', ''),
   locationManager('LocationManager (localização)', 'locationmanager', ''),
   camera('Camera (tirar foto)', 'camera', ''),
+  progressDialog('ProgressDialog (carregando)', 'progressdialog', ''),
+  datePickerDialog('DatePickerDialog (escolher data)', 'datepickerdialog', ''),
+  timePickerDialog('TimePickerDialog (escolher hora)', 'timepickerdialog', ''),
   custom('Declaração Java', 'custom', '');
 
   const VarKind(this.label, this.menu, this.reporter);
@@ -876,6 +918,12 @@ enum VarKind {
         VarKind.camera => const [
             VarEvent('onPictureTaken', 'Ao tirar a foto', {'filePath': ('_filePath', 's')}),
             VarEvent('onPictureTakenCancel', 'Ao cancelar a foto'),
+          ],
+        VarKind.datePickerDialog => const [
+            VarEvent('onDateSet', 'Ao escolher a data', {'year': ('_year', 'd'), 'month': ('_month', 'd'), 'day': ('_day', 'd')}),
+          ],
+        VarKind.timePickerDialog => const [
+            VarEvent('onTimeSet', 'Ao escolher a hora', {'hour': ('_hour', 'd'), 'minute': ('_minute', 'd')}),
           ],
         VarKind.firebaseStorage => const [
             VarEvent('onUploadProgress', 'Ao enviar (progresso)', {'progressValue': ('_progressValue', 'd')}),
@@ -969,6 +1017,9 @@ class ScreenVar {
         VarKind.gyroscope => 'private android.hardware.SensorManager $name;\n    private android.hardware.SensorEventListener _${name}_sensor_listener;',
         VarKind.bluetooth => 'private BluetoothConnect $name;\n    private BluetoothConnect.BluetoothConnectionListener _${name}_bluetooth_connection_listener;',
         VarKind.locationManager => 'private android.location.LocationManager $name;\n    private android.location.LocationListener _${name}_location_listener;',
+        VarKind.progressDialog => 'private ProgressDialog $name;',
+        VarKind.datePickerDialog => 'private DatePickerDialog.OnDateSetListener _${name}_listener;',
+        VarKind.timePickerDialog => 'private TimePickerDialog $name;\n    private TimePickerDialog.OnTimeSetListener _${name}_listener;',
         VarKind.custom => extra.trim().endsWith(';') ? extra.trim() : '${extra.trim()};',
       };
 
@@ -977,6 +1028,7 @@ class ScreenVar {
         VarKind.file => '$name = getSharedPreferences(${_q(extra.isEmpty ? name : extra)}, MODE_PRIVATE);',
         VarKind.dialog => '$name = new AlertDialog.Builder(this);',
         VarKind.vibrator => '$name = (Vibrator) getSystemService(VIBRATOR_SERVICE);',
+        VarKind.progressDialog => '$name = new ProgressDialog(this);',
         VarKind.textToSpeech => '$name = new TextToSpeech(getApplicationContext(), null);',
         VarKind.speechToText => '$name = SpeechRecognizer.createSpeechRecognizer(this);',
         VarKind.requestNetwork => '$name = new RequestNetwork(this);',

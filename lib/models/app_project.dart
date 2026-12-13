@@ -87,7 +87,9 @@ enum CompType {
     CompType.linearH || CompType.linearV || CompType.card || CompType.relative || CompType.include => [EventType.click, EventType.longClick],
     CompType.input || CompType.textInput || CompType.autoComplete || CompType.multiAutoComplete => [EventType.textChange],
     CompType.search => [EventType.querySubmit, EventType.queryChange],
-    CompType.video => [EventType.videoEnd],
+    CompType.video => [EventType.videoEnd, EventType.videoPrepared, EventType.videoError],
+    CompType.calendarView || CompType.datePicker => [EventType.dateChange],
+    CompType.timePicker => [EventType.timeChange],
     CompType.tabLayout => [EventType.tabSelected],
     CompType.bottomNav => [EventType.navSelected],
     CompType.swipeRefresh => [EventType.refresh],
@@ -96,7 +98,7 @@ enum CompType {
     CompType.recycler => [EventType.bindItem],
     CompType.viewPager => [EventType.bindItem, EventType.pageSelected],
     CompType.rating => [EventType.progress],
-    CompType.seek => [EventType.progress],
+    CompType.seek => [EventType.progress, EventType.startTouch, EventType.stopTouch],
     CompType.spinner => [EventType.itemSelect, EventType.bindItem],
     _ => const [],
   };
@@ -162,7 +164,14 @@ enum EventType {
   longClick('Ao tocar e segurar'),
   textChange('Ao digitar'),
   pageSelected('Ao mudar de página'),
-  itemLongClick('Ao tocar e segurar num item');
+  itemLongClick('Ao tocar e segurar num item'),
+  // eventos extras do Sketchware Pro (ManageEvent)
+  startTouch('Ao começar a arrastar'),
+  stopTouch('Ao soltar'),
+  videoPrepared('Ao ficar pronto o vídeo'),
+  videoError('Ao dar erro no vídeo'),
+  dateChange('Ao mudar a data'),
+  timeChange('Ao mudar a hora');
 
   const EventType(this.label);
   final String label;
@@ -423,7 +432,7 @@ class AppComponent {
   /// Componentes dentro (só Linear/Scroll).
   List<AppComponent> children;
 
-  static final validId = RegExp(r'^[a-z][a-z0-9_]{0,30}$');
+  static final validId = RegExp(r'^[A-Za-z][A-Za-z0-9_]{0,59}$');
 
   factory AppComponent.fromJson(Map<String, dynamic> j) {
     final ev = <EventType, List<AppAction>>{};
@@ -621,6 +630,45 @@ class ScreenFunc {
     'm.listStr' => 'ArrayList<String>',
     'm.listInt' => 'ArrayList<Double>',
     'm.listMap' => 'ArrayList<HashMap<String, Object>>',
+    // demais tipos do Sketchware Pro (a/a/a/mq.java b() e e()), com as classes que o Criador gera
+    'm.intent' => 'Intent',
+    'm.file' => 'SharedPreferences',
+    'm.calendar' => 'Calendar',
+    'm.vibrator' => 'Vibrator',
+    'm.timer' => 'TimerTask',
+    'm.dialog' => 'AlertDialog.Builder',
+    'm.mediaplayer' => 'MediaPlayer',
+    'm.soundpool' => 'SoundPool',
+    'm.objectanimator' => 'ObjectAnimator',
+    'm.firebase' => 'DatabaseReference',
+    'm.firebaseauth' => 'FirebaseAuth',
+    'm.firebasestorage' => 'StorageReference',
+    'm.gyroscope' => 'android.hardware.SensorManager',
+    'm.camera' || 'm.filepicker' => 'Intent',
+    'm.requestnetwork' => 'RequestNetwork',
+    'm.tts' || 'm.texttospeech' => 'TextToSpeech',
+    'm.stt' || 'm.speechtotext' => 'SpeechRecognizer',
+    'm.bluetoothconnect' => 'BluetoothConnect',
+    'm.locationmanager' => 'android.location.LocationManager',
+    'm.progressdialog' => 'ProgressDialog',
+    'm.timepickerdialog' => 'TimePickerDialog',
+    'm.list' => 'ArrayList',
+    'm.menuitem' || 'm.MenuItem' => 'MenuItem',
+    'm.listSpn' => 'AdapterView',
+    'm.calendarview' => 'CalendarView',
+    'm.radiobutton' => 'RadioButton',
+    'm.ratingbar' => 'RatingBar',
+    'm.videoview' => 'VideoView',
+    'm.searchview' => 'SearchView',
+    'm.gridview' => 'GridView',
+    'm.actv' => 'AutoCompleteTextView',
+    'm.mactv' => 'MultiAutoCompleteTextView',
+    'm.radiogroup' => 'RadioGroup',
+    'm.cardview' => 'View',
+    'm.circleimageview' => 'ImageView',
+    'm.recyclerview' => 'androidx.recyclerview.widget.RecyclerView',
+    'm.viewpager' => 'androidx.viewpager.widget.ViewPager',
+    'm.color' || 'm.ResString' || 'm.ResColor' || 'm.ResStyle' || 'm.ResDimen' || 'm.ResArray' || 'm.ResBool' || 'm.ResInteger' => 'int',
     _ => null,
   };
 

@@ -74,6 +74,10 @@ class BlockJava {
     if (d.isReporter) throw _Bad('bloco de valor solto (precisa ficar dentro de outro bloco)');
     final need = _contextOnly[b.op];
     if (need != null && !args.containsKey(need.$1)) throw _Bad(need.$2);
+    final comp = _needsComponent[b.op];
+    if (comp != null && !s.vars.any((v) => v.kind == comp)) {
+      throw _Bad('adicione o componente ${comp.name[0].toUpperCase()}${comp.name.substring(1)} nesta tela (aba Componente)');
+    }
     final values = _params(b, d);
     final u = '${_u++}';
     final pad = _pad(ind);
@@ -183,6 +187,14 @@ class BlockJava {
           }
           return args[v.spec]!; // parâmetro do More Block
         }
+        // como no Sketchware Pro (Fx.java): qualquer bloco encaixado numa escolha vira o código dele
+        if (const {'addSourceDirectly', 'asdString', 'asdNumber', 'asdBoolean'}.contains(v.op) && v.params.isNotEmpty && v.params.first is String) {
+          final code = (v.params.first as String).trim().replaceAll(RegExp(r';+$'), '');
+          if (code.isNotEmpty) return code;
+        }
+        if (v.op == 'getArg') return '_${v.spec}'; // parâmetro de More Block com o nome que o Pro usa
+        final t = v.blockType.trim();
+        if (t.isNotEmpty) return expr(v, const {'s', 'd', 'b'}.contains(t) ? t : 's');
         throw _Bad('escolha "${tok.substring(2)}" não aceita bloco');
       }
       return _menu(tok.substring(2), '${v ?? ''}'.trim());
@@ -212,6 +224,14 @@ class BlockJava {
     'menuAddSubmenu': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
     'submenuAddItem': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
     'menuClear': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
+    'menuFindItem': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
+    'menuInflater': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
+    'menuAddMenuItem': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
+  };
+
+  /// Blocos sem escolha de componente que precisam de um componente na tela (como no Sketchware Pro).
+  static const _needsComponent = <String, VarKind>{
+    'datePickerDialogShow': VarKind.datePickerDialog,
   };
 
   static const _compKinds = <String, Set<CompType>>{
@@ -250,6 +270,10 @@ class BlockJava {
     'gridview': {CompType.grid},
     'recyclerview': {CompType.recycler},
     'viewpager': {CompType.viewPager},
+    'calendarview': {CompType.calendarView},
+    'timepicker': {CompType.timePicker},
+    'datepicker': {CompType.datePicker},
+    'ratingbar': {CompType.rating},
   };
 
   /// Escolha de componente visual (ex.: %m.textview).
@@ -260,7 +284,10 @@ class BlockJava {
       k == 'list' ||
       VarKind.values.any((v) => v.menu == k) ||
       fixedMenus.containsKey(k) ||
-      const {'activity', 'visible', 'color', 'calendarField', 'intentAction', 'resource', 'sound', 'font', 'submenu'}.contains(k);
+      const {
+        'activity', 'visible', 'color', 'calendarField', 'intentAction', 'resource', 'sound', 'font', 'submenu', //
+        'resource_bg', 'image', 'drawable', 'Permission', 'ResString', 'menu', 'menuitem', 'inputstream', 'import',
+      }.contains(k);
 
   /// Escolhas com opções fixas (os valores são os mesmos do Sketchware).
   static const fixedMenus = <String, List<String>>{
@@ -280,7 +307,76 @@ class BlockJava {
     'fabVisible': ['show', 'hide'],
     'LayoutParam': ['MATCH_PARENT', 'WRAP_CONTENT'],
     'gridstretchmode': ['NO_STRETCH', 'STRETCH_SPACING', 'STRETCH_COLUMN_WIDTH', 'STRETCH_SPACING_UNIFORM'],
+    // listas do Sketchware Pro (a/a/a/uq.java)
+    'til_box_mode': ['NONE', 'OUTLINED', 'FILLED'],
+    'fabsize': ['AUTO', 'MINI', 'NORMAL'],
+    'menuaction': ['SHOW_AS_ACTION_ALWAYS', 'SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW', 'SHOW_AS_ACTION_IF_ROOM', 'SHOW_AS_ACTION_NEVER', 'SHOW_AS_ACTION_WITH_TEXT'],
+    'porterduff': ['MULTIPLY', 'SCREEN', 'ADD', 'SRC_IN', 'SRC_ATOP', 'SRC_OVER'],
+    'transcriptmode': ['TRANSCRIPT_MODE_NORMAL', 'TRANSCRIPT_MODE_DISABLED', 'TRANSCRIPT_MODE_ALWAYS_SCROLL'],
+    'listscrollparam': ['SCROLL_STATE_IDLE', 'SCROLL_STATE_FLING', 'SCROLL_STATE_TOUCH_SCROLL'],
+    'recyclerscrollparam': ['SCROLL_STATE_IDLE', 'SCROLL_STATE_SETTLING', 'SCROLL_STATE_DRAGGING'],
+    'pagerscrollparam': ['SCROLL_STATE_IDLE', 'SCROLL_STATE_SETTLING', 'SCROLL_STATE_DRAGGING'],
+    'gravity_v': ['TOP', 'BOTTOM', 'CENTER_VERTICAL'],
+    'gravity_h': ['LEFT', 'RIGHT', 'CENTER_HORIZONTAL'],
+    'gravity_t': ['TOP', 'CENTER', 'BOTTOM'],
+    'styleprogress': ['STYLE_HORIZONTAL', 'STYLE_SPINNER'],
+    'Command': ['insert', 'add', 'replace', 'find-replace', 'find-replace-first', 'find-replace-all'],
+    'Permission': [
+      'INTERNET', 'ACCESS_NETWORK_STATE', 'CAMERA', 'RECORD_AUDIO', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE',
+      'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION',
+      'VIBRATE', 'CALL_PHONE', 'READ_CONTACTS', 'WRITE_CONTACTS', 'SEND_SMS', 'READ_SMS', 'RECEIVE_SMS', 'POST_NOTIFICATIONS',
+      'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_CONNECT', 'BLUETOOTH_SCAN', 'WAKE_LOCK', 'FOREGROUND_SERVICE',
+      'RECEIVE_BOOT_COMPLETED', 'SYSTEM_ALERT_WINDOW', 'REQUEST_INSTALL_PACKAGES', 'SET_WALLPAPER', 'READ_PHONE_STATE',
+    ],
   };
+
+  /// Permissão de um bloco addPermission/removePermission no nome completo (android.permission.X).
+  static String? fullPermission(Object? v) {
+    var t = '${v ?? ''}'.trim();
+    if (t.startsWith('Manifest.permission.')) t = t.substring('Manifest.permission.'.length);
+    if (RegExp(r'^[A-Z][A-Z0-9_]*$').hasMatch(t)) return 'android.permission.$t';
+    return AppProject.validPermission.hasMatch(t) ? t : null;
+  }
+
+  String? _code;
+
+  /// O código Java escrito à mão nesta tela (código direto, ações Java, declarações) declara [name]?
+  bool _declaredInCode(String name) {
+    if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name)) return false;
+    _code ??= [
+      for (final a in CodeGen.actionsOf(s)) ...[
+        if (a.type == ActionType.java) a.code,
+        if (a.block != null) ...[for (final x in _allParams(a.block!)) if (x is String) x],
+      ],
+      for (final v in s.vars) if (v.kind == VarKind.custom) v.extra,
+    ].join('\n');
+    final n = RegExp.escape(name);
+    // "Tipo nome =", "Tipo nome;" ou "Tipo<..> nome ="
+    return RegExp('[A-Za-z_][\\w.<>,\\[\\]]*\\s+$n\\s*[=;,)]').hasMatch(_code!);
+  }
+
+  static Iterable<Object?> _allParams(Block b) sync* {
+    for (final x in b.params) {
+      yield x;
+      if (x is Block) yield* _allParams(x);
+    }
+  }
+
+  /// Variáveis "Declaração Java" da tela com esse tipo (ex.: "private File arq;" para %m.File).
+  static List<String> customTypeVars(AppScreen s, String type) => [
+        for (final v in s.vars)
+          if (v.kind == VarKind.custom)
+            for (final m in [RegExp(r'^(?:(?:private|public|protected|static|final)\s+)*([A-Za-z_][\w.<>,\s]*?)\s+([A-Za-z_]\w*)\s*(=|;|$)').firstMatch(v.extra.trim())])
+              if (m != null && m.group(1)!.split('.').last.replaceAll(RegExp(r'<.*'), '').trim() == type) m.group(2)!,
+      ];
+
+  /// Nomes de R.string do projeto (app_name e os de values/*.xml do Editor de recursos).
+  static Set<String> _resStrings(AppProject p) => {
+        'app_name',
+        for (final e in p.resFiles.entries)
+          if (e.key.startsWith('values'))
+            for (final m in RegExp(r'<string\s+name="([A-Za-z0-9_]+)"').allMatches(e.value)) m.group(1)!,
+      };
 
   /// Opções possíveis para um parâmetro `%m.kind` nesta tela.
   static List<String> options(AppProject p, AppScreen s, String kind) {
@@ -293,7 +389,11 @@ class BlockJava {
     if (vk != null) return [for (final v in s.vars) if (v.kind == vk) v.name];
     return switch (kind) {
       'activity' => [for (final x in p.screens) x.name],
-      'resource' => [...p.images.keys],
+      'resource' || 'resource_bg' || 'image' => [...p.images.keys],
+      'drawable' => [...p.images.keys, ...p.xmlDrawables],
+      'menu' => [for (final k in p.resFiles.keys) if (k.startsWith('menu/')) k.substring(5, k.length - 4)],
+      'ResString' => [for (final n in _resStrings(p)) 'R.string.$n'],
+      _ when !fixedMenus.containsKey(kind) && customTypeVars(s, kind).isNotEmpty => customTypeVars(s, kind),
       'sound' => [...p.sounds.keys],
       'font' => ['default_font', ...p.fonts.keys],
       _ when fixedMenus.containsKey(kind) => fixedMenus[kind]!,
@@ -314,7 +414,14 @@ class BlockJava {
     final ck = _compKinds[kind];
     if (ck != null) {
       final c = s.all.where((c) => c.id == v).firstOrNull;
-      if (c == null) throw _Bad('componente "$v" não existe nesta tela');
+      if (c == null) {
+        // como no Sketchware Pro: o nome vai direto para o Java; vale quando o código da tela declara essa
+        // variável (ex.: botão de um diálogo inflado por código direto)
+        if (_declaredInCode(v)) return v;
+        // a raiz da tela do Sketchware (ex.: linear1) vira a raiz do XML; o código ganha um campo com esse nome
+        if (v == s.rootId && (kind == 'view' || kind == 'linear')) return v;
+        throw _Bad('componente "$v" não existe nesta tela');
+      }
       if (!ck.contains(c.type)) throw _Bad('"$v" (${c.type.label}) não serve aqui');
       return v;
     }
@@ -334,9 +441,30 @@ class BlockJava {
       case 'visible':
         if (!const {'VISIBLE', 'INVISIBLE', 'GONE'}.contains(v)) throw _Bad('visibilidade "$v"');
         return v;
-      case 'resource':
+      case 'resource' || 'resource_bg' || 'image':
         if (!p.images.containsKey(v)) throw _Bad('imagem "$v" não está no projeto (adicione em Imagens)');
         return CodeGen.drawableName(v);
+      case 'drawable':
+        if (p.xmlDrawables.contains(v)) return v;
+        if (!p.images.containsKey(v)) throw _Bad('drawable "$v" não está no projeto (Imagens ou Gerenciador de recursos)');
+        return CodeGen.drawableName(v);
+      case 'menu':
+        if (!p.resFiles.containsKey('menu/$v.xml')) throw _Bad('menu "$v" não existe (crie res/menu/$v.xml no Gerenciador de recursos)');
+        return v;
+      case 'ResString':
+        final n = v.startsWith('R.string.') ? v.substring(9) : v;
+        if (!_resStrings(p).contains(n)) throw _Bad('texto R.string.$n não existe (crie em values/strings.xml no Editor de recursos)');
+        return 'R.string.$n';
+      case 'Permission':
+        if (fullPermission(v) == null) throw _Bad('permissão "$v" inválida');
+        return v;
+      case 'menuitem' || 'inputstream':
+        // nome de uma variável nova, como no Pro
+        if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(v)) throw _Bad('nome "$v" inválido');
+        return v;
+      case 'import':
+        if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*(\.([A-Za-z_][A-Za-z0-9_]*|\*))+$').hasMatch(v)) throw _Bad('import "$v" inválido');
+        return v;
       case 'sound':
         if (!p.sounds.containsKey(v)) throw _Bad('som "$v" não está no projeto (adicione em Sons do projeto)');
         return v;
@@ -377,9 +505,14 @@ class BlockJava {
     }
     final names = options(p, s, kind);
     if (names.isEmpty && !VarKind.values.any((k) => k.menu == kind) && kind != 'list') {
-      throw _Bad('escolha "$kind" ainda não é suportada');
+      // como no Pro: "%m.File", "%m.MenuItem"… escolhem variáveis Java declaradas com esse tipo
+      if (RegExp(r'^[A-Z][A-Za-z0-9_]*$').hasMatch(kind)) throw _Bad('declare uma variável Java do tipo $kind (Variáveis → Declaração Java)');
+      throw _Bad('escolha "$kind" ainda não é suportada (precisa de biblioteca)');
     }
-    if (!names.contains(v)) throw _Bad('"$v" não existe nas variáveis desta tela');
+    if (!names.contains(v)) {
+      if (_declaredInCode(v)) return v;
+      throw _Bad('"$v" não existe nas variáveis desta tela');
+    }
     return v;
   }
 

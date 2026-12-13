@@ -39,7 +39,7 @@ class _ComponentEditorState extends State<ComponentEditor> {
       return;
     }
     if (!AppComponent.validId.hasMatch(n)) {
-      setState(() => _idError = 'Use minúsculas, números e _ (começando com letra)');
+      setState(() => _idError = 'Use letras, números e _ (começando com letra)');
       return;
     }
     if (widget.screen.all.any((o) => o != c && o.id == n) || n == 'raiz') {

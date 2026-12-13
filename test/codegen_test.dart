@@ -129,6 +129,7 @@ AppProject blocksApp() {
       EventType.navSelected: [AppAction.ofBlock(Block(op: 'doToast', params: [Block(op: 'getArg', spec: 'itemId', type: 'd')]))],
     }),
     AppComponent(id: 'relativo', type: CompType.relative, children: [AppComponent(id: 'no_rel', type: CompType.text, text: 'r')]),
+    AppComponent(id: 'calendario', type: CompType.calendarView, height: 300),
   ]);
   // PNG mínimo 1x1
   p.images['foto'] = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -468,7 +469,7 @@ void main() {
     final projects = [for (final t in appTemplates) t.build('App ${t.title}'), everything(), blocksApp(), livre];
     for (final p in projects) {
       final files = CodeGen.generate(p);
-      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0) + (CodeGen.usesFirebase(p) ? 1 : 0) + (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth)) ? 1 : 0));
+      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0) + (CodeGen.usesFirebase(p) ? 1 : 0) + (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth)) ? 1 : 0) + files.keys.where((k) => k.endsWith('/FileUtil.java') || k.endsWith('/SketchwareUtil.java')).length);
       if (out != null) {
         for (final e in files.entries) {
           final f = File('$out/${p.packageName}/${e.key}')..createSync(recursive: true);

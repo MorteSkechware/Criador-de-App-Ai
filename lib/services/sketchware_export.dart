@@ -315,6 +315,7 @@ const _compType = <VarKind, int>{
   VarKind.mediaPlayer: 8, VarKind.soundPool: 9, VarKind.objectAnimator: 10, VarKind.filePicker: 16,
   VarKind.requestNetwork: 17, VarKind.textToSpeech: 18, VarKind.speechToText: 19, VarKind.firebase: 6, VarKind.firebaseAuth: 12, VarKind.firebaseStorage: 14,
   VarKind.gyroscope: 11, VarKind.bluetooth: 20, VarKind.locationManager: 21, VarKind.camera: 15,
+  VarKind.progressDialog: 23, VarKind.datePickerDialog: 24, VarKind.timePickerDialog: 25,
 };
 
 class _Screen {
@@ -900,6 +901,12 @@ class _Screen {
           EventType.navSelected => 'onNavigationItemSelected',
           EventType.refresh => 'onRefresh',
           EventType.pageSelected => 'onPageSelected',
+          EventType.startTouch => 'onStartTrackingTouch',
+          EventType.stopTouch => 'onStopTrackingTouch',
+          EventType.videoPrepared => 'onPrepared',
+          EventType.videoError => 'onError',
+          EventType.dateChange => 'onDateChange',
+          EventType.timeChange => 'onTimeChanged',
         };
         evLines.add(jsonEncode({'eventName': name, 'eventType': drawer ? 4 : 1, 'targetId': id, 'targetType': viewType(c.type)}));
         events['_${id}_$name'] = _Chain(s).lines(e.value);

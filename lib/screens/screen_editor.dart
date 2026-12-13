@@ -1716,6 +1716,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       EventType.change => const ['isChecked'],
       EventType.progress => const ['progressValue'],
       EventType.bindItem || EventType.pageSelected => const ['position'],
+      EventType.dateChange => const ['year', 'month', 'day'],
+      EventType.timeChange => const ['hour', 'minute'],
+      EventType.videoError => const ['what', 'extra'],
       EventType.querySubmit || EventType.queryChange || EventType.textChange => const ['charSeq:s'],
       _ => const [],
     },
@@ -1731,7 +1734,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   String? _renameId(AppComponent c, String v) {
     final n = v.trim();
     if (n == c.id) return null;
-    if (!AppComponent.validId.hasMatch(n)) return 'Use minúsculas, números e _ (começando com letra)';
+    if (!AppComponent.validId.hasMatch(n)) return 'Use letras, números e _ (começando com letra)';
     if (s.all.any((o) => o != c && o.id == n) || n == 'raiz' || s.vars.any((x) => x.name == n)) {
       return 'Já existe ou é reservado';
     }
@@ -2133,6 +2136,12 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     EventType.refresh => 'onRefresh',
     EventType.pageSelected => 'onPageSelected',
     EventType.bindItem => 'onBindCustomView',
+    EventType.startTouch => 'onStartTrackingTouch',
+    EventType.stopTouch => 'onStopTrackingTouch',
+    EventType.videoPrepared => 'onPrepared',
+    EventType.videoError => 'onError',
+    EventType.dateChange => 'onDateChange',
+    EventType.timeChange => 'onTimeChanged',
   };
 
   /// Eventos que aparecem para um widget: o principal sempre, os outros depois de adicionados (botão +).

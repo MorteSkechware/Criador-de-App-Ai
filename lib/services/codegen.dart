@@ -237,6 +237,18 @@ class CodeGen {
         perms.add('android.permission.INTERNET');
       }
     }
+    // blocos "Permission Command Block" do Sketchware Pro
+    for (final s in p.screens) {
+      for (final b in actionsOf(s).map((a) => a.block).whereType<Block>()) {
+        if (b.op == 'addPermission') perms.add(BlockJava.fullPermission(b.params.firstOrNull) ?? '');
+      }
+    }
+    for (final s in p.screens) {
+      for (final b in actionsOf(s).map((a) => a.block).whereType<Block>()) {
+        if (b.op == 'removePermission') perms.remove(BlockJava.fullPermission(b.params.firstOrNull));
+      }
+    }
+    perms.remove('');
     final b = StringBuffer()
       ..writeln('<?xml version="1.0" encoding="utf-8"?>')
       ..writeln('<manifest xmlns:android="http://schemas.android.com/apk/res/android"')
@@ -1161,6 +1173,10 @@ class _JavaScreen {
         EventType.longClick => const {},
         EventType.textChange => const {'charSeq': '_charSeq'},
         EventType.pageSelected => const {'position': '_position'},
+        EventType.startTouch || EventType.stopTouch || EventType.videoPrepared => const {},
+        EventType.videoError => const {'what': '_what', 'extra': '_extra'},
+        EventType.dateChange => const {'year': '_year', 'month': '_month', 'day': '_day'},
+        EventType.timeChange => const {'hour': '_hour', 'minute': '_minute'},
       };
 
   void _event(Map<String, String> args,
@@ -1648,6 +1664,28 @@ class _JavaScreen {
             ..writeln('            @Override public void onProviderEnabled(String _p1) {}')
             ..writeln('            @Override public void onProviderDisabled(String _p1) {}')
             ..writeln('        };');
+        case VarKind.datePickerDialog:
+          // como o Sketchware Pro (DatePickerFragment), mas sem precisar de AndroidX: o bloco
+          // "DatePickerDialog show" abre a janela com a data de hoje e chama este listener
+          b
+            ..writeln('        _${n}_listener = new DatePickerDialog.OnDateSetListener() {')
+            ..writeln('            @Override')
+            ..writeln('            public void onDateSet(DatePicker _datePicker, int _year, int _month, int _day) {');
+          body(def(v, 'onDateSet'), ev(v, 'onDateSet'), 16);
+          b
+            ..writeln('            }')
+            ..writeln('        };');
+        case VarKind.timePickerDialog:
+          b
+            ..writeln('        _${n}_listener = new TimePickerDialog.OnTimeSetListener() {')
+            ..writeln('            @Override')
+            ..writeln('            public void onTimeSet(TimePicker _timePicker, int _hour, int _minute) {');
+          body(def(v, 'onTimeSet'), ev(v, 'onTimeSet'), 16);
+          b
+            ..writeln('            }')
+            ..writeln('        };')
+            ..writeln('        { Calendar _agora = Calendar.getInstance();')
+            ..writeln('          $n = new TimePickerDialog(this, _${n}_listener, _agora.get(Calendar.HOUR_OF_DAY), _agora.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(this)); }');
         case VarKind.firebaseStorage:
           if (!v.events.values.any((l) => l.isNotEmpty)) continue;
           b.writeln('        $n.setListener(new StorageReference.Listener() {');
@@ -2126,6 +2164,11 @@ class _JavaScreen {
     for (final v in s.vars) {
       b.writeln('    ${v.declaration}');
     }
+    // "Custom Variable Block" do Sketchware Pro: vira um campo da tela
+    for (final x in CodeGen.actionsOf(s).map((a) => a.block).whereType<Block>().where((x) => x.op == 'addCustomVariable')) {
+      final d = '${x.params.firstOrNull ?? ''}'.trim();
+      if (d.isNotEmpty) b.writeln('    ${d.endsWith(';') ? d : '$d;'}');
+    }
     b
       ..writeln()
       ..writeln('    @Override')
@@ -2150,6 +2193,27 @@ class _JavaScreen {
       if (i != null) b.writeln(i.split('\n').map((l) => '        $l').join('\n'));
     }
     _varEvents(b);
+    // "Initializer Block" do Sketchware Pro: o código vai para o começo da tela
+    for (final x in CodeGen.actionsOf(s).map((a) => a.block).whereType<Block>().where((x) => x.op == 'addInitializer')) {
+      final code = '${x.params.firstOrNull ?? ''}'.trim();
+      if (code.isNotEmpty) b.writeln(code.split('\n').map((l) => '        $l').join('\n'));
+    }
+    // "Permission Command Block": pede as permissões perigosas ao abrir (Android 6+)
+    final asked = {
+      for (final x in CodeGen.actionsOf(s).map((a) => a.block).whereType<Block>().where((x) => x.op == 'addPermission'))
+        ?BlockJava.fullPermission(x.params.firstOrNull),
+    };
+    if (asked.isNotEmpty) {
+      b
+        ..writeln('        if (Build.VERSION.SDK_INT >= 23) {')
+        ..writeln('            java.util.ArrayList<String> _faltam = new java.util.ArrayList<String>();');
+      for (final perm in asked) {
+        b.writeln('            if (checkSelfPermission(${CodeGen.javaStr(perm)}) != android.content.pm.PackageManager.PERMISSION_GRANTED) _faltam.add(${CodeGen.javaStr(perm)});');
+      }
+      b
+        ..writeln('            if (!_faltam.isEmpty()) requestPermissions(_faltam.toArray(new String[0]), 1000);')
+        ..writeln('        }');
+    }
     for (final c in s.all) {
       // widget de dentro de um include: procura dentro da cópia certa (cada include tem os seus)
       final from = c.isIncluded ? 'findViewById(R.id.${c.includeOf}).' : '';
@@ -2177,6 +2241,7 @@ class _JavaScreen {
         ..writeln('            }')
         ..writeln('        });');
     }
+    final seekDone = <String>{};
     for (final c in s.all) {
       switch (c.type) {
         case CompType.list || CompType.grid || CompType.spinner:
@@ -2321,6 +2386,7 @@ class _JavaScreen {
       }
       for (final e in c.events.entries) {
         if (e.value.isEmpty || !c.type.events.contains(e.key)) continue;
+        if (seekDone.contains(c.id) && const {EventType.progress, EventType.startTouch, EventType.stopTouch}.contains(e.key)) continue;
         // estes já foram ligados acima, junto com a inicialização
         switch (e.key) {
           case EventType.tabSelected || EventType.navSelected || EventType.refresh || EventType.pageSelected:
@@ -2389,15 +2455,61 @@ class _JavaScreen {
             actions(b, e.value, 16);
             b.writeln('            }');
             b.writeln('        });');
-          case EventType.progress:
-            _event(const {'progressValue': '_progresso'});
+          case EventType.progress || EventType.startTouch || EventType.stopTouch:
+            // um listener só para os três eventos da SeekBar (como no Sketchware Pro)
+            if (!seekDone.add(c.id)) break;
+            List<AppAction> ev(EventType t) => c.events[t] ?? const [];
             b.writeln('        ${c.id}.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {');
             b.writeln('            @Override public void onProgressChanged(SeekBar _s, int _progresso, boolean _doUsuario) {');
             b.writeln('                final int _progressValue = _progresso;');
+            _event(const {'progressValue': '_progresso'});
+            actions(b, ev(EventType.progress), 16);
+            b.writeln('            }');
+            b.writeln('            @Override public void onStartTrackingTouch(SeekBar _s) {');
+            _event(const {});
+            actions(b, ev(EventType.startTouch), 16);
+            b.writeln('            }');
+            b.writeln('            @Override public void onStopTrackingTouch(SeekBar _s) {');
+            _event(const {});
+            actions(b, ev(EventType.stopTouch), 16);
+            b.writeln('            }');
+            b.writeln('        });');
+          case EventType.videoPrepared:
+            _event(const {});
+            b.writeln('        ${c.id}.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() {');
+            b.writeln('            @Override public void onPrepared(android.media.MediaPlayer _mediaPlayer) {');
             actions(b, e.value, 16);
             b.writeln('            }');
-            b.writeln('            @Override public void onStartTrackingTouch(SeekBar _s) {}');
-            b.writeln('            @Override public void onStopTrackingTouch(SeekBar _s) {}');
+            b.writeln('        });');
+          case EventType.videoError:
+            _event(argsOf(EventType.videoError));
+            b.writeln('        ${c.id}.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {');
+            b.writeln('            @Override public boolean onError(android.media.MediaPlayer _mediaPlayer, int _what, int _extra) {');
+            actions(b, e.value, 16);
+            b.writeln('                return true;');
+            b.writeln('            }');
+            b.writeln('        });');
+          case EventType.dateChange when c.type == CompType.calendarView:
+            _event(argsOf(EventType.dateChange));
+            b.writeln('        ${c.id}.setOnDateChangeListener(new CalendarView.OnDateChangeListener() {');
+            b.writeln('            @Override public void onSelectedDayChange(CalendarView _calendarView, int _year, int _month, int _day) {');
+            actions(b, e.value, 16);
+            b.writeln('            }');
+            b.writeln('        });');
+          case EventType.dateChange:
+            // DatePicker: setOnDateChangedListener (Android 8+)
+            _event(argsOf(EventType.dateChange));
+            b.writeln('        if (Build.VERSION.SDK_INT >= 26) ${c.id}.setOnDateChangedListener(new DatePicker.OnDateChangedListener() {');
+            b.writeln('            @Override public void onDateChanged(DatePicker _datePicker, int _year, int _month, int _day) {');
+            actions(b, e.value, 16);
+            b.writeln('            }');
+            b.writeln('        });');
+          case EventType.timeChange:
+            _event(argsOf(EventType.timeChange));
+            b.writeln('        ${c.id}.setOnTimeChangedListener(new TimePicker.OnTimeChangedListener() {');
+            b.writeln('            @Override public void onTimeChanged(TimePicker _timePicker, int _hour, int _minute) {');
+            actions(b, e.value, 16);
+            b.writeln('            }');
             b.writeln('        });');
           case EventType.bindItem:
             break; // fica no adaptador (_customAdapter)
@@ -2511,6 +2623,34 @@ class _JavaScreen {
     b.write(_netHelpers);
     b.write(_moreHelpers);
     if (s.vars.any((v) => v.kind == VarKind.requestNetwork)) b.write(_requestNetwork);
+    // classe "<Id>Adapter" que o Sketchware Pro gera para listas com Custom View (código direto como
+    // "listview1.setAdapter(new Listview1Adapter(lista))" usa ela): aqui ela usa o adaptador do Criador
+    final soFar = b.toString();
+    for (final c in s.all.where((c) => const {CompType.list, CompType.grid, CompType.spinner}.contains(c.type) && c.type.hasItemLayout)) {
+      final cls = '${c.id[0].toUpperCase()}${c.id.substring(1)}Adapter';
+      if (!soFar.contains('new $cls(') || RegExp('class\\s+$cls\\b').hasMatch(soFar)) continue;
+      b
+        ..writeln('    public class $cls extends BaseAdapter {')
+        ..writeln('        ArrayList<HashMap<String, Object>> _data;')
+        ..writeln('        public $cls(ArrayList<HashMap<String, Object>> _arr) { _data = _arr; }')
+        ..writeln('        @Override public int getCount() { return _data.size(); }')
+        ..writeln('        @Override public HashMap<String, Object> getItem(int _index) { return _data.get(_index); }')
+        ..writeln('        @Override public long getItemId(int _index) { return _index; }')
+        ..writeln('        @Override public View getView(final int _position, View _v, ViewGroup _container) {')
+        ..writeln('            ${c.id}_dados = _data;')
+        ..writeln('            return ${c.id}_custom.getView(_position, _v, _container);')
+        ..writeln('        }')
+        ..writeln('    }');
+    }
+    final datePicker = s.vars.where((v) => v.kind == VarKind.datePickerDialog).firstOrNull;
+    if (datePicker != null) {
+      // bloco "DatePickerDialog show" do Sketchware Pro (no Pro é o DatePickerFragment)
+      b
+        ..writeln('    private void _datePickerDialogShow() {')
+        ..writeln('        Calendar _c = Calendar.getInstance();')
+        ..writeln('        new DatePickerDialog(this, _${datePicker.name}_listener, _c.get(Calendar.YEAR), _c.get(Calendar.MONTH), _c.get(Calendar.DAY_OF_MONTH)).show();')
+        ..writeln('    }');
+    }
     b.writeln('}');
     return _androidxImports(_sketchwareHelpers(_rootField(_toolbar(b.toString()))));
   }
