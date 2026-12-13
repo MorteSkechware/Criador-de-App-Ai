@@ -30,6 +30,8 @@ import 'package:criador_apps_ia/screens/ai_create_screen.dart';
 import 'package:criador_apps_ia/screens/sketchware_screen.dart';
 import 'package:criador_apps_ia/screens/team_screen.dart';
 import 'package:criador_apps_ia/screens/settings_screen.dart';
+import 'package:criador_apps_ia/screens/local_libs_page.dart';
+import 'package:criador_apps_ia/services/local_libs.dart';
 import 'package:criador_apps_ia/services/github_service.dart';
 
 const fonts = '/opt/flutter/bin/cache/artifacts/material_fonts';
@@ -158,6 +160,22 @@ void main() {
     await shot('2f_adicionar_componente_nome');
     Navigator.of(t.element(find.byKey(const ValueKey('compName')))).pop();
     await settle();
+    // componentes novos (Firebase Storage, giroscópio, Bluetooth, localização) na folha de adicionar
+    await t.tap(find.byKey(const ValueKey('addComponent')));
+    await settle();
+    await t.drag(find.byKey(const ValueKey('kind:requestNetwork')), const Offset(0, -500));
+    await shot('2e2_adicionar_componente_novos');
+    Navigator.of(t.element(find.byKey(const ValueKey('kind:requestNetwork')))).pop();
+    await settle();
+    // painel de propriedades igual ao do Pro (widget escolhido)
+    await t.tap(find.text('View').first);
+    await settle();
+    (t.state(find.byType(ScreenEditor)) as dynamic).selectForTest('mais');
+    await shot('2h_propriedades');
+    await t.tap(find.byKey(const ValueKey('seeAll')));
+    await shot('2i_propriedades_ver_tudo');
+    Navigator.of(t.element(find.byKey(const ValueKey('seeAllList')))).pop();
+    await settle();
     await t.tap(find.byKey(const ValueKey('openDesignDrawer')));
     await shot('2g_editor_menu');
     Navigator.of(t.element(find.byKey(const ValueKey('designDrawer')))).pop();
@@ -166,6 +184,16 @@ void main() {
     await settle();
     final sc = placar.screens.first;
     final btn = sc.components.firstWhere((c) => c.id == 'mais');
+    // bibliotecas locais (pasta de teste com uma biblioteca do Sketchware Pro e uma do Maven)
+    final libsDir = Directory.systemTemp.createTempSync('libs_shot');
+    LocalLibs.rootOverride = libsDir;
+    for (final (n, pkg) in const [('lottie-6.4.0', 'com.airbnb.lottie'), ('circleimageview', 'de.hdodenhof.circleimageview')]) {
+      Directory('${libsDir.path}/$n').createSync();
+      File('${libsDir.path}/$n/classes.dex').writeAsStringSync('dex');
+      File('${libsDir.path}/$n/package.txt').writeAsStringSync(pkg);
+    }
+    placar.localLibs = ['lottie-6.4.0'];
+    await page('2j_bibliotecas_locais', LocalLibsPage(project: placar));
     await page('3_blocos', EventBlocksPage(
         project: placar, screen: sc, title: 'Ao tocar em mais', actions: btn.events[EventType.click]!, onChanged: () {}));
     await page('4_projeto', ProjectScreen(project: placar));
