@@ -275,18 +275,11 @@ class _PhonePreviewState extends State<PhonePreview> {
 
   bool _isHover(List<AppComponent> l, int at) => identical(_hoverList, l) && _hoverAt == at;
 
+  /// Onde a peça vai entrar: caixa cinza, como o "highlight" do ViewPane do Sketchware Pro.
+  static const _hl = Color(0x40000000);
   Widget _line(bool horizontal) => horizontal
-      ? Container(
-          width: 4,
-          height: 40,
-          margin: const EdgeInsets.symmetric(horizontal: 2),
-          decoration: BoxDecoration(color: Colors.orange, borderRadius: BorderRadius.circular(2)),
-        )
-      : Container(
-          height: 4,
-          margin: const EdgeInsets.symmetric(vertical: 2),
-          decoration: BoxDecoration(color: Colors.orange, borderRadius: BorderRadius.circular(2)),
-        );
+      ? Container(width: 32, height: 40, color: _hl)
+      : Container(height: 24, color: _hl);
 
   /// Componente [i] da lista [list]: alvo (metade de cima/esquerda = antes, de baixo/direita = depois).
   Widget _target(List<AppComponent> list, int i, {bool horizontal = false, bool expand = false}) {
@@ -342,37 +335,27 @@ class _PhonePreviewState extends State<PhonePreview> {
     return expand ? Expanded(child: t) : t;
   }
 
-  /// Área depois do último componente de uma lista (soltar no fim).
-  Widget _endTarget(List<AppComponent> list, bool horizontal, {bool inside = false}) => DragTarget<Object>(
-    onWillAcceptWithDetails: (d) => _accepts(d.data, list),
-    onMove: (_) => _hover(list, list.length),
-    onLeave: (_) {
-      if (identical(_hoverList, list)) _hover(null, null);
-    },
-    onAcceptWithDetails: (d) => _drop(d.data, list, list.length),
-    builder: (context, cand, rej) {
-      final empty = list.isEmpty;
-      final on = cand.isNotEmpty;
-      return Container(
-        height: inside ? (empty ? 44 : (horizontal ? 40 : 18)) : (empty ? 200 : 48),
-        width: horizontal ? (empty ? 120 : 26) : null,
-        margin: EdgeInsets.only(top: horizontal ? 0 : 4),
-        alignment: Alignment.center,
-        decoration: on || empty
-            ? BoxDecoration(
-                border: Border.all(color: on ? Colors.orange : Colors.grey.withValues(alpha: 0.4), width: 2),
-                borderRadius: BorderRadius.circular(6),
-              )
-            : null,
-        child: empty || (on && !inside)
-            ? Text(
-                on ? 'Soltar aqui' : (inside ? 'Solte aqui' : 'Arraste componentes para cá'),
-                style: TextStyle(color: Colors.grey.shade500, fontSize: inside ? 12 : 14),
-              )
-            : null,
-      );
-    },
-  );
+  /// Fim da lista da tela: sem texto nem borda (como no Sketchware Pro). Só mostra a caixa cinza quando a peça vai para o fim;
+  /// quem recebe é o espaço vazio da tela (screenDrop).
+  Widget _endTarget(List<AppComponent> list, bool horizontal) =>
+      _isHover(list, list.length) ? _line(horizontal) : const SizedBox.shrink();
+
+  /// O layout inteiro recebe a peça (entra no fim dele); os componentes de dentro têm prioridade e decidem antes/depois.
+  Widget _layoutTarget(AppComponent c, Widget child) {
+    if (!_editable) return child;
+    final list = c.children;
+    return DragTarget<Object>(
+      onWillAcceptWithDetails: (d) => _accepts(d.data, list),
+      onMove: (d) {
+        if (!identical(_hoverList, list) || (_hoverAt ?? -1) > list.length) _hover(list, list.length);
+      },
+      onLeave: (_) {
+        if (identical(_hoverList, list)) _hover(null, null);
+      },
+      onAcceptWithDetails: (d) => _drop(d.data, list, identical(_hoverList, list) ? (_hoverAt ?? list.length) : list.length),
+      builder: (_, _, _) => child,
+    );
+  }
 
   static EdgeInsets _pads(AppComponent c) {
     final p = c.pads;
@@ -857,7 +840,7 @@ class _PhonePreviewState extends State<PhonePreview> {
         final h = c.type.isRow;
         final kids = [
           for (var i = 0; i < c.children.length; i++) _target(c.children, i, horizontal: h),
-          if (_editable) _endTarget(c.children, h, inside: true),
+          if (_editable) _endTarget(c.children, h),
         ];
         Widget body = h
             ? Row(
@@ -887,10 +870,13 @@ class _PhonePreviewState extends State<PhonePreview> {
             color: c.background == 0 ? (card ? (dark ? const Color(0xFF2C2C2C) : Colors.white) : null) : Color(c.background),
             borderRadius: card ? BorderRadius.circular(12) : null,
             boxShadow: card ? const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))] : null,
-            border: _editable && !card ? Border.all(color: fg.withValues(alpha: 0.18)) : null,
+            border: _editable && !card ? Border.all(color: const Color(0x60000000), width: 0.5) : null,
           ),
+          // layout vazio fica só com o padding (como no Sketchware Pro), com um mínimo para dar para tocar
+          constraints: _editable && c.children.isEmpty ? const BoxConstraints(minWidth: 16, minHeight: 16) : null,
           child: body,
         );
+        w = _layoutTarget(c, w);
     }
     // propriedades do painel Básico: fundo com imagem, largura, transparência e transformações
     if (c.bgImage.isNotEmpty && widget.project.images.containsKey(c.bgImage)) {
@@ -944,12 +930,8 @@ class _PhonePreviewState extends State<PhonePreview> {
             : inRow
             ? EdgeInsets.only(right: c.type == CompType.divider || c.type == CompType.space ? 0 : 8)
             : EdgeInsets.only(top: c.type == CompType.divider || c.type == CompType.space ? 0 : 8),
-        decoration: sel
-            ? BoxDecoration(
-                border: Border.all(color: Colors.orange, width: 2),
-                borderRadius: BorderRadius.circular(4),
-              )
-            : null,
+        // selecionado: azul-claro por cima, a mesma cor do Sketchware Pro (0x9599d5d0)
+        foregroundDecoration: sel ? const BoxDecoration(color: Color(0x9599D5D0)) : null,
         child: w,
       ),
     );
