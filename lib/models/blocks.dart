@@ -104,6 +104,31 @@ const blockDefs = <BlockDef>[
   BlockDef('Componentes', 'firebasestorageUploadFile', '%m.firebasestorage enviar arquivo do caminho %s com o nome %s', ' ', '{0}.upload({1}, {2});'),
   BlockDef('Componentes', 'firebasestorageDownloadFile', '%m.firebasestorage baixar url %s para o caminho %s', ' ', '{0}.download({1}, {2});'),
   BlockDef('Componentes', 'firebasestorageDelete', '%m.firebasestorage apagar url %s', ' ', '{0}.delete({1});'),
+  // Giroscópio, Bluetooth e localização (mesmos ops e parâmetros do Sketchware Pro)
+  BlockDef('Componentes', 'gyroscopeStartListen', '%m.gyroscope ligar sensor', ' ',
+      '{0}.registerListener(_{0}_sensor_listener, {0}.getDefaultSensor(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR), android.hardware.SensorManager.SENSOR_DELAY_NORMAL);'),
+  BlockDef('Componentes', 'gyroscopeStopListen', '%m.gyroscope desligar sensor', ' ', '{0}.unregisterListener(_{0}_sensor_listener);'),
+  BlockDef('Componentes', 'bluetoothConnectReadyConnection', '%m.bluetoothconnect esperar conexão com a tag %s', ' ',
+      '{0}.readyConnection(_{0}_bluetooth_connection_listener, {1});'),
+  BlockDef('Componentes', 'bluetoothConnectReadyConnectionToUuid', '%m.bluetoothconnect esperar conexão no uuid %s com a tag %s', ' ',
+      '{0}.readyConnection(_{0}_bluetooth_connection_listener, {1}, {2});'),
+  BlockDef('Componentes', 'bluetoothConnectStartConnection', '%m.bluetoothconnect conectar ao endereço %s com a tag %s', ' ',
+      '{0}.startConnection(_{0}_bluetooth_connection_listener, {1}, {2});'),
+  BlockDef('Componentes', 'bluetoothConnectStartConnectionToUuid', '%m.bluetoothconnect conectar no uuid %s e endereço %s com a tag %s', ' ',
+      '{0}.startConnection(_{0}_bluetooth_connection_listener, {1}, {2}, {3});'),
+  BlockDef('Componentes', 'bluetoothConnectStopConnection', '%m.bluetoothconnect parar conexão com a tag %s', ' ',
+      '{0}.stopConnection(_{0}_bluetooth_connection_listener, {1});'),
+  BlockDef('Componentes', 'bluetoothConnectSendData', '%m.bluetoothconnect enviar %s com a tag %s', ' ',
+      '{0}.sendData(_{0}_bluetooth_connection_listener, {1}, {2});'),
+  BlockDef('Componentes', 'bluetoothConnectIsBluetoothEnabled', '%m.bluetoothconnect aparelho tem Bluetooth', 'b', '{0}.isBluetoothEnabled()'),
+  BlockDef('Componentes', 'bluetoothConnectIsBluetoothActivated', '%m.bluetoothconnect Bluetooth está ligado', 'b', '{0}.isBluetoothActivated()'),
+  BlockDef('Componentes', 'bluetoothConnectActivateBluetooth', '%m.bluetoothconnect ligar o Bluetooth', ' ', '{0}.activateBluetooth();'),
+  BlockDef('Componentes', 'bluetoothConnectGetPairedDevices', '%m.bluetoothconnect aparelhos pareados para %m.listMap', ' ', '{0}.getPairedDevices({1});'),
+  BlockDef('Componentes', 'bluetoothConnectGetRandomUuid', '%m.bluetoothconnect uuid aleatório', 's', '{0}.getRandomUUID()'),
+  BlockDef('Componentes', 'locationManagerRequestLocationUpdates', '%m.locationmanager pedir localização tipo %m.providerType a cada %d ms e %d metros', ' ',
+      'if (Build.VERSION.SDK_INT < 23 || checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {\n'
+      '{0}.requestLocationUpdates(android.location.LocationManager.{1}, (long)({2}), (float)({3}), _{0}_location_listener);\n}'),
+  BlockDef('Componentes', 'locationManagerRemoveUpdates', '%m.locationmanager parar localização', ' ', '{0}.removeUpdates(_{0}_location_listener);'),
   BlockDef('Componentes', 'openDrawer', 'abrir menu lateral', ' ', '_drawer.openDrawer(androidx.core.view.GravityCompat.START);'),
   BlockDef('Componentes', 'closeDrawer', 'fechar menu lateral', ' ', '_drawer.closeDrawer(androidx.core.view.GravityCompat.START);'),
   BlockDef('Componentes', 'isDrawerOpen', 'menu lateral está aberto', 'b', '_drawer.isDrawerOpen(androidx.core.view.GravityCompat.START)'),
@@ -783,6 +808,9 @@ enum VarKind {
   firebase('Firebase Database (banco online)', 'firebase', ''),
   firebaseAuth('Firebase Auth (login)', 'firebaseauth', ''),
   firebaseStorage('Firebase Storage (arquivos online)', 'firebasestorage', ''),
+  gyroscope('Giroscópio (sensor de rotação)', 'gyroscope', ''),
+  bluetooth('BluetoothConnect (Bluetooth)', 'bluetoothconnect', ''),
+  locationManager('LocationManager (localização)', 'locationmanager', ''),
   custom('Declaração Java', 'custom', '');
 
   const VarKind(this.label, this.menu, this.reporter);
@@ -827,6 +855,20 @@ enum VarKind {
             VarEvent('onUpdatePasswordComplete', 'Ao terminar de mudar a senha', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
             VarEvent('onUpdateProfileComplete', 'Ao terminar de mudar nome/foto', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
             VarEvent('onDeleteUserComplete', 'Ao terminar de apagar a conta', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
+          ],
+        VarKind.gyroscope => const [
+            VarEvent('onSensorChanged', 'Ao girar o aparelho', {'x': ('_x', 'd'), 'y': ('_y', 'd'), 'z': ('_z', 'd')}),
+          ],
+        VarKind.bluetooth => const [
+            VarEvent('onConnected', 'Ao conectar', {'tag': ('_tag', 's'), 'deviceData': ('_deviceData', '')}),
+            VarEvent('onDataReceived', 'Ao receber dados', {'tag': ('_tag', 's'), 'data': ('_data', 's')}),
+            VarEvent('onDataSent', 'Ao enviar dados', {'tag': ('_tag', 's'), 'data': ('_data', 's')}),
+            VarEvent('onConnectionError', 'Ao dar erro na conexão',
+                {'tag': ('_tag', 's'), 'connectionState': ('_connectionState', 's'), 'errorMessage': ('_errorMessage', 's')}),
+            VarEvent('onConnectionStopped', 'Ao parar a conexão', {'tag': ('_tag', 's')}),
+          ],
+        VarKind.locationManager => const [
+            VarEvent('onLocationChanged', 'Ao mudar a localização', {'lat': ('_lat', 'd'), 'lng': ('_lng', 'd'), 'acc': ('_acc', 'd')}),
           ],
         VarKind.firebaseStorage => const [
             VarEvent('onUploadProgress', 'Ao enviar (progresso)', {'progressValue': ('_progressValue', 'd')}),
@@ -915,6 +957,9 @@ class ScreenVar {
             '\n    private OnCompleteListener<Void> _${name}_update_profile_listener;'
             '\n    private OnCompleteListener<Void> _${name}_delete_user_listener;',
         VarKind.firebaseStorage => 'private StorageReference $name = FirebaseStorage.getInstance().getReference(${_q(extra)});',
+        VarKind.gyroscope => 'private android.hardware.SensorManager $name;\n    private android.hardware.SensorEventListener _${name}_sensor_listener;',
+        VarKind.bluetooth => 'private BluetoothConnect $name;\n    private BluetoothConnect.BluetoothConnectionListener _${name}_bluetooth_connection_listener;',
+        VarKind.locationManager => 'private android.location.LocationManager $name;\n    private android.location.LocationListener _${name}_location_listener;',
         VarKind.custom => extra.trim().endsWith(';') ? extra.trim() : '${extra.trim()};',
       };
 
@@ -926,6 +971,15 @@ class ScreenVar {
         VarKind.textToSpeech => '$name = new TextToSpeech(getApplicationContext(), null);',
         VarKind.speechToText => '$name = SpeechRecognizer.createSpeechRecognizer(this);',
         VarKind.requestNetwork => '$name = new RequestNetwork(this);',
+        VarKind.gyroscope => '$name = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);',
+        VarKind.bluetooth => '$name = new BluetoothConnect(this);\n'
+            'if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != android.content.pm.PackageManager.PERMISSION_GRANTED) {\n'
+            '    requestPermissions(new String[] {"android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN"}, 7002);\n'
+            '}',
+        VarKind.locationManager => '$name = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);\n'
+            'if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {\n'
+            '    requestPermissions(new String[] {android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION}, 7003);\n'
+            '}',
         VarKind.filePicker => '$name.setType(${_q(mime)});\n$name.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);',
         _ => null,
       };

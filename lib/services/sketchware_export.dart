@@ -305,6 +305,7 @@ const _compType = <VarKind, int>{
   VarKind.intent: 1, VarKind.file: 2, VarKind.calendar: 3, VarKind.vibrator: 4, VarKind.timer: 5, VarKind.dialog: 7,
   VarKind.mediaPlayer: 8, VarKind.soundPool: 9, VarKind.objectAnimator: 10, VarKind.filePicker: 16,
   VarKind.requestNetwork: 17, VarKind.textToSpeech: 18, VarKind.speechToText: 19, VarKind.firebase: 6, VarKind.firebaseAuth: 12, VarKind.firebaseStorage: 14,
+  VarKind.gyroscope: 11, VarKind.bluetooth: 20, VarKind.locationManager: 21,
 };
 
 class _Screen {

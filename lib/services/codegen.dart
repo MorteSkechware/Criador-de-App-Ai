@@ -1,3 +1,4 @@
+import 'bluetooth_lite.dart';
 import 'firebase_lite.dart';
 import 'gson_lite.dart';
 import 'dart:convert';
@@ -79,6 +80,9 @@ class CodeGen {
     }
     if (_JavaScreen.usesFirebase(p)) {
       files['src/$pkgPath/FirebaseLite.java'] = firebaseLiteJava.replaceFirst('package PKG;', 'package ${p.packageName};');
+    }
+    if (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth))) {
+      files['src/$pkgPath/BluetoothConnect.java'] = bluetoothConnectJava.replaceFirst('package PKG;', 'package ${p.packageName};');
     }
     for (final v in p.customViews) {
       if (p.screen(v.name) == null) files['res/layout/${v.name}.xml'] = layout(p, v, item: true);
@@ -223,6 +227,12 @@ class CodeGen {
         perms.add('android.permission.INTERNET');
       }
       if (s.vars.any((v) => v.kind == VarKind.speechToText)) perms.add('android.permission.RECORD_AUDIO');
+      if (s.vars.any((v) => v.kind == VarKind.bluetooth)) {
+        perms.addAll(const ['android.permission.BLUETOOTH', 'android.permission.BLUETOOTH_ADMIN', 'android.permission.BLUETOOTH_CONNECT', 'android.permission.BLUETOOTH_SCAN']);
+      }
+      if (s.vars.any((v) => v.kind == VarKind.locationManager)) {
+        perms.addAll(const ['android.permission.ACCESS_FINE_LOCATION', 'android.permission.ACCESS_COARSE_LOCATION']);
+      }
       if (actionsOf(s).any((a) => (a.type == ActionType.java && a.code.contains('http')) || const {'httpRequest', 'setImageUrl'}.contains(a.block?.op))) {
         perms.add('android.permission.INTERNET');
       }
@@ -1551,6 +1561,80 @@ class _JavaScreen {
               ..writeln('            }')
               ..writeln('        };');
           }
+        case VarKind.gyroscope:
+          // como o Sketchware Pro: orientação em graus (x, y, z) a partir do vetor de rotação
+          b
+            ..writeln('        _${n}_sensor_listener = new android.hardware.SensorEventListener() {')
+            ..writeln('            @Override')
+            ..writeln('            public void onSensorChanged(android.hardware.SensorEvent _param1) {')
+            ..writeln('                float[] _rotationMatrix = new float[16];')
+            ..writeln('                android.hardware.SensorManager.getRotationMatrixFromVector(_rotationMatrix, _param1.values);')
+            ..writeln('                float[] _remapped = new float[16];')
+            ..writeln('                android.hardware.SensorManager.remapCoordinateSystem(_rotationMatrix, android.hardware.SensorManager.AXIS_X, android.hardware.SensorManager.AXIS_Z, _remapped);')
+            ..writeln('                float[] _orientations = new float[3];')
+            ..writeln('                android.hardware.SensorManager.getOrientation(_remapped, _orientations);')
+            ..writeln('                final double _x = Math.toDegrees(_orientations[0]);')
+            ..writeln('                final double _y = Math.toDegrees(_orientations[1]);')
+            ..writeln('                final double _z = Math.toDegrees(_orientations[2]);');
+          body(def(v, 'onSensorChanged'), ev(v, 'onSensorChanged'), 16);
+          b
+            ..writeln('            }')
+            ..writeln('            @Override public void onAccuracyChanged(android.hardware.Sensor _param1, int _param2) {}')
+            ..writeln('        };');
+        case VarKind.bluetooth:
+          b
+            ..writeln('        _${n}_bluetooth_connection_listener = new BluetoothConnect.BluetoothConnectionListener() {')
+            ..writeln('            @Override')
+            ..writeln('            public void onConnected(String _param1, HashMap<String, Object> _param2) {')
+            ..writeln('                final String _tag = _param1;')
+            ..writeln('                final HashMap<String, Object> _deviceData = _param2;');
+          body(def(v, 'onConnected'), ev(v, 'onConnected'), 16);
+          b
+            ..writeln('            }')
+            ..writeln('            @Override')
+            ..writeln('            public void onDataReceived(String _param1, byte[] _param2, int _param3) {')
+            ..writeln('                final String _tag = _param1;')
+            ..writeln('                final String _data = new String(_param2, 0, _param3);');
+          body(def(v, 'onDataReceived'), ev(v, 'onDataReceived'), 16);
+          b
+            ..writeln('            }')
+            ..writeln('            @Override')
+            ..writeln('            public void onDataSent(String _param1, byte[] _param2) {')
+            ..writeln('                final String _tag = _param1;')
+            ..writeln('                final String _data = new String(_param2);');
+          body(def(v, 'onDataSent'), ev(v, 'onDataSent'), 16);
+          b
+            ..writeln('            }')
+            ..writeln('            @Override')
+            ..writeln('            public void onConnectionError(String _param1, String _param2, String _param3) {')
+            ..writeln('                final String _tag = _param1;')
+            ..writeln('                final String _connectionState = _param2;')
+            ..writeln('                final String _errorMessage = _param3;');
+          body(def(v, 'onConnectionError'), ev(v, 'onConnectionError'), 16);
+          b
+            ..writeln('            }')
+            ..writeln('            @Override')
+            ..writeln('            public void onConnectionStopped(String _param1) {')
+            ..writeln('                final String _tag = _param1;');
+          body(def(v, 'onConnectionStopped'), ev(v, 'onConnectionStopped'), 16);
+          b
+            ..writeln('            }')
+            ..writeln('        };');
+        case VarKind.locationManager:
+          b
+            ..writeln('        _${n}_location_listener = new android.location.LocationListener() {')
+            ..writeln('            @Override')
+            ..writeln('            public void onLocationChanged(android.location.Location _param1) {')
+            ..writeln('                final double _lat = _param1.getLatitude();')
+            ..writeln('                final double _lng = _param1.getLongitude();')
+            ..writeln('                final double _acc = _param1.getAccuracy();');
+          body(def(v, 'onLocationChanged'), ev(v, 'onLocationChanged'), 16);
+          b
+            ..writeln('            }')
+            ..writeln('            @Override public void onStatusChanged(String _p1, int _p2, Bundle _p3) {}')
+            ..writeln('            @Override public void onProviderEnabled(String _p1) {}')
+            ..writeln('            @Override public void onProviderDisabled(String _p1) {}')
+            ..writeln('        };');
         case VarKind.firebaseStorage:
           if (!v.events.values.any((l) => l.isNotEmpty)) continue;
           b.writeln('        $n.setListener(new StorageReference.Listener() {');

@@ -47,7 +47,10 @@ class LocalLibs {
 
   static Future<List<LocalLib>> list() async {
     final r = await root();
-    final out = [for (final e in r.listSync()) if (e is Directory) LocalLib(e)];
+    final out = [
+      for (final e in r.listSync())
+        if (e is Directory) LocalLib(e),
+    ];
     out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return out;
   }
@@ -105,7 +108,11 @@ class LocalLibs {
           if (!f.isFile) continue;
           final n = top.isNotEmpty && f.name.startsWith(top) ? f.name.substring(top.length) : f.name;
           String? to;
-          if (n == 'classes.jar' || RegExp(r'^classes\d*\.dex$').hasMatch(n) || n == 'AndroidManifest.xml' || n == 'config' || n == 'package.txt') {
+          if (n == 'classes.jar' ||
+              RegExp(r'^classes\d*\.dex$').hasMatch(n) ||
+              n == 'AndroidManifest.xml' ||
+              n == 'config' ||
+              n == 'package.txt') {
             to = n;
           } else if (n.startsWith('libs/') && n.endsWith('.jar')) {
             to = 'lib_${++jars}_${p.basename(n)}';

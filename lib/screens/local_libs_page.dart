@@ -169,52 +169,52 @@ class _LocalLibsPageState extends State<LocalLibsPage> {
       body: libs == null
           ? const Center(child: CircularProgressIndicator())
           : libs.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Text(
-                      'Nenhuma biblioteca ainda.\nToque em Baixar ou importe um .jar/.aar pelo menu ⋮.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: cs.onSurfaceVariant),
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  'Nenhuma biblioteca ainda.\nToque em Baixar ou importe um .jar/.aar pelo menu ⋮.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: cs.onSurfaceVariant),
+                ),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+              children: [
+                for (final l in libs)
+                  Card(
+                    key: ValueKey('lib:${l.name}'),
+                    child: ListTile(
+                      leading: Icon(Icons.extension_outlined, color: cs.primary),
+                      title: Text(l.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                        [
+                          if (l.package.isNotEmpty) l.package,
+                          if (!l.hasDex) 'sem classes.dex (toque para gerar)',
+                          if (l.hasRes) 'com recursos',
+                        ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: l.hasDex ? null : () => _run(() => LocalLibs.dex(l)),
+                      onLongPress: () => _delete(l),
+                      trailing: Switch(
+                        key: ValueKey('libOn:${l.name}'),
+                        value: p.localLibs.contains(l.name),
+                        onChanged: l.hasDex ? (v) => _toggle(l, v) : null,
+                      ),
                     ),
                   ),
-                )
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
-                  children: [
-                    for (final l in libs)
-                      Card(
-                        key: ValueKey('lib:${l.name}'),
-                        child: ListTile(
-                          leading: Icon(Icons.extension_outlined, color: cs.primary),
-                          title: Text(l.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text(
-                            [
-                              if (l.package.isNotEmpty) l.package,
-                              if (!l.hasDex) 'sem classes.dex (toque para gerar)',
-                              if (l.hasRes) 'com recursos',
-                            ].join(' · '),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          onTap: l.hasDex ? null : () => _run(() => LocalLibs.dex(l)),
-                          onLongPress: () => _delete(l),
-                          trailing: Switch(
-                            key: ValueKey('libOn:${l.name}'),
-                            value: p.localLibs.contains(l.name),
-                            onChanged: l.hasDex ? (v) => _toggle(l, v) : null,
-                          ),
-                        ),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Text(
-                        'Ligue a chave para a biblioteca entrar no APK deste projeto. Toque e segure para apagar.',
-                        style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-                      ),
-                    ),
-                  ],
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(
+                    'Ligue a chave para a biblioteca entrar no APK deste projeto. Toque e segure para apagar.',
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
                 ),
+              ],
+            ),
     );
   }
 }
