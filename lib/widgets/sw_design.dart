@@ -19,6 +19,7 @@ String swCompName(VarKind k) => switch (k) {
   VarKind.soundPool => 'SoundPool',
   VarKind.objectAnimator => 'ObjectAnimator',
   VarKind.firebaseAuth => 'FirebaseAuth',
+  VarKind.firebaseStorage => 'FirebaseStorage',
   VarKind.textToSpeech => 'TextToSpeech',
   VarKind.speechToText => 'SpeechToText',
   VarKind.requestNetwork => 'RequestNetwork',
@@ -39,6 +40,7 @@ String swCompDescription(VarKind k) => switch (k) {
   VarKind.soundPool => 'SoundPool é usado para tocar efeitos sonoros curtos.',
   VarKind.objectAnimator => 'ObjectAnimator é usado para animar propriedades de uma View.',
   VarKind.firebaseAuth => 'Firebase Auth permite login de usuários online.',
+  VarKind.firebaseStorage => 'Firebase Storage é usado para enviar e baixar arquivos online.',
   VarKind.textToSpeech => 'TextToSpeech é usado para converter texto em fala.',
   VarKind.speechToText => 'SpeechToText é usado para converter fala em texto.',
   VarKind.requestNetwork => 'RequestNetwork é usado para chamar APIs da internet.',
@@ -55,6 +57,7 @@ IconData swCompIcon(VarKind k) => switch (k) {
   VarKind.timer => Icons.timer_outlined,
   VarKind.firebase => Icons.storage_outlined,
   VarKind.firebaseAuth => Icons.local_fire_department_outlined,
+  VarKind.firebaseStorage => Icons.cloud_upload_outlined,
   VarKind.dialog => Icons.chat_bubble_outline,
   VarKind.mediaPlayer => Icons.smart_display_outlined,
   VarKind.soundPool => Icons.volume_up_outlined,
@@ -399,6 +402,7 @@ class _AddComponentSheetState extends State<_AddComponentSheet> {
   String? get _extraHint => switch (_kind) {
     VarKind.file => 'Nome do arquivo',
     VarKind.firebase => 'Local dos dados (ex.: usuarios)',
+    VarKind.firebaseStorage => 'Pasta dos arquivos (ex.: fotos)',
     VarKind.filePicker => 'Tipo MIME (ex.: image/*; vazio = qualquer)',
     _ => null,
   };
@@ -495,7 +499,7 @@ class _AddComponentSheetState extends State<_AddComponentSheet> {
                       ),
                       const SizedBox(height: 8),
                       Text(swCompDescription(k), style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-                      if (k == VarKind.firebase || k == VarKind.firebaseAuth)
+                      if (k.isFirebase)
                         Card(
                           elevation: 0,
                           color: cs.tertiaryContainer,

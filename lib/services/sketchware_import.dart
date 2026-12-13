@@ -398,6 +398,7 @@ class SketchwareImport {
           if ('${m['useYn']}' == 'Y' && '${m['data'] ?? ''}'.trim().isNotEmpty) {
             p.firebaseUrl = '${m['data']}'.trim();
             p.firebaseApiKey = '${m['reserved2'] ?? ''}'.trim();
+            p.firebaseBucket = '${m['reserved3'] ?? ''}'.trim();
             notes.add('Firebase importado (URL do banco e chave da web), funcionando sem biblioteca extra.');
           }
         } catch (_) {}
@@ -989,6 +990,7 @@ class SketchwareImport {
           10 => VarKind.objectAnimator,
           6 => VarKind.firebase,
           12 => VarKind.firebaseAuth,
+          14 => VarKind.firebaseStorage,
           16 => VarKind.filePicker,
           17 => VarKind.requestNetwork,
           18 => VarKind.textToSpeech,

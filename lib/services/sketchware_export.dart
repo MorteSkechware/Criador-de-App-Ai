@@ -219,7 +219,7 @@ class SketchwareExport {
   static String _library(AppProject p) => [
         for (final e in const {'firebaseDB': 0, 'compat': 1, 'admob': 2, 'googleMap': 3}.entries)
           if (e.key == 'firebaseDB' && p.firebaseUrl.isNotEmpty)
-            '@${e.key}\n${jsonEncode({'adUnits': [], 'data': p.firebaseUrl, 'libType': e.value, 'reserved1': '', 'reserved2': p.firebaseApiKey, 'reserved3': '', 'testDevices': [], 'useYn': 'Y'})}'
+            '@${e.key}\n${jsonEncode({'adUnits': [], 'data': p.firebaseUrl, 'libType': e.value, 'reserved1': '', 'reserved2': p.firebaseApiKey, 'reserved3': p.firebaseBucket, 'testDevices': [], 'useYn': 'Y'})}'
           else
             '@${e.key}\n${jsonEncode({'adUnits': [], 'data': '', 'libType': e.value, 'reserved1': '', 'reserved2': '', 'reserved3': '', 'testDevices': [], 'useYn': 'N'})}',
       ].join('\n');
@@ -304,7 +304,7 @@ const _gravityBits = {'start': 3, 'end': 5, 'center': 17, 'top': 48, 'bottom': 8
 const _compType = <VarKind, int>{
   VarKind.intent: 1, VarKind.file: 2, VarKind.calendar: 3, VarKind.vibrator: 4, VarKind.timer: 5, VarKind.dialog: 7,
   VarKind.mediaPlayer: 8, VarKind.soundPool: 9, VarKind.objectAnimator: 10, VarKind.filePicker: 16,
-  VarKind.requestNetwork: 17, VarKind.textToSpeech: 18, VarKind.speechToText: 19, VarKind.firebase: 6, VarKind.firebaseAuth: 12,
+  VarKind.requestNetwork: 17, VarKind.textToSpeech: 18, VarKind.speechToText: 19, VarKind.firebase: 6, VarKind.firebaseAuth: 12, VarKind.firebaseStorage: 14,
 };
 
 class _Screen {

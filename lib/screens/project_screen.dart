@@ -490,6 +490,7 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
   var crash = p.crashScreen;
   final fbUrl = TextEditingController(text: p.firebaseUrl);
   final fbKey = TextEditingController(text: p.firebaseApiKey);
+  final fbBucket = TextEditingController(text: p.firebaseBucket);
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -588,7 +589,7 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
                 key: const ValueKey('firebase'),
                 tilePadding: EdgeInsets.zero,
                 title: const Text('Firebase'),
-                subtitle: const Text('Banco online e login, como no Library Manager do Sketchware', style: TextStyle(fontSize: 12)),
+                subtitle: const Text('Banco online, login e arquivos, como no Library Manager do Sketchware', style: TextStyle(fontSize: 12)),
                 initiallyExpanded: p.firebaseUrl.isNotEmpty,
                 children: [
                   TextField(
@@ -599,6 +600,15 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
                   TextField(
                     controller: fbKey,
                     decoration: const InputDecoration(labelText: 'Chave da web (Web API Key)', hintText: 'AIza…'),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: fbBucket,
+                    decoration: const InputDecoration(
+                      labelText: 'Bucket do Storage (arquivos)',
+                      hintText: 'meuapp.appspot.com',
+                      helperText: 'Vazio = o padrão do projeto',
+                    ),
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -624,7 +634,8 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
     ..useAndroidx = compat
     ..crashScreen = crash
     ..firebaseUrl = fbUrl.text.trim()
-    ..firebaseApiKey = fbKey.text.trim();
+    ..firebaseApiKey = fbKey.text.trim()
+    ..firebaseBucket = fbBucket.text.trim();
   final newPkg = pkg.text.trim().toLowerCase();
   if (AppProject.validPackage.hasMatch(newPkg)) {
     p.packageName = newPkg;

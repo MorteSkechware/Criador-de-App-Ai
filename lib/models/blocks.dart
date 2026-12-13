@@ -84,6 +84,26 @@ const blockDefs = <BlockDef>[
   BlockDef('Componentes', 'firebaseauthGetUid', 'id do usuário (Firebase)', 's',
       '(FirebaseAuth.getInstance().getCurrentUser() != null ? FirebaseAuth.getInstance().getCurrentUser().getUid() : "")'),
   BlockDef('Componentes', 'firebaseauthSignOutUser', 'sair da conta (Firebase)', ' ', 'FirebaseAuth.getInstance().signOut();'),
+  BlockDef('Componentes', 'firebaseauthSendEmailVerification', '%m.firebaseauth enviar e-mail de verificação', ' ',
+      '{0}.sendEmailVerification().addOnCompleteListener(_{0}_email_verification_listener);'),
+  BlockDef('Componentes', 'firebaseauthIsEmailVerified', 'e-mail verificado (Firebase)', 'b',
+      '(FirebaseAuth.getInstance().getCurrentUser() != null && FirebaseAuth.getInstance().getCurrentUser().isEmailVerified())'),
+  BlockDef('Componentes', 'firebaseauthReloadUser', '%m.firebaseauth atualizar dados da conta', ' ', '{0}.reloadUser();'),
+  BlockDef('Componentes', 'firebaseauthUpdateEmail', '%m.firebaseauth mudar e-mail para %s', ' ',
+      '{0}.updateEmail({1}).addOnCompleteListener(_{0}_update_email_listener);'),
+  BlockDef('Componentes', 'firebaseauthUpdatePassword', '%m.firebaseauth mudar senha para %s', ' ',
+      '{0}.updatePassword({1}).addOnCompleteListener(_{0}_update_password_listener);'),
+  BlockDef('Componentes', 'firebaseauthUpdateProfile', '%m.firebaseauth mudar nome %s e foto (url) %s', ' ',
+      '{0}.updateProfile({1}, {2}).addOnCompleteListener(_{0}_update_profile_listener);'),
+  BlockDef('Componentes', 'firebaseauthDeleteUser', '%m.firebaseauth apagar a conta', ' ', '{0}.deleteUser().addOnCompleteListener(_{0}_delete_user_listener);'),
+  BlockDef('Componentes', 'firebaseauthGetDisplayName', 'nome do usuário (Firebase)', 's',
+      '(FirebaseAuth.getInstance().getCurrentUser() != null ? FirebaseAuth.getInstance().getCurrentUser().getDisplayName() : "")'),
+  BlockDef('Componentes', 'firebaseauthGetPhotoUrl', 'foto do usuário (Firebase)', 's',
+      '(FirebaseAuth.getInstance().getCurrentUser() != null ? FirebaseAuth.getInstance().getCurrentUser().getPhotoUrl() : "")'),
+  // Firebase Storage (como no Sketchware: upload path/name, download url/path, delete url)
+  BlockDef('Componentes', 'firebasestorageUploadFile', '%m.firebasestorage enviar arquivo do caminho %s com o nome %s', ' ', '{0}.upload({1}, {2});'),
+  BlockDef('Componentes', 'firebasestorageDownloadFile', '%m.firebasestorage baixar url %s para o caminho %s', ' ', '{0}.download({1}, {2});'),
+  BlockDef('Componentes', 'firebasestorageDelete', '%m.firebasestorage apagar url %s', ' ', '{0}.delete({1});'),
   BlockDef('Componentes', 'openDrawer', 'abrir menu lateral', ' ', '_drawer.openDrawer(androidx.core.view.GravityCompat.START);'),
   BlockDef('Componentes', 'closeDrawer', 'fechar menu lateral', ' ', '_drawer.closeDrawer(androidx.core.view.GravityCompat.START);'),
   BlockDef('Componentes', 'isDrawerOpen', 'menu lateral está aberto', 'b', '_drawer.isDrawerOpen(androidx.core.view.GravityCompat.START)'),
@@ -762,6 +782,7 @@ enum VarKind {
   filePicker('FilePicker (escolher arquivos)', 'filepicker', ''),
   firebase('Firebase Database (banco online)', 'firebase', ''),
   firebaseAuth('Firebase Auth (login)', 'firebaseauth', ''),
+  firebaseStorage('Firebase Storage (arquivos online)', 'firebasestorage', ''),
   custom('Declaração Java', 'custom', '');
 
   const VarKind(this.label, this.menu, this.reporter);
@@ -801,9 +822,24 @@ enum VarKind {
             VarEvent('onCreateUserComplete', 'Ao terminar de criar a conta', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
             VarEvent('onSignInUserComplete', 'Ao terminar de entrar', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
             VarEvent('onResetPasswordEmailSent', 'Ao enviar o e-mail de nova senha', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
+            VarEvent('onEmailVerificationSent', 'Ao enviar o e-mail de verificação', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
+            VarEvent('onUpdateEmailComplete', 'Ao terminar de mudar o e-mail', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
+            VarEvent('onUpdatePasswordComplete', 'Ao terminar de mudar a senha', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
+            VarEvent('onUpdateProfileComplete', 'Ao terminar de mudar nome/foto', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
+            VarEvent('onDeleteUserComplete', 'Ao terminar de apagar a conta', {'success': ('_success', 'b'), 'errorMessage': ('_errorMessage', 's')}),
+          ],
+        VarKind.firebaseStorage => const [
+            VarEvent('onUploadProgress', 'Ao enviar (progresso)', {'progressValue': ('_progressValue', 'd')}),
+            VarEvent('onDownloadProgress', 'Ao baixar (progresso)', {'progressValue': ('_progressValue', 'd')}),
+            VarEvent('onUploadSuccess', 'Ao terminar de enviar', {'downloadUrl': ('_downloadUrl', 's')}),
+            VarEvent('onDownloadSuccess', 'Ao terminar de baixar', {'totalByteCount': ('_totalByteCount', 'd')}),
+            VarEvent('onDeleteSuccess', 'Ao apagar o arquivo'),
+            VarEvent('onFailure', 'Ao dar erro no Storage', {'message': ('_message', 's')}),
           ],
         _ => const [],
       };
+
+  bool get isFirebase => this == VarKind.firebase || this == VarKind.firebaseAuth || this == VarKind.firebaseStorage;
 
   /// É um componente (aparece em "Componentes" e não como variável comum).
   bool get isComponent => index >= VarKind.intent.index && this != VarKind.custom;
@@ -872,7 +908,13 @@ class ScreenVar {
         VarKind.firebaseAuth => 'private FirebaseAuth $name = FirebaseAuth.getInstance();'
             '\n    private OnCompleteListener<AuthResult> _${name}_create_user_listener;'
             '\n    private OnCompleteListener<AuthResult> _${name}_sign_in_listener;'
-            '\n    private OnCompleteListener<Void> _${name}_reset_password_listener;',
+            '\n    private OnCompleteListener<Void> _${name}_reset_password_listener;'
+            '\n    private OnCompleteListener<Void> _${name}_email_verification_listener;'
+            '\n    private OnCompleteListener<Void> _${name}_update_email_listener;'
+            '\n    private OnCompleteListener<Void> _${name}_update_password_listener;'
+            '\n    private OnCompleteListener<Void> _${name}_update_profile_listener;'
+            '\n    private OnCompleteListener<Void> _${name}_delete_user_listener;',
+        VarKind.firebaseStorage => 'private StorageReference $name = FirebaseStorage.getInstance().getReference(${_q(extra)});',
         VarKind.custom => extra.trim().endsWith(';') ? extra.trim() : '${extra.trim()};',
       };
 

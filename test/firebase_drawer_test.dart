@@ -55,7 +55,7 @@ void main() {
     expect(files.containsKey('src/com/teste/chat/FirebaseLite.java'), isTrue);
     expect((files['src/com/teste/chat/FirebaseLite.java'] as String), startsWith('package com.teste.chat;'));
     expect(java, contains('import com.teste.chat.FirebaseLite.*;'));
-    expect(java, contains('FirebaseLite.init(this, "chat-teste-default-rtdb.firebaseio.com", "AIzaTeste");'));
+    expect(java, contains('FirebaseLite.init(this, "chat-teste-default-rtdb.firebaseio.com", "AIzaTeste", "");'));
     expect(java, contains('private DatabaseReference db = FirebaseDatabase.getInstance().getReference("mensagens");'));
     expect(java, contains('db.child(db.push().getKey()).updateChildren(mapa);'));
     expect(java, contains('db.addChildEventListener(_db_child_listener);'));

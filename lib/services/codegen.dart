@@ -219,7 +219,7 @@ class CodeGen {
       }
       if (actionsOf(s).any((a) => a.type == ActionType.vibrate)) perms.add('android.permission.VIBRATE');
       if (s.vars.any((v) => v.kind == VarKind.vibrator)) perms.add('android.permission.VIBRATE');
-      if (s.vars.any((v) => v.kind == VarKind.requestNetwork || v.kind == VarKind.firebase || v.kind == VarKind.firebaseAuth)) {
+      if (s.vars.any((v) => v.kind == VarKind.requestNetwork || v.kind.isFirebase)) {
         perms.add('android.permission.INTERNET');
       }
       if (s.vars.any((v) => v.kind == VarKind.speechToText)) perms.add('android.permission.RECORD_AUDIO');
@@ -1534,6 +1534,11 @@ class _JavaScreen {
             ('onCreateUserComplete', 'create_user', 'AuthResult'),
             ('onSignInUserComplete', 'sign_in', 'AuthResult'),
             ('onResetPasswordEmailSent', 'reset_password', 'Void'),
+            ('onEmailVerificationSent', 'email_verification', 'Void'),
+            ('onUpdateEmailComplete', 'update_email', 'Void'),
+            ('onUpdatePasswordComplete', 'update_password', 'Void'),
+            ('onUpdateProfileComplete', 'update_profile', 'Void'),
+            ('onDeleteUserComplete', 'delete_user', 'Void'),
           ]) {
             b
               ..writeln('        _${n}_${field}_listener = new OnCompleteListener<$type>() {')
@@ -1546,13 +1551,32 @@ class _JavaScreen {
               ..writeln('            }')
               ..writeln('        };');
           }
+        case VarKind.firebaseStorage:
+          if (!v.events.values.any((l) => l.isNotEmpty)) continue;
+          b.writeln('        $n.setListener(new StorageReference.Listener() {');
+          for (final (e, sig, decl) in const [
+            ('onUploadProgress', 'double _param1', 'final double _progressValue = _param1;'),
+            ('onDownloadProgress', 'double _param1', 'final double _progressValue = _param1;'),
+            ('onUploadSuccess', 'String _param1', 'final String _downloadUrl = _param1;'),
+            ('onDownloadSuccess', 'double _param1', 'final double _totalByteCount = _param1;'),
+            ('onDeleteSuccess', '', ''),
+            ('onFailure', 'String _param1', 'final String _message = _param1;'),
+          ]) {
+            b
+              ..writeln('            @Override')
+              ..writeln('            public void $e($sig) {');
+            if (decl.isNotEmpty) b.writeln('                $decl');
+            body(def(v, e), ev(v, e), 16);
+            b.writeln('            }');
+          }
+          b.writeln('        });');
         default:
       }
     }
   }
 
   /// Alguma tela usa Firebase (vai junto o FirebaseLite.java).
-  static bool usesFirebase(AppProject p) => p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.firebase || v.kind == VarKind.firebaseAuth)) ||
+  static bool usesFirebase(AppProject p) => p.screens.any((s) => s.vars.any((v) => v.kind.isFirebase)) ||
       p.screens.any((s) => CodeGen.actionsOf(s).any((a) => a.block != null && a.block!.op.startsWith('firebase')));
 
   /// Resultado do FilePicker (onFilesPicked / onFilesPickedCancel).
@@ -1982,7 +2006,7 @@ class _JavaScreen {
       ..writeln('    protected void onCreate(Bundle savedInstanceState) {')
       ..writeln('        super.onCreate(savedInstanceState);')
       ..writeln('        _prefs = getSharedPreferences("dados", MODE_PRIVATE);')
-      ..write(_JavaScreen.usesFirebase(p) ? '        FirebaseLite.init(this, ${CodeGen.javaStr(p.firebaseUrl)}, ${CodeGen.javaStr(p.firebaseApiKey)});\n' : '')
+      ..write(_JavaScreen.usesFirebase(p) ? '        FirebaseLite.init(this, ${CodeGen.javaStr(p.firebaseUrl)}, ${CodeGen.javaStr(p.firebaseApiKey)}, ${CodeGen.javaStr(p.firebaseBucket)});\n' : '')
       ..writeln('        setContentView(R.layout.${s.name});')
       ..writeln('        _ligar();')
       ..writeln('        _aoAbrir();')

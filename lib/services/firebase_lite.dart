@@ -1,4 +1,4 @@
-/// FirebaseLite.java: Firebase (Realtime Database e Auth) pelo REST, sem biblioteca, com as mesmas classes que o
+/// FirebaseLite.java: Firebase (Realtime Database, Auth e Storage) pelo REST, sem biblioteca, com as mesmas classes que o
 /// Sketchware usa. Vai junto no app gerado quando uma tela tem componente Firebase.
 library;
 
@@ -9,10 +9,14 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLConnection;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,8 +36,28 @@ public final class FirebaseLite {
 
     static String dbUrl = "";
     static String apiKey = "";
+    static String bucket = "";
     static SharedPreferences prefs;
     static final Handler ui = new Handler(Looper.getMainLooper());
+
+    /** Chamado no onCreate de cada tela (com o bucket do Storage). */
+    public static void init(Context c, String url, String key, String storageBucket) {
+        init(c, url, key);
+        String b = storageBucket == null ? "" : storageBucket.trim();
+        if (b.startsWith("gs://")) b = b.substring(5);
+        while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
+        bucket = b;
+    }
+
+    /** Bucket do Storage: o configurado ou, sem ele, o padrão do projeto (nome-do-projeto.appspot.com). */
+    static String bucket() {
+        if (!bucket.isEmpty()) return bucket;
+        String h = dbUrl.replaceFirst("^https?://", "");
+        int dot = h.indexOf('.');
+        String id = dot > 0 ? h.substring(0, dot) : h;
+        if (id.endsWith("-default-rtdb")) id = id.substring(0, id.length() - "-default-rtdb".length());
+        return id + ".appspot.com";
+    }
 
     /** Chamado no onCreate de cada tela. */
     public static void init(Context c, String url, String key) {
@@ -585,13 +609,16 @@ public final class FirebaseLite {
 
     // ------------------------------------------------------------------ Authentication
     public static class FirebaseUser {
-        private final String uid, email;
-        private final boolean anonymous;
+        private final String uid, email, name, photo;
+        private final boolean anonymous, verified;
 
-        FirebaseUser(String uid, String email, boolean anonymous) {
+        FirebaseUser(String uid, String email, boolean anonymous, String name, String photo, boolean verified) {
             this.uid = uid;
             this.email = email;
             this.anonymous = anonymous;
+            this.name = name;
+            this.photo = photo;
+            this.verified = verified;
         }
 
         public String getUid() {
@@ -604,6 +631,38 @@ public final class FirebaseLite {
 
         public boolean isAnonymous() {
             return anonymous;
+        }
+
+        public String getDisplayName() {
+            return name;
+        }
+
+        public String getPhotoUrl() {
+            return photo;
+        }
+
+        public boolean isEmailVerified() {
+            return verified;
+        }
+
+        public Task<Void> sendEmailVerification() {
+            return FirebaseAuth.getInstance().sendEmailVerification();
+        }
+
+        public Task<Void> updateEmail(String email) {
+            return FirebaseAuth.getInstance().updateEmail(email);
+        }
+
+        public Task<Void> updatePassword(String password) {
+            return FirebaseAuth.getInstance().updatePassword(password);
+        }
+
+        public Task<Void> delete() {
+            return FirebaseAuth.getInstance().deleteUser();
+        }
+
+        public Task<Void> reload() {
+            return FirebaseAuth.getInstance().reloadUser();
         }
     }
 
@@ -632,7 +691,7 @@ public final class FirebaseLite {
 
         public FirebaseUser getCurrentUser() {
             String uid = get("uid");
-            return uid.isEmpty() ? null : new FirebaseUser(uid, get("email"), "1".equals(get("anon")));
+            return uid.isEmpty() ? null : new FirebaseUser(uid, get("email"), "1".equals(get("anon")), get("name"), get("photo"), "1".equals(get("verified")));
         }
 
         /** Token para o banco (renova sozinho quando vence). Rodar fora da tela principal. */
@@ -668,6 +727,9 @@ public final class FirebaseLite {
                                 .putString("uid", j.optString("localId"))
                                 .putString("email", j.optString("email"))
                                 .putString("anon", anon ? "1" : "0")
+                                .putString("name", j.optString("displayName"))
+                                .putString("photo", j.optString("profilePicture", j.optString("photoUrl")))
+                                .putString("verified", "0")
                                 .putString("token", j.optString("idToken"))
                                 .putString("refresh", j.optString("refreshToken"))
                                 .putLong("exp", System.currentTimeMillis() + 1000L * j.optLong("expiresIn", 3600))
@@ -722,8 +784,331 @@ public final class FirebaseLite {
             return t;
         }
 
+        /** Pedido para a conta que entrou (precisa de idToken). save = guardar o que voltou (e-mail, nome, tokens novos). */
+        private Task<Void> userCall(final String action, final JSONObject body, final boolean save) {
+            final Task<Void> t = new Task<>();
+            background(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (apiKey.isEmpty()) throw new Exception("Configure a chave da web (API key) do Firebase nas configurações do app");
+                        String tk = token();
+                        if (tk == null || tk.isEmpty()) throw new Exception("Entre na conta primeiro");
+                        body.put("idToken", tk);
+                        if (save) body.put("returnSecureToken", true);
+                        JSONObject j = new JSONObject(http("POST", "https://identitytoolkit.googleapis.com/v1/accounts:" + action + "?key=" + apiKey, body.toString(), null));
+                        if ("delete".equals(action)) {
+                            signOut();
+                        } else if ("lookup".equals(action)) {
+                            JSONArray us = j.optJSONArray("users");
+                            JSONObject u = us != null && us.length() > 0 ? us.getJSONObject(0) : new JSONObject();
+                            prefs.edit()
+                                    .putString("email", u.optString("email", get("email")))
+                                    .putString("name", u.optString("displayName"))
+                                    .putString("photo", u.optString("photoUrl"))
+                                    .putString("verified", u.optBoolean("emailVerified") ? "1" : "0")
+                                    .apply();
+                        } else if (save) {
+                            SharedPreferences.Editor e = prefs.edit();
+                            if (j.has("email")) e.putString("email", j.optString("email"));
+                            if (j.has("displayName")) e.putString("name", j.optString("displayName"));
+                            if (j.has("photoUrl")) e.putString("photo", j.optString("photoUrl"));
+                            if (j.has("emailVerified")) e.putString("verified", j.optBoolean("emailVerified") ? "1" : "0");
+                            if (!j.optString("idToken").isEmpty()) {
+                                e.putString("token", j.optString("idToken"))
+                                        .putString("refresh", j.optString("refreshToken", get("refresh")))
+                                        .putLong("exp", System.currentTimeMillis() + 1000L * j.optLong("expiresIn", 3600));
+                            }
+                            e.apply();
+                        }
+                        t.finish(null, null);
+                    } catch (Exception e) {
+                        t.finish(null, e);
+                    }
+                }
+            });
+            return t;
+        }
+
+        public Task<Void> sendEmailVerification() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("requestType", "VERIFY_EMAIL");
+            } catch (Exception ignored) {
+            }
+            return userCall("sendOobCode", o, false);
+        }
+
+        public Task<Void> updateEmail(String email) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("email", email);
+            } catch (Exception ignored) {
+            }
+            return userCall("update", o, true);
+        }
+
+        public Task<Void> updatePassword(String password) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("password", password);
+            } catch (Exception ignored) {
+            }
+            return userCall("update", o, true);
+        }
+
+        /** Muda o nome e a foto (url) do usuário; texto vazio = não mudar. */
+        public Task<Void> updateProfile(String name, String photoUrl) {
+            JSONObject o = new JSONObject();
+            try {
+                if (name != null && !name.isEmpty()) o.put("displayName", name);
+                if (photoUrl != null && !photoUrl.isEmpty()) o.put("photoUrl", photoUrl);
+            } catch (Exception ignored) {
+            }
+            return userCall("update", o, true);
+        }
+
+        public Task<Void> deleteUser() {
+            return userCall("delete", new JSONObject(), false);
+        }
+
+        /** Busca de novo os dados da conta (e-mail verificado, nome, foto). */
+        public Task<Void> reloadUser() {
+            return userCall("lookup", new JSONObject(), false);
+        }
+
         public void signOut() {
             if (prefs != null) prefs.edit().clear().apply();
+        }
+    }
+
+    // ------------------------------------------------------------------ Storage (arquivos)
+    public static class FirebaseStorage {
+        private static final FirebaseStorage instance = new FirebaseStorage();
+
+        public static FirebaseStorage getInstance() {
+            return instance;
+        }
+
+        public StorageReference getReference(String path) {
+            return new StorageReference(path);
+        }
+    }
+
+    /** Pasta do Firebase Storage: enviar, baixar e apagar arquivos, com os eventos do Sketchware. */
+    public static class StorageReference {
+        public interface Listener {
+            void onUploadProgress(double progressValue);
+
+            void onDownloadProgress(double progressValue);
+
+            void onUploadSuccess(String downloadUrl);
+
+            void onDownloadSuccess(double totalByteCount);
+
+            void onDeleteSuccess();
+
+            void onFailure(String message);
+        }
+
+        private final String folder;
+        private Listener listener;
+
+        public StorageReference(String path) {
+            String f = path == null ? "" : path.trim();
+            while (f.startsWith("/")) f = f.substring(1);
+            while (f.endsWith("/")) f = f.substring(0, f.length() - 1);
+            folder = f;
+        }
+
+        public void setListener(Listener l) {
+            listener = l;
+        }
+
+        private static String enc(String s) throws Exception {
+            return URLEncoder.encode(s, "UTF-8").replace("+", "%20");
+        }
+
+        private static String base() {
+            return "https://firebasestorage.googleapis.com/v0/b/" + bucket() + "/o";
+        }
+
+        private static HttpURLConnection open(String url, String method) throws Exception {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod(method);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(60000);
+            String tk = FirebaseAuth.getInstance().token();
+            if (tk != null && !tk.isEmpty() && url.startsWith("https://firebasestorage.googleapis.com/")) {
+                c.setRequestProperty("Authorization", "Firebase " + tk);
+            }
+            return c;
+        }
+
+        private static String read(HttpURLConnection c) throws Exception {
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (in != null) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close();
+            }
+            String text = out.toString("UTF-8");
+            if (code >= 400) throw new Exception(errorOf(text, code));
+            return text;
+        }
+
+        private void fail(final Exception e) {
+            ui.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (listener != null) listener.onFailure(e.getMessage() == null ? e.toString() : e.getMessage());
+                }
+            });
+        }
+
+        private void progress(final boolean up, final double p) {
+            ui.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (listener == null) return;
+                    if (up) listener.onUploadProgress(p);
+                    else listener.onDownloadProgress(p);
+                }
+            });
+        }
+
+        /** Nome do arquivo no Storage a partir da url de download (ou do caminho dentro da pasta). */
+        private String objectOf(String url) throws Exception {
+            String u = url == null ? "" : url.trim();
+            int o = u.indexOf("/o/");
+            if (o >= 0) {
+                String n = u.substring(o + 3);
+                int q = n.indexOf('?');
+                if (q >= 0) n = n.substring(0, q);
+                return java.net.URLDecoder.decode(n, "UTF-8");
+            }
+            if (u.startsWith("gs://")) {
+                u = u.substring(5);
+                int sl = u.indexOf('/');
+                return sl >= 0 ? u.substring(sl + 1) : "";
+            }
+            return folder.isEmpty() ? u : folder + "/" + u;
+        }
+
+        /** Envia o arquivo do aparelho [path] com o nome [name] para esta pasta. */
+        public void upload(final String path, final String name) {
+            background(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        File f = new File(path);
+                        if (!f.isFile()) throw new Exception("Arquivo não encontrado: " + path);
+                        String obj = folder.isEmpty() ? name : folder + "/" + name;
+                        HttpURLConnection c = open(base() + "?uploadType=media&name=" + enc(obj), "POST");
+                        String type = URLConnection.guessContentTypeFromName(name);
+                        c.setRequestProperty("Content-Type", type == null ? "application/octet-stream" : type);
+                        c.setDoOutput(true);
+                        long total = f.length();
+                        c.setFixedLengthStreamingMode(total);
+                        OutputStream out = c.getOutputStream();
+                        InputStream in = new FileInputStream(f);
+                        byte[] buf = new byte[16384];
+                        long sent = 0;
+                        int n, last = -1;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                            sent += n;
+                            int pc = total == 0 ? 100 : (int) (sent * 100 / total);
+                            if (pc != last) {
+                                last = pc;
+                                progress(true, pc);
+                            }
+                        }
+                        in.close();
+                        out.close();
+                        JSONObject j = new JSONObject(read(c));
+                        String tokens = j.optString("downloadTokens");
+                        int comma = tokens.indexOf(',');
+                        if (comma >= 0) tokens = tokens.substring(0, comma);
+                        final String link = base() + "/" + enc(j.optString("name", obj)) + "?alt=media" + (tokens.isEmpty() ? "" : "&token=" + tokens);
+                        ui.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (listener != null) listener.onUploadSuccess(link);
+                            }
+                        });
+                    } catch (Exception e) {
+                        fail(e);
+                    }
+                }
+            });
+        }
+
+        /** Baixa o arquivo da [url] para o caminho [path] do aparelho. */
+        public void download(final String url, final String path) {
+            background(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String u = url == null ? "" : url.trim();
+                        if (!u.startsWith("http")) u = base() + "/" + enc(objectOf(u)) + "?alt=media";
+                        HttpURLConnection c = open(u, "GET");
+                        int code = c.getResponseCode();
+                        if (code >= 400) read(c);
+                        long total = c.getContentLength();
+                        File f = new File(path);
+                        if (f.getParentFile() != null) f.getParentFile().mkdirs();
+                        InputStream in = c.getInputStream();
+                        OutputStream out = new FileOutputStream(f);
+                        byte[] buf = new byte[16384];
+                        long got = 0;
+                        int n, last = -1;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                            got += n;
+                            int pc = total <= 0 ? -1 : (int) (got * 100 / total);
+                            if (pc >= 0 && pc != last) {
+                                last = pc;
+                                progress(false, pc);
+                            }
+                        }
+                        in.close();
+                        out.close();
+                        final double size = got;
+                        ui.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (listener != null) listener.onDownloadSuccess(size);
+                            }
+                        });
+                    } catch (Exception e) {
+                        fail(e);
+                    }
+                }
+            });
+        }
+
+        /** Apaga o arquivo da [url] (ou o nome dentro desta pasta). */
+        public void delete(final String url) {
+            background(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        read(open(base() + "/" + enc(objectOf(url)), "DELETE"));
+                        ui.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (listener != null) listener.onDeleteSuccess();
+                            }
+                        });
+                    } catch (Exception e) {
+                        fail(e);
+                    }
+                }
+            });
         }
     }
 }

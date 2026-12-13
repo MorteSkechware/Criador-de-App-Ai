@@ -483,6 +483,10 @@ APP COMPLETO (obrigatório):
   numa chave do listMap (ex.: "capa": "filme_1") com setImageIdentifier(args [id da imagem no item, "=getAtListMap(position, capa, filmes)"])
   no bindItem. Cada item da lista tem a sua foto. Fora isso, nada de sons ou fontes que o projeto não tem,
   e nada de bibliotecas de fora (Glide, OkHttp, Picasso, Firebase do Google…). JSON: _jsonListMap/_listMapJson ou Gson.
+- Online (só se o pedido pedir login, banco ou arquivos na nuvem): componentes "firebase" (banco, extra = caminho),
+  "firebaseAuth" (login, verificação de e-mail, mudar nome/senha, apagar conta) e "firebaseStorage" (enviar/baixar
+  arquivos, extra = pasta). Eles funcionam sem biblioteca; os eventos vão em logic com target = nome do componente
+  (ex.: onSignInUserComplete, onUploadSuccess com =arg:downloadUrl, onFailure com =arg:message).
 - VISUAL CAPRICHADO: cartões com "card" (fundo branco, cantos arredondados) contendo image (height 140 a 200) e textos
   (título bold 16, preço/subtítulo 13 com cor); fundo da tela levemente cinza (background "#F5F5F5"); espaçamento 8/16;
   foto de perfil com circleImage. Carrossel (banners, destaques, "em alta"): recycler com itemLayout de um card de

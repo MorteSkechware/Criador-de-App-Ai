@@ -1010,6 +1010,7 @@ class _VarsPageState extends State<VarsPage> {
         VarKind.filePicker => Icons.description_outlined,
         VarKind.firebase => Icons.cloud_outlined,
         VarKind.firebaseAuth => Icons.person_outline,
+        VarKind.firebaseStorage => Icons.cloud_upload_outlined,
         VarKind.custom => Icons.code,
         VarKind.boolean => Icons.toggle_on_outlined,
         VarKind.number => Icons.pin_outlined,
@@ -1099,7 +1100,7 @@ class _VarsPageState extends State<VarsPage> {
             ),
             const SizedBox(height: 10),
             TextField(controller: name, decoration: InputDecoration(labelText: 'Nome', errorText: err)),
-            if (kind == VarKind.file || kind == VarKind.custom || kind == VarKind.filePicker || kind == VarKind.firebase) ...[
+            if (kind == VarKind.file || kind == VarKind.custom || kind == VarKind.filePicker || kind == VarKind.firebase || kind == VarKind.firebaseStorage) ...[
               const SizedBox(height: 10),
               TextField(
                 controller: extra,
@@ -1108,6 +1109,7 @@ class _VarsPageState extends State<VarsPage> {
                     VarKind.file => 'Nome do arquivo de dados',
                     VarKind.filePicker => 'Tipo de arquivo (ex.: image/*, audio/*; vazio = qualquer)',
                     VarKind.firebase => 'Caminho no banco (ex.: usuarios)',
+                    VarKind.firebaseStorage => 'Pasta dos arquivos (ex.: fotos)',
                     _ => 'Declaração (ex.: private int x = 0)',
                   },
                 ),

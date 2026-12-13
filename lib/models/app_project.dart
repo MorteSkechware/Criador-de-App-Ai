@@ -955,6 +955,7 @@ class AppProject {
     this.manifestApp = '',
     this.firebaseUrl = '',
     this.firebaseApiKey = '',
+    this.firebaseBucket = '',
   }) : customBlocks = customBlocks ?? [],
        fonts = fonts ?? {},
        assets = assets ?? {},
@@ -1002,6 +1003,9 @@ class AppProject {
   /// e a chave da web (Web API Key) para o login. Vão dentro do APK, como no Sketchware.
   String firebaseUrl;
   String firebaseApiKey;
+
+  /// Bucket do Firebase Storage (ex.: meuapp.appspot.com); vazio = o padrão do projeto.
+  String firebaseBucket;
 
   /// Primeiro número dado a um projeto (igual ao Sketchware).
   static const firstNumber = 601;
@@ -1171,6 +1175,7 @@ class AppProject {
       manifestApp: '${j['manifestApp'] ?? ''}',
       firebaseUrl: '${j['firebaseUrl'] ?? ''}'.trim(),
       firebaseApiKey: '${j['firebaseApiKey'] ?? ''}'.trim(),
+      firebaseBucket: '${j['firebaseBucket'] ?? ''}'.trim(),
     );
     if (!p.screens.any((s) => s.name == 'main')) {
       p.screens.insert(0, AppScreen(name: 'main', title: p.name));
@@ -1207,6 +1212,7 @@ class AppProject {
     if (manifestApp.trim().isNotEmpty) 'manifestApp': manifestApp,
     if (firebaseUrl.isNotEmpty) 'firebaseUrl': firebaseUrl,
     if (firebaseApiKey.isNotEmpty) 'firebaseApiKey': firebaseApiKey,
+    if (firebaseBucket.isNotEmpty) 'firebaseBucket': firebaseBucket,
   };
 
   AppProject duplicate() => AppProject.fromJson({...toJson(), 'id': newId(), 'name': '$name (cópia)', 'packageName': '$packageName.copia'});
