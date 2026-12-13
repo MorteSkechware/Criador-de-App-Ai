@@ -30,6 +30,20 @@ LIÇÕES DE UM APP REAL (AI.Senix, chat com IA feito no Sketchware Pro):
 - Endereço do servidor e chave de API NUNCA ficam no código de exemplo: use uma variável de texto (ex.: url_api) com
   "https://SEU-SERVIDOR/api/chat" e diga no summary onde trocar.''';
 
+  /// Lições dos apps de token que o Daniel fez com o próprio Criador (Gerador, Tradutor, Token Reader, JWT Decoder).
+  static const toolLessons = '''
+LIÇÕES DE APPS DE FERRAMENTA FEITOS NO CRIADOR (gerador/leitor de token):
+- Texto aleatório seguro: um bloco de código (addSourceDirectly) com java.security.SecureRandom sorteando de uma string de
+  caracteres, guardando numa variável de texto; depois setText(campo, =var). Valide o tamanho (toNumber de getText, > 0).
+- Botão Copiar: só copie se o campo não estiver vazio ou com o texto inicial; copyToClipboard(getText(campo)) + doToast.
+- Decodificar JWT/Base64: separe por "." e decodifique cada parte com android.util.Base64.decode(parte,
+  Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING) dentro de try/catch; mostre "--- Parte N ---" e o texto UTF-8.
+  Token aleatório (sem pontos e sem Base64) NÃO tem texto escondido: diga "não é um JWT" em vez de mostrar lixo.
+- Ler JSON digitado: tryCatch com strToMap(getText(campo), mapa); no catch, doToast("JSON inválido").
+- Histórico: cada resultado vira mapa (mapCreateNew/mapPut) somado à lista (addMapToList), salvo com
+  fileSetData(dados, chave, =listMapToStr(lista)); tela "historico" separada (intentSetScreen + startActivity) com recycler,
+  botão Limpar (clear lista, fileRemoveData, recyclerRefresh) e Voltar (finishActivity). Tocar num item repõe o resultado.''';
+
   /// O AI.Senix resumido no formato createApp (2 telas + 2 Custom Views, lógica toda em blocos).
   static const Map<String, dynamic> chatApp = {
     'summary': 'Chat com IA: lista de conversas salvas e tela de chat que manda a mensagem para um servidor.',
@@ -508,7 +522,7 @@ LIÇÕES DE UM APP REAL (AI.Senix, chat com IA feito no Sketchware Pro):
 
   /// Texto que vai no prompt da IA (lições + o exemplo em JSON compacto).
   static String get forPrompt =>
-      '$lessons\n'
+      '$lessons\n$toolLessons\n'
       'EXEMPLO COMPLETO no formato da resposta (siga a organização, não copie o tema; adapte ao pedido):\n'
       '${jsonEncode(chatApp)}';
 }

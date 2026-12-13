@@ -24,5 +24,7 @@ void main() {
     final txt = AiExamples.forPrompt;
     expect(txt, isNot(matches(RegExp(r'sk-[A-Za-z0-9]{8}|AIza|paxsenix|eu5\.org|serv00'))));
     expect(AiService.debugRules(AiTask.createApp), contains('AI.Senix'));
+    expect(txt, contains('SecureRandom'));
+    expect(txt, contains('não é um JWT'));
   });
 }
