@@ -42,7 +42,11 @@ LIÇÕES DE APPS DE FERRAMENTA FEITOS NO CRIADOR (gerador/leitor de token):
 - Ler JSON digitado: tryCatch com strToMap(getText(campo), mapa); no catch, doToast("JSON inválido").
 - Histórico: cada resultado vira mapa (mapCreateNew/mapPut) somado à lista (addMapToList), salvo com
   fileSetData(dados, chave, =listMapToStr(lista)); tela "historico" separada (intentSetScreen + startActivity) com recycler,
-  botão Limpar (clear lista, fileRemoveData, recyclerRefresh) e Voltar (finishActivity). Tocar num item repõe o resultado.''';
+  botão Limpar (clear lista, fileRemoveData, recyclerRefresh) e Voltar (finishActivity). Tocar num item repõe o resultado.
+- Cadastro (ex.: tokens de bots do BotFather): lista + tela "detalhe". Botão Novo abre detalhe sem extra; tocar num item
+  manda intentPutExtra(intent, "pos", toString(position)). No detalhe: se houver "pos", preencha os campos com
+  getAtListMap(toNumber(pos), chave, lista); Salvar faz setListMap (editar) ou addMapToList (novo), salva com fileSetData e
+  finishActivity; Excluir remove o item e salva; a lista recarrega no onResume. Token de bot é segredo: nunca no código.''';
 
   /// O AI.Senix resumido no formato createApp (2 telas + 2 Custom Views, lógica toda em blocos).
   static const Map<String, dynamic> chatApp = {
