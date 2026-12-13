@@ -512,7 +512,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Blocos (peças de encaixar)'));
     await settle(t);
-    await t.tap(find.byKey(const ValueKey('cat:Componentes')));
+    await t.tap(find.byKey(const ValueKey('cat:Componentes')).last);
     await settle(t);
     await t.tap(find.text('mensagem rápida'));
     await settle(t);
@@ -539,7 +539,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Blocos (peças de encaixar)'));
     await settle(t);
-    await t.tap(find.byKey(const ValueKey('cat:Meus blocos')));
+    await t.tap(find.byKey(const ValueKey('cat:Meus blocos')).last);
     await settle(t);
     await t.tap(find.text('Novo bloco'));
     await settle(t);
@@ -646,7 +646,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Blocos (peças de encaixar)'));
     await settle(t);
-    await t.tap(find.byKey(const ValueKey('cat:More Blocks')));
+    await t.tap(find.byKey(const ValueKey('cat:More Blocks')).last);
     await settle(t);
     expect(find.byType(BlockView), findsWidgets);
     expect(t.takeException(), isNull);
@@ -662,12 +662,12 @@ void main() {
     await t.pumpWidget(MaterialApp(
         home: Scaffold(body: BlockPalette(screen: sc, project: p, reporter: true, args: moreBlockArgs(f), onPick: (_) {}))));
     await settle(t);
-    await t.tap(find.byKey(const ValueKey('cat:More Blocks')));
+    await t.tap(find.byKey(const ValueKey('cat:More Blocks')).last);
     await settle(t);
     expect(find.text('dobro'), findsOneWidget);
     await t.pumpWidget(MaterialApp(home: Scaffold(body: BlockPalette(screen: sc, project: p, args: moreBlockArgs(f), onPick: (_) {}))));
     await settle(t);
-    await t.tap(find.byKey(const ValueKey('cat:More Blocks')));
+    await t.tap(find.byKey(const ValueKey('cat:More Blocks')).last);
     await settle(t);
     expect(find.text('devolver'), findsOneWidget);
     // corpo: devolver x * 2; uso: mensagem com dobro de 21
@@ -711,7 +711,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Blocos (peças de encaixar)'));
     await settle(t);
-    await t.tap(find.byKey(const ValueKey('cat:Coleção')));
+    await t.tap(find.byKey(const ValueKey('cat:Coleção')).last);
     await settle(t);
     expect(find.text('meu aviso'), findsOneWidget);
     await t.tap(find.byType(BlockView).last);
@@ -727,7 +727,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Blocos (peças de encaixar)'));
     await settle(t);
-    await t.enterText(find.widgetWithText(TextField, 'Buscar…'), 'arquivo');
+    await t.enterText(find.widgetWithText(TextField, 'Buscar…').last, 'arquivo');
     await settle(t);
     expect(find.byType(BlockView), findsWidgets);
     expect(t.takeException(), isNull);
@@ -746,11 +746,15 @@ void main() {
     await settle(t);
     await t.tap(find.textContaining('onCreate').first);
     await settle(t);
-    // botão da peça abre a paleta embaixo
+    // a paleta já vem aberta à direita; o botão fecha e abre de novo
+    expect(find.byType(BlockPalette), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('paletteFab')));
+    await settle(t);
+    expect(find.byType(BlockPalette), findsNothing);
     await t.tap(find.byKey(const ValueKey('paletteFab')));
     await settle(t);
     expect(find.byType(BlockPalette), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('cat:Controle')));
+    await t.tap(find.byKey(const ValueKey('cat:Controle')).last);
     await settle(t);
     // segura e arrasta um bloco da paleta até o fim da pilha
     final from = find.descendant(of: find.byType(BlockPalette), matching: find.byType(BlockView)).first;
@@ -803,17 +807,17 @@ void main() {
     await settle(t);
     await t.pageBack();
     await settle(t);
-    await t.tap(find.byKey(const ValueKey('cat:Variáveis')));
+    await t.tap(find.byKey(const ValueKey('cat:Variáveis')).last);
     await settle(t);
     final before = sc.vars.length;
-    await t.tap(find.byKey(const ValueKey('addVar')));
+    await t.tap(find.byKey(const ValueKey('addVar')).last);
     await settle(t);
     await t.enterText(find.byType(TextField).last, 'pontos');
     await t.tap(find.text('Adicionar'));
     await settle(t);
     expect(sc.vars.length, before + 1);
     expect(sc.vars.last.kind, VarKind.number);
-    await t.tap(find.text('Adicionar variável personalizada'));
+    await t.tap(find.text('Personalizada')); // paleta lateral (nome curto)
     await settle(t);
     final dlg = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
     await t.enterText(dlg.at(1), 'File');

@@ -47,6 +47,9 @@ void main() {
       home: EventBlocksPage(project: p, screen: s, title: 'Ao tocar em botao1', actions: acts, onChanged: () {}),
     ));
     await t.pumpAndSettle();
+    // a paleta abre à direita; fecha para testar só a área de blocos
+    await t.tap(find.byKey(const ValueKey('paletteFab')));
+    await t.pumpAndSettle();
   }
 
   /// Segura a peça e arrasta até [to] (como o dedo no celular).
@@ -128,8 +131,8 @@ void main() {
   });
 
   group('campos das peças direto na área (como no Sketchware)', () {
-    Future<void> openWith(WidgetTester t, List<AppAction> list) async {
-      t.view.physicalSize = const Size(1080, 2400);
+    Future<void> openWith(WidgetTester t, List<AppAction> list, {double width = 1080}) async {
+      t.view.physicalSize = Size(width, 2400);
       t.view.devicePixelRatio = 2.75;
       addTearDown(t.view.reset);
       p = appTemplates.first.build('Campos');
@@ -138,6 +141,8 @@ void main() {
       await t.pumpWidget(MaterialApp(
         home: EventBlocksPage(project: p, screen: s, title: 'Ao tocar em botao1', actions: acts, onChanged: () {}),
       ));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('paletteFab')));
       await t.pumpAndSettle();
     }
 
@@ -221,10 +226,12 @@ void main() {
       expect(acts[0].block!.params[1], isA<Block>());
     });
 
-    testWidgets('paleta embaixo mostra as peças de valor e arrastar uma até o campo encaixa', (t) async {
-      await openWith(t, [_toast('AAA')]);
+    testWidgets('paleta à direita mostra as peças de valor e arrastar uma até o campo encaixa', (t) async {
+      // tela larga: a pilha e a paleta lado a lado sem cobrir o campo
+      await openWith(t, [_toast('AAA')], width: 1800);
       await t.tap(find.byKey(const ValueKey('paletteFab')));
       await t.pumpAndSettle();
+      expect(find.byType(BlockPalette), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('cat:Operadores')));
       await t.pumpAndSettle();
       final from = find.descendant(of: find.byType(BlockPalette), matching: find.text('juntar'));

@@ -30,15 +30,16 @@ class BlockDef {
 /// Operação interna: grupo de blocos vindo da coleção (a paleta devolve, o editor desfaz o grupo).
 const collectionGroupOp = '__colecao';
 
+// mesma ordem da paleta do Sketchware Pro: Variable, List, Control, Operator, Math, File, View, Component
 const blockCategories = <String, int>{
-  'Controle': 0xFFE1A92A,
   'Variáveis': 0xFFEE7D16,
   'Listas': 0xFFCC5B22,
+  'Controle': 0xFFE1A92A,
   'Operadores': 0xFF5CB722,
   'Matemática': 0xFF23B9A9,
+  'Arquivos': 0xFFA1887F,
   'Views': 0xFF4A6CD4,
   'Componentes': 0xFF2CA5E2,
-  'Arquivos': 0xFFA1887F,
   'Internet': 0xFF00897B,
 };
 

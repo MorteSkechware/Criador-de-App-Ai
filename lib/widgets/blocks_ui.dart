@@ -369,6 +369,7 @@ class BlockPalette extends StatefulWidget {
     this.args = const [],
     this.project,
     this.docked = false,
+    this.side = false,
     this.onEditCollection,
     this.onVarsChanged,
   });
@@ -377,6 +378,9 @@ class BlockPalette extends StatefulWidget {
   final List<String> args;
   final AppProject? project;
   final bool docked;
+
+  /// Paleta estreita na lateral (como no Sketchware Pro): categorias e peças menores.
+  final bool side;
   final ValueChanged<Block> onPick;
   final VoidCallback? onEditCollection;
 
@@ -466,27 +470,37 @@ class _PaletteState extends State<BlockPalette> {
       widget.onVarsChanged?.call();
     }
 
+    final small = widget.side
+        ? FilledButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            minimumSize: const Size(0, 30),
+          )
+        : null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      padding: EdgeInsets.fromLTRB(widget.side ? 6 : 12, 6, widget.side ? 6 : 12, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         FilledButton.tonal(
+          style: small,
           key: ValueKey(lists ? 'addList' : 'addVar'),
           onPressed: () async {
             if (await addVarDialog(context, widget.screen, kinds, title: lists ? 'Nova lista' : 'Nova variável')) changed();
           },
-          child: Text(lists ? 'Adicionar lista' : 'Adicionar variável'),
+          child: Text(lists ? 'Adicionar lista' : 'Adicionar variável', maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
         if (!lists) ...[
           const SizedBox(height: 4),
           FilledButton.tonal(
+            style: small,
             onPressed: () async {
               if (await addVarDialog(context, widget.screen, const [VarKind.custom], title: 'Variável personalizada')) changed();
             },
-            child: const Text('Adicionar variável personalizada'),
+            child: Text(widget.side ? 'Personalizada' : 'Adicionar variável personalizada'),
           ),
         ],
         const SizedBox(height: 4),
         FilledButton.tonal(
+          style: small,
           onPressed: mine.isEmpty
               ? null
               : () async {
@@ -505,7 +519,7 @@ class _PaletteState extends State<BlockPalette> {
                     changed();
                   }
                 },
-          child: Text(lists ? 'Remover lista' : 'Remover variável'),
+          child: Text(lists ? 'Remover lista' : 'Remover variável', maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
         if (mine.isNotEmpty)
           Padding(
@@ -610,15 +624,16 @@ class _PaletteState extends State<BlockPalette> {
         }),
         child: Container(
           color: sel ? color : null,
-          padding: const EdgeInsets.fromLTRB(0, 7, 6, 7),
+          padding: EdgeInsets.fromLTRB(0, widget.side ? 6 : 7, 4, widget.side ? 6 : 7),
           child: Row(children: [
-            Container(width: 4, height: 20, color: color),
-            const SizedBox(width: 8),
+            Container(width: 4, height: widget.side ? 18 : 20, color: color),
+            SizedBox(width: widget.side ? 5 : 8),
             Expanded(
               child: Text(c,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, color: sel ? Colors.white : cs.onSurface, fontWeight: sel ? FontWeight.w600 : null)),
+                  style: TextStyle(
+                      fontSize: widget.side ? 11 : 14, color: sel ? Colors.white : cs.onSurface, fontWeight: sel ? FontWeight.w600 : null)),
             ),
           ]),
         ),
@@ -719,20 +734,20 @@ class _PaletteState extends State<BlockPalette> {
               if (list.isEmpty)
                 Padding(padding: const EdgeInsets.all(20), child: Text(empty()))
               else ...[
-                if (widget.docked && !widget.reporter)
+                if (widget.docked && !widget.reporter && !widget.side)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
                     child: Text('Toque para encaixar no fim · segure e arraste para soltar onde quiser',
                         style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
                   ),
-                for (final (b, ci) in list) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 8, 0), child: item(b, ci)),
+                for (final (b, ci) in list) Padding(padding: EdgeInsets.fromLTRB(widget.side ? 6 : 12, 0, widget.side ? 4 : 8, 0), child: item(b, ci)),
               ],
               if (missing.isNotEmpty) _missingBar(missing),
             ]),
           ),
           // categorias (à direita, como no Sketchware)
           Container(
-            width: 136,
+            width: widget.side ? 96 : 136,
             decoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant))),
             child: ListView(padding: EdgeInsets.zero, children: [
               Padding(
@@ -757,15 +772,26 @@ class _PaletteState extends State<BlockPalette> {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => BlockTranslationPage(project: widget.project)));
                   if (mounted) setState(() {});
                 },
-                child: const Padding(
-                  padding: EdgeInsets.fromLTRB(8, 7, 6, 7),
-                  child: Row(children: [Icon(Icons.translate, size: 16), SizedBox(width: 6), Expanded(child: Text('Tradução', style: TextStyle(fontSize: 14)))]),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 7, 6, 7),
+                  child: Row(children: [
+                    const Icon(Icons.translate, size: 16),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text('Tradução', style: TextStyle(fontSize: widget.side ? 11 : 14))),
+                  ]),
                 ),
               ),
             ]),
           ),
         ]);
 
+    if (widget.side) {
+      // peças menores na lateral, como na paleta do Sketchware Pro
+      return Material(
+        color: cs.surfaceContainer,
+        child: MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(0.8)), child: body(null)),
+      );
+    }
     if (widget.docked) {
       return Material(color: cs.surfaceContainer, child: body(null));
     }

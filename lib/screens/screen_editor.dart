@@ -2961,7 +2961,7 @@ class EventBlocksPage extends StatefulWidget {
 }
 
 class _EventBlocksPageState extends State<EventBlocksPage> {
-  bool _palette = false;
+  bool _palette = true; // como no Sketchware Pro, a paleta já vem aberta à direita
   final _drag = BlockDragController();
   final _canvasKey = GlobalKey();
   final _tc = TransformationController();
@@ -3062,43 +3062,56 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
       ),
       body: BlockDragScope(
         controller: _drag,
-        child: Column(
-          children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  _canvas(),
-                  // botão da peça: abre/fecha a paleta embaixo (como no Sketchware)
-                  Positioned(
-                    right: 16,
-                    bottom: 16,
-                    child: FloatingActionButton(
-                      key: const ValueKey('paletteFab'),
-                      heroTag: 'blocksPalette',
-                      tooltip: _palette ? 'Fechar blocos' : 'Blocos',
-                      onPressed: () => setState(() => _palette = !_palette),
-                      child: Icon(_palette ? Icons.close : Icons.extension),
-                    ),
+        child: LayoutBuilder(
+          builder: (ctx, box) {
+            // paleta à direita, a altura toda (como no LogicEditor do Sketchware Pro)
+            final pw = (box.maxWidth * 0.5).clamp(200.0, 400.0);
+            return Column(
+              children: [
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            _canvas(),
+                            Positioned(
+                              right: 12,
+                              bottom: 12,
+                              child: FloatingActionButton.small(
+                                key: const ValueKey('paletteFab'),
+                                heroTag: 'blocksPalette',
+                                tooltip: _palette ? 'Fechar blocos' : 'Blocos',
+                                onPressed: () => setState(() => _palette = !_palette),
+                                child: Icon(_palette ? Icons.chevron_right : Icons.extension),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_palette)
+                        Container(
+                          width: pw,
+                          decoration: BoxDecoration(border: Border(left: BorderSide(color: Theme.of(ctx).colorScheme.outlineVariant))),
+                          child: BlockPalette(
+                            screen: widget.screen,
+                            project: widget.project,
+                            args: _args,
+                            docked: true,
+                            side: true,
+                            onPick: (b) => addPicked(context, widget.project, widget.screen, widget.actions, b, _changed, args: _args),
+                            onEditCollection: _collection,
+                            onVarsChanged: _changed,
+                          ),
+                        ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-            if (_drag.active != null || _drag.reporter != null)
-              _trash()
-            else if (_palette)
-              SizedBox(
-                height: MediaQuery.sizeOf(context).height * 0.4,
-                child: BlockPalette(
-                  screen: widget.screen,
-                  project: widget.project,
-                  args: _args,
-                  docked: true,
-                  onPick: (b) => addPicked(context, widget.project, widget.screen, widget.actions, b, _changed, args: _args),
-                  onEditCollection: _collection,
-                  onVarsChanged: _changed,
                 ),
-              ),
-          ],
+                if (_drag.active != null || _drag.reporter != null) _trash(),
+              ],
+            );
+          },
         ),
       ),
     );
