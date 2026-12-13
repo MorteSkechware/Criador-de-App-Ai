@@ -287,7 +287,8 @@ class ActionListEditorState extends State<ActionListEditor> {
       },
       child: LongPressDraggable<StackDrag>(
         data: StackDrag(widget.actions, i),
-        delay: const Duration(milliseconds: 280),
+        // como no Sketchware Pro: metade do tempo de toque longo do Android (~200 ms) e a peça já sai
+        delay: const Duration(milliseconds: 200),
         hapticFeedbackOnStart: true,
         dragAnchorStrategy: pointerDragAnchorStrategy,
         onDragStarted: () => dc.start(StackDrag(widget.actions, i), _downAt, grab: _grab),
@@ -328,7 +329,8 @@ class ActionListEditorState extends State<ActionListEditor> {
     if (dc.active == null) return;
     final moved = dc.moved;
     dc.end();
-    if (!moved && mounted && i < widget.actions.length) _pieceMenu(i, _downAt);
+    // no Sketchware Pro não há menu: soltar sem mexer devolve a peça; excluir/duplicar/coleção ficam no menu de cima
+    if (!moved && !widget.clean && mounted && i < widget.actions.length) _pieceMenu(i, _downAt);
   }
 
   Widget _inner(List<AppAction> l) => Padding(
@@ -342,6 +344,7 @@ class ActionListEditorState extends State<ActionListEditor> {
       depth: widget.depth + 1,
       args: _args,
       preview: widget.preview,
+      clean: widget.clean,
     ),
   );
 

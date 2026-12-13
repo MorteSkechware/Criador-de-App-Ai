@@ -98,26 +98,42 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     await g.moveBy(const Offset(0, 30));
     await t.pump();
-    expect(find.text('Solte aqui para apagar'), findsOneWidget);
-    await g.moveTo(t.getCenter(find.text('Solte aqui para apagar')));
+    expect(find.byKey(const ValueKey('topMenu:delete')), findsOneWidget);
+    await g.moveTo(t.getCenter(find.byKey(const ValueKey('topMenu:delete'))));
     await t.pump();
     await g.moveBy(const Offset(1, 1));
     await t.pump();
     await g.up();
     await t.pumpAndSettle();
     expect(acts.map(_txt), ['AAA']);
-    expect(find.text('Solte aqui para apagar'), findsNothing);
+    expect(find.byKey(const ValueKey('topMenu:delete')), findsNothing);
   });
 
-  testWidgets('segurar sem mexer abre o menu da peça e não move nada', (t) async {
+  testWidgets('segurar sem mexer não move nada (sem menu, como no Sketchware Pro)', (t) async {
     await open(t);
     final g = await t.startGesture(t.getCenter(find.textContaining('BBB').first));
     await t.pump(const Duration(milliseconds: 400));
     await g.up();
     await t.pumpAndSettle();
-    expect(find.text('Duplicar'), findsOneWidget);
+    expect(find.text('Duplicar'), findsNothing);
     expect(acts.map(_txt), ['AAA', 'BBB', 'CCC']);
     expect(s.looseBlocks['Ao tocar em botao1'] ?? const [], isEmpty);
+  });
+
+  testWidgets('menu de cima: duplicar deixa uma cópia solta', (t) async {
+    await open(t);
+    final g = await t.startGesture(t.getCenter(find.textContaining('CCC').first));
+    await t.pump(const Duration(milliseconds: 400));
+    await g.moveBy(const Offset(0, 30));
+    await t.pump();
+    await g.moveTo(t.getCenter(find.byKey(const ValueKey('topMenu:copy'))));
+    await t.pump();
+    await g.moveBy(const Offset(1, 1));
+    await t.pump();
+    await g.up();
+    await t.pumpAndSettle();
+    expect(acts.map(_txt), ['AAA', 'BBB', 'CCC']);
+    expect(s.looseBlocks['Ao tocar em botao1'], hasLength(1));
   });
 
   testWidgets('desfazer volta a pilha solta para o lugar', (t) async {
@@ -200,15 +216,15 @@ void main() {
       await t.pump(const Duration(milliseconds: 400));
       await g.moveBy(const Offset(0, 30));
       await t.pump();
-      expect(find.text('Solte aqui para apagar'), findsOneWidget);
-      await g.moveTo(t.getCenter(find.text('Solte aqui para apagar')));
+      expect(find.byKey(const ValueKey('topMenu:delete')), findsOneWidget);
+      await g.moveTo(t.getCenter(find.byKey(const ValueKey('topMenu:delete'))));
       await t.pump();
       await g.moveBy(const Offset(1, 1));
       await t.pump();
       await g.up();
       await t.pumpAndSettle();
       expect(acts[1].block!.params[0], '');
-      expect(find.text('Solte aqui para apagar'), findsNothing);
+      expect(find.byKey(const ValueKey('topMenu:delete')), findsNothing);
       // desfazer devolve a peça
       await t.tap(find.byTooltip('Desfazer'));
       await t.pumpAndSettle();

@@ -3154,7 +3154,7 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
               child: Icon(_palette ? (portrait ? Icons.expand_more : Icons.chevron_right) : Icons.extension),
             );
             final canvas = Stack(children: [_canvas(), Positioned(right: 12, bottom: 12, child: fab)]);
-            return Column(
+            final body = Column(
               children: [
                 Expanded(
                   child: portrait
@@ -3173,9 +3173,13 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
                           ],
                         ),
                 ),
-                if (_drag.active != null || _drag.reporter != null) _trash(),
               ],
             );
+            // ao arrastar uma peça, desce o menu de cima do Sketchware Pro: Excluir, Duplicar, Coleção, Detalhe
+            return Stack(children: [
+              Positioned.fill(child: body),
+              if (_drag.active != null || _drag.reporter != null) Positioned(left: 0, right: 0, top: 0, child: _topMenu()),
+            ]);
           },
         ),
       ),
@@ -3247,6 +3251,7 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
                       inItem: widget.inItem,
                       args: widget.args,
                       loose: true,
+                      clean: true,
                       onChanged: _changed,
                     ),
                   ),
@@ -3306,43 +3311,87 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
   }
 
   /// Lixeira que aparece no lugar da paleta enquanto arrasta uma peça.
-  Widget _trash() => DragTarget<Object>(
-    onWillAcceptWithDetails: (d) => d.data is StackDrag || d.data is ReporterDrag,
-    onAcceptWithDetails: (d) {
-      if (d.data case final ReporterDrag r) {
-        // peça de valor tirada de um campo: o campo volta a ficar vazio
-        _drag.end();
-        r.take();
-        Storage.instance.tick();
-        _changed();
-        return;
-      }
-      final x = d.data as StackDrag;
-      if (!_drag.moved) return;
-      x.from.removeRange(x.index, x.from.length);
-      Storage.instance.tick();
-      _changed();
-    },
-    builder: (ctx, cand, _) {
-      final on = cand.isNotEmpty;
-      return AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        height: on ? 96 : 80,
-        width: double.infinity,
-        color: on ? Colors.red.shade700 : Colors.red.shade400,
-        alignment: Alignment.center,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(on ? Icons.delete_forever : Icons.delete_outline, color: Colors.white, size: 30),
-            const SizedBox(width: 8),
-            const Text(
-              'Solte aqui para apagar',
-              style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
+  /// Menu de cima do LogicEditor do Sketchware Pro (LogicTopMenu): solte a peça num dos quatro.
+  Widget _topMenu() {
+    Widget target(String key, IconData icon, String label, {required bool reporterToo, required void Function(Object) onDrop}) =>
+        Expanded(
+          child: DragTarget<Object>(
+            key: ValueKey('topMenu:$key'),
+            onWillAcceptWithDetails: (d) => d.data is StackDrag || (reporterToo && d.data is ReporterDrag),
+            onAcceptWithDetails: (d) => onDrop(d.data),
+            builder: (ctx, cand, _) {
+              final on = cand.isNotEmpty;
+              final cs = Theme.of(ctx).colorScheme;
+              final del = key == 'delete';
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                height: 64,
+                color: on ? (del ? Colors.red.shade700 : cs.primary) : cs.surfaceContainerHighest,
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(icon, color: on ? Colors.white : (del ? Colors.red.shade400 : cs.onSurfaceVariant)),
+                  const SizedBox(height: 2),
+                  Text(label, style: TextStyle(fontSize: 12, color: on ? Colors.white : cs.onSurfaceVariant)),
+                ]),
+              );
+            },
+          ),
+        );
+
+    return Material(
+      elevation: 6,
+      child: Row(children: [
+        target('delete', Icons.delete_outline, 'Excluir', reporterToo: true, onDrop: (d) {
+          if (d case final ReporterDrag r) {
+            // peça de valor tirada de um campo: o campo volta a ficar vazio
+            _drag.end();
+            r.take();
+          } else if (d case final StackDrag x) {
+            _drag.end();
+            x.from.removeRange(x.index, x.from.length);
+          }
+          Storage.instance.tick();
+          _changed();
+        }),
+        target('copy', Icons.content_copy, 'Duplicar', reporterToo: false, onDrop: (d) {
+          final x = d as StackDrag;
+          _drag.end();
+          // a cópia fica solta perto do canto de cima da área visível; a original volta para o lugar
+          final at = _tc.toScene(const Offset(32, 80));
+          _loose.add(LooseStack(x: at.dx.clamp(0, 20000).toDouble(), y: at.dy.clamp(0, 20000).toDouble(), actions: [for (final a in x.items) a.copy()]));
+          Storage.instance.tick();
+          _changed();
+        }),
+        target('collection', Icons.bookmark_outline, 'Coleção', reporterToo: false, onDrop: (d) async {
+          final items = [for (final a in (d as StackDrag).items) a.copy()];
+          _drag.end();
+          setState(() {});
+          final c = TextEditingController();
+          final name = await showDialog<String>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Salvar na coleção'),
+              content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Nome')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Salvar')),
+              ],
             ),
-          ],
-        ),
-      );
-    },
-  );
+          );
+          if (name == null) return;
+          await Storage.instance.addToCollection(name.isEmpty ? 'blocos' : name, items);
+        }),
+        target('detail', Icons.extension_outlined, 'Detalhe', reporterToo: false, onDrop: (d) {
+          final items = (d as StackDrag).items;
+          _drag.end();
+          setState(() {});
+          final code = CodeGen.actionsJava(widget.project, widget.screen, items, args: _args, inItem: widget.inItem).trimRight();
+          final lines = code.split('\n');
+          final ind = lines.where((l) => l.trim().isNotEmpty).map((l) => l.length - l.trimLeft().length).fold<int>(999, (m, v) => v < m ? v : m);
+          showSourceCode(context, items.first.block?.def?.spec ?? widget.title, {
+            'java': [for (final l in lines) l.length >= ind ? l.substring(ind) : l.trimLeft()].join('\n'),
+          });
+        }),
+      ]),
+    );
+  }
 }

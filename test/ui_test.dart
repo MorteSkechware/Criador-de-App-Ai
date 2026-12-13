@@ -705,10 +705,16 @@ void main() {
     await settle(t);
     await t.tap(find.textContaining('onCreate').first);
     await settle(t);
-    // segurar a peça -> salvar na coleção
-    await t.longPress(find.byType(BlockView).first);
-    await settle(t);
-    await t.tap(find.text('Salvar na coleção'));
+    // arrastar a peça até "Coleção" no menu de cima (como no Sketchware Pro)
+    final g = await t.startGesture(t.getCenter(find.byType(BlockView).first));
+    await t.pump(const Duration(milliseconds: 400));
+    await g.moveBy(const Offset(0, 30));
+    await t.pump();
+    await g.moveTo(t.getCenter(find.byKey(const ValueKey('topMenu:collection'))));
+    await t.pump();
+    await g.moveBy(const Offset(1, 1));
+    await t.pump();
+    await g.up();
     await settle(t);
     await t.enterText(find.byType(TextField).last, 'meu aviso');
     await t.tap(find.text('Salvar'));
@@ -797,9 +803,15 @@ void main() {
     await settle(t);
     expect(sc.onOpen.length, 2);
     // salvar a pilha toda na coleção e editar os comandos lá
-    await t.longPress(find.descendant(of: find.byType(ActionListEditor).first, matching: find.byType(BlockView)).first);
-    await settle(t);
-    await t.tap(find.text('Salvar daqui para baixo na coleção'));
+    final g2 = await t.startGesture(t.getCenter(find.descendant(of: find.byType(ActionListEditor).first, matching: find.byType(BlockView)).first));
+    await t.pump(const Duration(milliseconds: 400));
+    await g2.moveBy(const Offset(0, 30));
+    await t.pump();
+    await g2.moveTo(t.getCenter(find.byKey(const ValueKey('topMenu:collection'))));
+    await t.pump();
+    await g2.moveBy(const Offset(1, 1));
+    await t.pump();
+    await g2.up();
     await settle(t);
     await t.enterText(find.byType(TextField).last, 'pilha');
     await t.tap(find.text('Salvar'));
