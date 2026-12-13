@@ -43,6 +43,7 @@ LIÇÕES DE APPS DE FERRAMENTA FEITOS NO CRIADOR (gerador/leitor de token):
   new org.json.JSONArray(t).toString(2) : new org.json.JSONObject(t).toString(2); } catch (Exception e) { "JSON inválido" }.
 - NUNCA deixe o "então" vazio: se o botão confere o campo (ifElse not(stringEquals(trim(...), ""))), o "então" precisa
   ter a ação de verdade (decodificar, formatar, traduzir, pedir na internet) e mostrar o resultado com setText.
+- More Block "nome" vira o método Java _nome(): em código direto (addSourceDirectly) chame sempre _nome(), nunca nome().
 - Ler JSON digitado: tryCatch com strToMap(getText(campo), mapa); no catch, doToast("JSON inválido").
 - Histórico: cada resultado vira mapa (mapCreateNew/mapPut) somado à lista (addMapToList), salvo com
   fileSetData(dados, chave, =listMapToStr(lista)); tela "historico" separada (intentSetScreen + startActivity) com recycler,

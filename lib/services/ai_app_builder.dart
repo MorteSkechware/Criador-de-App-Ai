@@ -190,7 +190,27 @@ class AiAppBuilder {
       final vars = {for (final v in s.vars) v.name};
       final textIds = {for (final c in s.all) if (_textWidgets.contains(c.type)) c.id};
       final lists = BlockJava.options(p, s, 'list').toSet();
+      // More Block vira o método _nome(): código direto que chama nome() sem o "_" não compila
+      final funcNames = {for (final f in s.funcs) f.name};
+      final callRe = funcNames.isEmpty
+          ? null
+          : RegExp(r'(?<![\w.$])(' + funcNames.map(RegExp.escape).join('|') + r')\s*\(');
+      String fixCalls(String code, String where) {
+        if (callRe == null) return code;
+        final out = code.replaceAllMapped(callRe, (m) {
+          // não mexe na declaração do próprio método (ex.: "void nome(")
+          final before = code.substring(0, m.start).trimRight();
+          if (RegExp(r'\b(void|int|String|boolean|double|long|float|Object|public|private|static)$').hasMatch(before)) return m.group(0)!;
+          return '_${m.group(0)}';
+        });
+        if (out != code) notes.add('${s.name}: $where chamava More Block sem o "_" (ex.: nome() → _nome()), foi arrumado.');
+        return out;
+      }
+
       void fix(Block b) {
+        if (b.op == 'addSourceDirectly' && b.params.isNotEmpty && b.params[0] is String) {
+          b.params[0] = fixCalls(b.params[0] as String, 'código direto');
+        }
         if (b.op == 'setVarString' && b.params.length == 2) {
           final t = b.params[0];
           if (t is String && !vars.contains(t) && textIds.contains(t)) {
@@ -218,6 +238,7 @@ class AiAppBuilder {
 
       void walkActions(List<AppAction> l) {
         for (final a in l) {
+          if (a.type == ActionType.java) a.code = fixCalls(a.code, 'código Java');
           if (a.block != null) _walk(a.block!, fix);
           walkActions(a.then);
           walkActions(a.otherwise);

@@ -62,4 +62,15 @@ void main() {
     expect(java, contains('it.setAction("android.settings.WIFI_SETTINGS")'));
     expect(java, contains('it.setAction(acao)'));
   });
+
+  test('código direto que chama More Block sem "_" é arrumado', () {
+    final p = AppProject(id: 'f', name: 'Fun', packageName: 'com.teste.fun');
+    final s = p.screens.first;
+    s.funcs.add(ScreenFunc(name: 'refresh_list', spec: 'refresh_list'));
+    s.onOpen.add(AppAction.ofBlock(Block(op: 'addSourceDirectly', params: ['refresh_list();\nx.refresh_list();\n_refresh_list();'])));
+    final notes = AiAppBuilder.repairBlocks(p);
+    expect(notes, hasLength(1));
+    expect(s.onOpen.first.block!.params.first, '_refresh_list();\nx.refresh_list();\n_refresh_list();');
+    expect(AiAppBuilder.repairBlocks(p), isEmpty);
+  });
 }
