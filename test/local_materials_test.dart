@@ -49,4 +49,43 @@ void main() {
     expect(p.images.containsKey('logo'), isTrue);
     expect(p.javaFiles['Ajuda.java'], contains('class Ajuda'));
   });
+
+  test('zip de código aberto: acha recursos e Java, a IA sugere com o porquê e só entra o que foi marcado', () async {
+    final root = Directory.systemTemp.createTempSync('matzip');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4]);
+    final shape = utf8.encode('<shape xmlns:android="http://schemas.android.com/apk/res/android"><corners android:radius="8dp"/></shape>');
+    final java = utf8.encode('package com.lib;\npublic class LojaUtil { public static String preco(double v) { return "R\$ " + v; } }\n');
+    final manifest = utf8.encode('<manifest/>');
+    final z = Archive()
+      ..addFile(ArchiveFile('loja-main/app/src/main/res/drawable/fundo_loja.xml', shape.length, shape))
+      ..addFile(ArchiveFile('loja-main/app/src/main/res/drawable-hdpi/carrinho_loja.png', png.length, png))
+      ..addFile(ArchiveFile('loja-main/app/src/main/java/com/lib/LojaUtil.java', java.length, java))
+      ..addFile(ArchiveFile('loja-main/app/src/main/AndroidManifest.xml', manifest.length, manifest))
+      ..addFile(ArchiveFile('loja-main/.git/config', manifest.length, manifest));
+    File('${root.path}/loja-main.zip').writeAsBytesSync(ZipEncoder().encode(z));
+
+    final all = await LocalMaterials.scan(dirs: [root.path]);
+    expect(all.map((m) => m.name).toSet(), {'fundo_loja', 'carrinho_loja', 'lojautil'});
+    expect(all.firstWhere((m) => m.name == 'fundo_loja').resFolder, 'drawable');
+    final rel = LocalMaterials.relevant(all, LocalMaterials.wantedForCreate('Crie uma loja de roupas com carrinho'));
+    expect(rel.length, 3);
+    final text = await LocalMaterials.describe(rel);
+    expect(text, contains('why'));
+    final xml = rel.firstWhere((m) => m.name == 'fundo_loja');
+    final img = rel.firstWhere((m) => m.name == 'carrinho_loja');
+    final sug = LocalMaterials.suggestions(rel, [
+      {'ref': xml.ref, 'as': 'fundo_loja', 'why': 'Cantos arredondados prontos para os cartões.'},
+      {'ref': img.ref, 'as': 'carrinho', 'why': 'Ícone do carrinho.'},
+      {'ref': 'inventado', 'as': 'x', 'why': 'não existe'},
+    ]);
+    expect(sug.length, 2);
+    expect(sug.first.why, contains('Cantos'));
+    // o criador marcou só o XML
+    final p = AppProject(id: 'z', name: 'Z', packageName: 'com.z.app');
+    final got = await LocalMaterials.bringChosen(p, [sug.first]);
+    expect(got.single, contains('drawable/fundo_loja.xml'));
+    expect(p.resFiles['drawable/fundo_loja.xml'], contains('corners'));
+    expect(p.images, isEmpty);
+  });
 }

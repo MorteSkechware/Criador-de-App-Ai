@@ -5,6 +5,8 @@ import '../services/ai_service.dart';
 import '../services/sample_images.dart';
 import '../services/codegen.dart';
 import '../services/storage.dart';
+import '../services/local_materials.dart';
+import '../services/ai_app_builder.dart';
 import '../widgets/ai_assistant.dart';
 import '../widgets/phone_preview.dart';
 import 'ai_settings_screen.dart';
@@ -24,6 +26,12 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
   AppProject? _draft;
   String _summary = '';
   List<String> _notes = const [];
+
+  /// Usar arquivos do aparelho (Download, Documentos, Sketchware, .zip de código aberto) como material.
+  bool _materials = Storage.instance.settings['aiMaterials'] == true;
+  String? _status;
+  List<MaterialSuggestion> _suggested = const [];
+  final _chosen = <MaterialSuggestion>{};
 
   static int _blockCount(AppProject p) =>
       p.screens.fold(0, (n, s) => n + CodeGen.actionsOf(s).where((a) => a.type == ActionType.block).length);
@@ -51,16 +59,30 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _status = null;
+      _suggested = const [];
+      _chosen.clear();
     });
     try {
-      final r = await AiService.instance.run(AiTask.createApp, _desc.text);
+      var offered = const <LocalMaterial>[];
+      if (_materials) {
+        final all = await scanDeviceMaterials((t) {
+          if (mounted) setState(() => _status = t);
+        });
+        if (all != null) offered = LocalMaterials.relevant(all, LocalMaterials.wantedForCreate(_desc.text), max: 25);
+      }
+      if (mounted) setState(() => _status = offered.isEmpty ? null : '${offered.length} arquivo(s) parecido(s) vão junto para a IA avaliar.');
+      final r = await AiService.instance.run(AiTask.createApp, _desc.text, context: await LocalMaterials.describe(offered));
       final notes = <String>[];
-      final draft = AiService.projectFrom(r, notes: notes);
+      final suggested = LocalMaterials.suggestions(offered, r['materials']);
+      // o que a IA já usou dos materiais sugeridos fica até você decidir
+      final draft = AiService.projectFrom(r, notes: notes, keep: {for (final x in suggested) ...x.names});
       setState(() {
         _draft = draft;
         _summary = '${r['summary'] ?? ''}';
         _notes = notes;
         _page = 0;
+        _suggested = suggested;
       });
       // troca os desenhos de exemplo por fotos fictícias (precisa de internet; sem ela ficam os desenhos)
       final pics = SampleImage.listFrom(r['images']);
@@ -73,6 +95,16 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Põe no app os arquivos que o criador confirmou.
+  Future<void> _bringChosen(AppProject d) async {
+    final got = _chosen.isEmpty ? const <String>[] : await LocalMaterials.bringChosen(d, _chosen.toList());
+    // o que você não marcou sai das telas (senão o APK procuraria um arquivo que não existe)
+    final left = AiAppBuilder.dropMissingRefs(d, only: {for (final x in _suggested) ...x.names});
+    _chosen.clear();
+    _suggested = const [];
+    if (mounted) setState(() => _notes = [..._notes, for (final x in got) 'Do aparelho: $x', ...left]);
   }
 
   @override
@@ -94,6 +126,20 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final i in _ideas) ActionChip(label: Text(i, style: const TextStyle(fontSize: 12)), onPressed: () => _desc.text = i),
         ]),
+        SwitchListTile(
+          key: const ValueKey('createMaterials'),
+          contentPadding: EdgeInsets.zero,
+          value: _materials,
+          onChanged: _busy
+              ? null
+              : (v) {
+                  setState(() => _materials = v);
+                  Storage.instance.setSetting('aiMaterials', v ? true : null);
+                },
+          title: const Text('Usar arquivos do aparelho como material'),
+          subtitle: const Text('Download, Documentos, Sketchware e .zip de código aberto. A IA sugere e você confirma cada um.'),
+        ),
+        if (_status != null) Text(_status!, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 12),
         FilledButton.icon(
           onPressed: _busy ? null : _create,
@@ -132,9 +178,26 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
           Center(
             child: SizedBox(width: 260, child: PhonePreview(project: d, screen: d.screens[_page.clamp(0, d.screens.length - 1)])),
           ),
+          if (_suggested.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text('A IA sugere usar estes arquivos (${_suggested.length})', style: Theme.of(context).textTheme.titleSmall),
+            const Text('Marque os que você quer. Os que não marcar ficam de fora.', style: TextStyle(fontSize: 12)),
+            for (final sg in _suggested)
+              CheckboxListTile(
+                key: ValueKey('mat:${sg.material.ref}'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                value: _chosen.contains(sg),
+                onChanged: (v) => setState(() => v == true ? _chosen.add(sg) : _chosen.remove(sg)),
+                title: Text(sg.material.label, style: const TextStyle(fontSize: 13)),
+                subtitle: Text('${sg.why.isEmpty ? 'Combina com o pedido.' : sg.why}\nEntra como: ${sg.as}', style: const TextStyle(fontSize: 12)),
+                isThreeLine: true,
+              ),
+          ],
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: () async {
+              await _bringChosen(d);
               await Storage.instance.save(d);
               if (context.mounted) Navigator.pop(context, d);
             },
@@ -146,6 +209,7 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
           OutlinedButton.icon(
             key: const ValueKey('talkToAi'),
             onPressed: () async {
+              await _bringChosen(d);
               await Storage.instance.save(d);
               if (!context.mounted) return;
               await openAiAssistant(context, d);

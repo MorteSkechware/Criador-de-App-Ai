@@ -44,6 +44,9 @@ class AiProposal {
   /// Materiais do aparelho oferecidos à IA e os que ela trouxe para o projeto.
   List<LocalMaterial> offered = const [];
   List<String> brought = const [];
+
+  /// Materiais que a IA sugeriu (o criador marca os que quer antes de aplicar).
+  List<MaterialSuggestion> suggested = const [];
 }
 
 class AiAssistant {
@@ -102,9 +105,17 @@ class AiAssistant {
     // fotos fictícias dos cards: desenho na hora e, com internet, foto de exemplo
     final pics = SampleImage.listFrom(r['images']).where((x) => !p.images.containsKey(x.name)).toList();
     if (pics.isNotEmpty) await SampleImages.fetchPhotos(prop.project, pics);
-    if (offered.isEmpty) return prop;
-    final brought = await LocalMaterials.bring(prop.project, offered, r['materials']);
-    if (brought.isEmpty) return prop..offered = offered;
+    // a IA só SUGERE os arquivos do aparelho; entram no projeto quando o criador confirma (useMaterials)
+    return prop
+      ..offered = offered
+      ..suggested = LocalMaterials.suggestions(offered, r['materials']);
+  }
+
+  /// Traz para a proposta os materiais que o criador confirmou e refaz a verificação.
+  static Future<AiProposal> useMaterials(AppProject p, AiProposal prop, List<MaterialSuggestion> chosen) async {
+    if (chosen.isEmpty) return prop;
+    final brought = await LocalMaterials.bringChosen(prop.project, chosen);
+    if (brought.isEmpty) return prop;
     useProjectBlocks(prop.project.customBlocks);
     final problems = CodeGen.problems(prop.project);
     useProjectBlocks(p.customBlocks);
@@ -117,7 +128,8 @@ class AiAssistant {
       problems: problems,
       blocked: prop.blocked,
     )
-      ..offered = offered
+      ..offered = prop.offered
+      ..suggested = prop.suggested
       ..brought = brought;
   }
 

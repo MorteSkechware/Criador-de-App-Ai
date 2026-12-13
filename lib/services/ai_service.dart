@@ -722,6 +722,7 @@ $_newBlockRules''';
             'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),
             'newBlocks': _arr(_obj(_blockProps)),
             'resFiles': _arr(_obj({'path': _s, 'content': _s})),
+            'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
           }),
         AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
         AiTask.javaCode => _obj({'code': _s, 'explanation': _s}),
@@ -741,7 +742,7 @@ $_newBlockRules''';
             'diagnosis': _arr(_s),
             'changes': _arr(_s),
             'projectJson': _s,
-            'materials': _arr(_obj({'ref': _s, 'as': _s})),
+            'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
             'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),
           }),
         AiTask.translate => _obj({'items': _arr(_obj({'id': _s, 'text': _s}))}),
@@ -777,7 +778,7 @@ $_newBlockRules''';
     return AppScreen.fromJson(m);
   }
 
-  static AppProject projectFrom(Map<String, dynamic> d, {List<String>? notes}) {
+  static AppProject projectFrom(Map<String, dynamic> d, {List<String>? notes, Set<String> keep = const {}}) {
     final name = '${d['name'] ?? 'Meu app'}'.trim();
     final raws = (d['screens'] as List? ?? const []).whereType<Map>().toList();
     final p = AppProject(
@@ -862,7 +863,7 @@ $_newBlockRules''';
       issues.add('Imagens de exemplo: ${pics.map((x) => x.name).join(', ')} (troque em Imagens quando quiser).');
     }
     issues.addAll(AiAppBuilder.complete(p));
-    issues.addAll(AiAppBuilder.sanitize(p));
+    issues.addAll(AiAppBuilder.sanitize(p, keep: keep));
     // a IA aprende com os próprios enganos que o Criador consertou
     unawaited(AiMemory.instance.learnFromNotes(issues));
     return p;

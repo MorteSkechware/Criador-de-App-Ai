@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/app_project.dart';
 import '../screens/ai_settings_screen.dart';
+import '../services/ai_app_builder.dart';
 import '../services/ai_memory.dart';
 import '../services/ai_assistant.dart';
 import '../services/ai_service.dart';
@@ -10,6 +11,30 @@ import '../services/codegen.dart';
 import '../services/local_materials.dart';
 import '../services/storage.dart';
 import '../services/voice_input.dart';
+
+List<LocalMaterial>? _matCache;
+DateTime? _matCacheAt;
+
+/// Lista os materiais do aparelho (Download, Documentos, Sketchware e .zip de código aberto);
+/// guarda por 5 minutos para não procurar de novo a cada pedido. null = sem permissão de arquivos.
+Future<List<LocalMaterial>?> scanDeviceMaterials(void Function(String) status) async {
+  final b = ApkBuilder.instance;
+  bool ok;
+  try {
+    ok = await b.storageStatus() || (await b.requestStorage() && await b.storageStatus());
+  } catch (_) {
+    ok = false;
+  }
+  if (!ok) {
+    status('Sem permissão de arquivos: a IA segue sem os materiais do aparelho.');
+    return null;
+  }
+  if (_matCache != null && _matCacheAt != null && DateTime.now().difference(_matCacheAt!) < const Duration(minutes: 5)) return _matCache;
+  status('Procurando materiais em Download, Documentos, Sketchware e arquivos .zip…');
+  _matCache = await LocalMaterials.scan();
+  _matCacheAt = DateTime.now();
+  return _matCache;
+}
 
 /// Resultado do assistente.
 enum AiAssistantResult { applied, appliedAndTest }
@@ -47,9 +72,10 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
 
   /// Procurar materiais no aparelho (Download, Documentos, Sketchware). Ligado nas correções.
   late bool _materials = widget.buildLog != null || Storage.instance.settings['aiMaterials'] == true;
-  static List<LocalMaterial>? _cache;
-  static DateTime? _cacheAt;
   AiProposal? _r;
+
+  /// Materiais sugeridos que o criador marcou para usar.
+  final _chosen = <MaterialSuggestion>{};
 
   /// Conversa: cada pedido já aplicado e o que a IA fez (vai junto nos próximos pedidos).
   final _history = <(String, String)>[];
@@ -102,6 +128,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       _busy = true;
       _error = null;
       _r = null;
+      _chosen.clear();
     });
     try {
       List<LocalMaterial>? mats;
@@ -126,34 +153,29 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     }
   }
 
-  /// Lista os materiais do aparelho (guarda por 5 minutos para não procurar de novo a cada pedido).
-  Future<List<LocalMaterial>?> _scan() async {
-    final b = ApkBuilder.instance;
-    bool ok;
-    try {
-      ok = await b.storageStatus() || (await b.requestStorage() && await b.storageStatus());
-    } catch (_) {
-      ok = false;
-    }
-    {
-      if (!ok) {
-        if (mounted) setState(() => _status = 'Sem permissão de arquivos: a IA segue sem os materiais do aparelho.');
-        return null;
-      }
-    }
-    if (_cache != null && _cacheAt != null && DateTime.now().difference(_cacheAt!) < const Duration(minutes: 5)) return _cache;
-    if (mounted) setState(() => _status = 'Procurando materiais em Download, Documentos e Sketchware…');
-    _cache = await LocalMaterials.scan();
-    _cacheAt = DateTime.now();
-    return _cache;
-  }
+  Future<List<LocalMaterial>?> _scan() => scanDeviceMaterials((t) {
+        if (mounted) setState(() => _status = t);
+      });
 
   /// A IA aprende: conserto de erro de build aplicado vira lição.
   Future<void> _learn(AiProposal r) async {
     if (widget.buildLog != null) await AiMemory.instance.learnFix(widget.buildLog!, r.summary);
   }
 
+  /// Traz os materiais marcados para a proposta antes de aplicar.
+  Future<AiProposal> _withChosen() async {
+    final r = _r!;
+    // o que você não marcou sai das telas (senão o APK procuraria um arquivo que não existe)
+    final refused = {for (final x in r.suggested.where((x) => !_chosen.contains(x))) ...x.names};
+    if (refused.isNotEmpty) AiAppBuilder.dropMissingRefs(r.project, only: refused);
+    if (_chosen.isEmpty) return r;
+    final q = await AiAssistant.useMaterials(widget.project, r, _chosen.toList());
+    _chosen.clear();
+    return _r = q;
+  }
+
   Future<void> _apply(AiAssistantResult how) async {
+    await _withChosen();
     await _learn(_r!);
     AiAssistant.apply(widget.project, _r!);
     await Storage.instance.changed(widget.project);
@@ -162,7 +184,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
 
   /// Aplica e continua na conversa para pedir mais coisas ao mesmo app.
   Future<void> _applyAndContinue() async {
-    final r = _r!;
+    final r = await _withChosen();
     await _learn(r);
     AiAssistant.apply(widget.project, r);
     await Storage.instance.changed(widget.project);
@@ -402,10 +424,11 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         r.diff.isEmpty ? 'A IA não mudou nada' : 'O que vai mudar (${r.diff.length})',
         r.diff.isEmpty ? ['Nenhuma mudança encontrada.'] : r.diff,
       ),
-      if (r.offered.isNotEmpty)
+      if (r.suggested.isNotEmpty) ..._suggestions(r),
+      if (r.offered.isNotEmpty && r.suggested.isEmpty)
         section(
-          'Materiais do aparelho (${r.brought.length} de ${r.offered.length} usados)',
-          r.brought.isNotEmpty ? r.brought : ['A IA viu ${r.offered.length} material(is) parecido(s), mas não precisou trazer nenhum.'],
+          'Materiais do aparelho',
+          ['A IA viu ${r.offered.length} arquivo(s) parecido(s), mas nenhum serve para este pedido.'],
           icon: Icons.folder_open,
         ),
       if (r.blocked.isNotEmpty)
@@ -443,4 +466,30 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       const SizedBox(height: 24),
     ];
   }
+
+  /// Arquivos que a IA sugere usar, com o porquê. Só entram se o criador marcar.
+  List<Widget> _suggestions(AiProposal r) => [
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text('A IA sugere usar estes arquivos (${r.suggested.length})', style: Theme.of(context).textTheme.titleSmall),
+        ),
+        const Text('Marque os que você quer. Os que não marcar ficam de fora.', style: TextStyle(fontSize: 12)),
+        for (final sg in r.suggested)
+          CheckboxListTile(
+            key: ValueKey('mat:${sg.material.ref}'),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            value: _chosen.contains(sg),
+            onChanged: (v) => setState(() => v == true ? _chosen.add(sg) : _chosen.remove(sg)),
+            secondary: Icon(switch (sg.material.kind) {
+              'image' => Icons.image_outlined,
+              'font' => Icons.font_download_outlined,
+              'java' => Icons.code,
+              _ => Icons.description_outlined,
+            }),
+            title: Text(sg.material.label, style: const TextStyle(fontSize: 13)),
+            subtitle: Text('${sg.why.isEmpty ? 'Combina com o pedido.' : sg.why}\nEntra como: ${sg.as}', style: const TextStyle(fontSize: 12)),
+            isThreeLine: true,
+          ),
+      ];
 }

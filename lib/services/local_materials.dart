@@ -29,6 +29,26 @@ class LocalMaterial {
 
   /// Como a IA cita este material (curto e único).
   String get ref => inSwb == null ? path : '$path!$inSwb';
+
+  /// Pasta de recurso do XML (drawable, layout, values…), quando dá para saber pelo caminho.
+  String? get resFolder {
+    final m = RegExp(r'(?:^|/)res/([a-z]+(?:-[a-z0-9]+)*)/[^/]+\.xml$').firstMatch(inSwb ?? path);
+    return m?.group(1)?.split('-').first;
+  }
+
+  /// Nome do arquivo de onde veio (curto, para mostrar).
+  String get label => inSwb == null ? pth.basename(path) : '${pth.basename(inSwb!)} (dentro de ${pth.basename(path)})';
+}
+
+/// Material que a IA sugeriu usar, com o porquê. Só entra no projeto se o criador confirmar.
+class MaterialSuggestion {
+  MaterialSuggestion(this.material, this.as, this.why);
+  final LocalMaterial material;
+  final String as;
+  final String why;
+
+  /// Nomes com que o projeto pode citar este material (imagem/fundo/drawable).
+  Set<String> get names => {material.name, pth.basenameWithoutExtension(as).toLowerCase()};
 }
 
 /// Busca materiais em Download, Documentos e nas pastas do Sketchware, para a IA usar nas correções
@@ -52,6 +72,7 @@ class LocalMaterials {
   };
   static const _maxFile = 3 * 1024 * 1024;
   static const _maxSwb = 40 * 1024 * 1024;
+  static const _maxZip = 25 * 1024 * 1024;
 
   /// Nomes de arquivo que nunca entram (chaves, credenciais, configs de conta).
   static bool secret(String path) {
@@ -83,6 +104,11 @@ class LocalMaterials {
             if (size < _maxSwb) out.addAll(await _swb(f));
             continue;
           }
+          // .zip de código aberto (GitHub etc.): imagens, fontes, XML de res/ e classes Java de dentro
+          if (ext == '.zip') {
+            if (size < _maxZip) out.addAll(await _zip(f));
+            continue;
+          }
           final kind = _exts[ext];
           if (kind == null || size > _maxFile || size < 8) continue;
           out.add(LocalMaterial(path: f.path, name: _resName(base), kind: kind, size: size));
@@ -111,6 +137,29 @@ class LocalMaterials {
           if (e.isFile && !secret(e.name) && e.size < _maxFile && e.size > 8)
             if (_swbKind(e.name) case final k?) LocalMaterial(path: f.path, name: _resName(pth.basename(e.name)), kind: k, size: e.size, inSwb: e.name),
       ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Itens úteis de um .zip de código aberto (projeto Android, biblioteca, pacote de ícones).
+  static Future<List<LocalMaterial>> _zip(File f) async {
+    try {
+      final z = ZipDecoder().decodeBytes(await f.readAsBytes());
+      final out = <LocalMaterial>[];
+      for (final e in z.files) {
+        if (!e.isFile || secret(e.name) || e.size >= _maxFile || e.size <= 8) continue;
+        final n = e.name.replaceAll('\\', '/');
+        if (n.split('/').any((x) => x.startsWith('.') || x == 'build' || x == '__MACOSX')) continue;
+        final ext = pth.extension(n).toLowerCase();
+        final kind = _exts[ext];
+        if (kind == null) continue;
+        // XML só os recursos (res/…); o resto (manifestos, configs) não serve como material
+        if (kind == 'xml' && !RegExp(r'(?:^|/)res/[a-z]').hasMatch(n)) continue;
+        out.add(LocalMaterial(path: f.path, name: _resName(pth.basename(n)), kind: kind, size: e.size, inSwb: n));
+        if (out.length >= 800) break;
+      }
+      return out;
     } catch (_) {
       return const [];
     }
@@ -151,6 +200,17 @@ class LocalMaterials {
     return out;
   }
 
+  static const _stop = {
+    'para', 'com', 'uma', 'que', 'tela', 'telas', 'app', 'aplicativo', 'botao', 'botão', 'quero', 'crie', 'criar', 'fazer',
+    'onde', 'cada', 'mais', 'tudo', 'todos', 'todas', 'outra', 'outro', 'lista', 'dentro', 'simples', 'como', 'tambem', 'também',
+  };
+
+  /// Palavras do pedido de criação (ex.: "loja", "chat", "receitas") para achar materiais parecidos.
+  static Set<String> wantedForCreate(String request) => {
+        for (final m in RegExp(r'[A-Za-zÀ-ú0-9_]{4,}').allMatches(request))
+          if (!_stop.contains(m.group(0)!.toLowerCase())) _resName(m.group(0)!),
+      }..removeWhere((w) => w.length < 4);
+
   /// Os materiais que combinam com o que falta, melhores primeiro (no máximo [max]).
   static List<LocalMaterial> relevant(List<LocalMaterial> all, Set<String> wanted, {int max = 20}) {
     if (wanted.isEmpty) return const [];
@@ -173,12 +233,20 @@ class LocalMaterials {
     ].take(max).toList();
   }
 
+  static String? _zPath;
+  static Archive? _zArc;
+
   /// Bytes do material (lê o arquivo ou o item de dentro do .swb).
   static Future<Uint8List?> read(LocalMaterial m) async {
     try {
       final f = File(m.path);
       if (m.inSwb == null) return await f.readAsBytes();
-      final z = ZipDecoder().decodeBytes(await f.readAsBytes());
+      // o mesmo .zip/.swb é lido uma vez só quando vários itens dele são usados
+      if (_zPath != m.path || _zArc == null) {
+        _zArc = ZipDecoder().decodeBytes(await f.readAsBytes());
+        _zPath = m.path;
+      }
+      final z = _zArc!;
       final e = z.findFile(m.inSwb!);
       if (e == null) return null;
       final b = Uint8List.fromList(e.content as List<int>);
@@ -202,11 +270,12 @@ class LocalMaterials {
     if (ms.isEmpty) return '';
     final b = StringBuffer()
       ..writeln('Materiais achados no aparelho (Download, Documentos, Sketchware) que combinam com o que falta.')
-      ..writeln('Use só se servirem: imagens/fontes entram pelo campo "materials" da resposta ({ref, as}),')
-      ..writeln('XML/Java você adapta direto no projectJson (resFiles, javaFiles, blocos). Nunca invente ref.');
+      ..writeln('Se algum servir, SUGIRA no campo "materials" da resposta: {ref, as (nome no projeto: imagem/fonte = nome_minusculo,')
+      ..writeln('xml = pasta/nome.xml, java = Classe.java), why (por que usar, em 1 frase simples)}. O criador confirma cada um')
+      ..writeln('antes de entrar no projeto, então o app precisa funcionar mesmo se ele recusar. Nunca invente ref.');
     var budget = textBudget;
     for (final m in ms) {
-      b.writeln('- ref: ${m.ref} | tipo: ${m.kind} | nome: ${m.name} | ${(m.size / 1024).ceil()} KB');
+      b.writeln('- ref: ${m.ref} | tipo: ${m.kind} | nome: ${m.name}${m.resFolder == null ? '' : ' | pasta: ${m.resFolder}'} | ${(m.size / 1024).ceil()} KB');
       if ((m.kind == 'xml' || m.kind == 'java') && m.size < 8000 && budget > 0) {
         final bytes = await read(m);
         if (bytes == null) continue;
@@ -221,16 +290,32 @@ class LocalMaterials {
     return b.toString();
   }
 
-  /// Copia para [q] os materiais que a IA pediu (só os que foram oferecidos). Devolve o que entrou.
-  static Future<List<String>> bring(AppProject q, List<LocalMaterial> offered, Object? asked) async {
-    final out = <String>[];
-    if (asked is! List) return out;
+  /// Sugestões da IA (só as que foram oferecidas), para o criador confirmar.
+  static List<MaterialSuggestion> suggestions(List<LocalMaterial> offered, Object? asked) {
+    if (asked is! List) return const [];
     final byRef = {for (final m in offered) m.ref: m};
+    final out = <MaterialSuggestion>[];
     for (final x in asked.take(20)) {
       if (x is! Map) continue;
       final m = byRef['${x['ref'] ?? ''}'];
-      if (m == null) continue;
-      var as = '${x['as'] ?? m.name}'.trim().toLowerCase();
+      if (m == null || out.any((o) => o.material == m)) continue;
+      final as = '${x['as'] ?? ''}'.trim();
+      out.add(MaterialSuggestion(m, as.isEmpty ? m.name : as, '${x['why'] ?? ''}'.trim()));
+    }
+    return out;
+  }
+
+  /// Copia para [q] os materiais que a IA pediu (só os que foram oferecidos). Devolve o que entrou.
+  static Future<List<String>> bring(AppProject q, List<LocalMaterial> offered, Object? asked) =>
+      bringChosen(q, suggestions(offered, asked));
+
+  /// Copia para [q] os materiais confirmados. Devolve o que entrou.
+  static Future<List<String>> bringChosen(AppProject q, List<MaterialSuggestion> chosen) async {
+    final out = <String>[];
+    for (final sg in chosen) {
+      final m = sg.material;
+      final x = {'as': sg.as};
+      var as = sg.as.trim().toLowerCase();
       final bytes = await read(m);
       if (bytes == null) continue;
       switch (m.kind) {
@@ -245,6 +330,7 @@ class LocalMaterials {
           q.fonts[as] = base64Encode(bytes);
           out.add('fonte "$as" (de ${pth.basename(m.ref)})');
         case 'xml':
+          if (!AppProject.validResFile.hasMatch(as) && m.resFolder != null) as = '${m.resFolder}/${m.name}.xml';
           if (!AppProject.validResFile.hasMatch(as)) continue;
           q.resFiles[as] = utf8.decode(bytes, allowMalformed: true);
           out.add('recurso "$as" (de ${pth.basename(m.ref)})');

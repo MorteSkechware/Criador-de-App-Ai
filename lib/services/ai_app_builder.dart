@@ -296,30 +296,42 @@ class AiAppBuilder {
     return s;
   }
 
+  /// Tira as referências a imagens/fundos/Custom Views que não estão no projeto (senão o APK não compila).
+  /// [keep]: nomes que ainda podem chegar (materiais sugeridos esperando confirmação).
+  /// [only]: se dado, só mexe nesses nomes (ex.: materiais que o criador recusou).
+  static List<String> dropMissingRefs(AppProject p, {Set<String> keep = const {}, Set<String>? only}) {
+    final notes = <String>[];
+    bool has(String n) => p.images.containsKey(n) || p.resFiles.keys.any((k) => k.startsWith('drawable') && k.endsWith('/$n.xml'));
+    bool drop(String n) => n.isNotEmpty && !keep.contains(n) && (only == null || only.contains(n)) && !has(n);
+    for (final s in [...p.screens, ...p.customViews]) {
+      for (final c in s.all.where((c) => !c.isIncluded)) {
+        if ((c.type == CompType.image || c.type == CompType.circleImage) && drop(c.text)) {
+          notes.add('${s.name}: imagem "${c.text}" não está no projeto; ${c.id} ficou sem imagem (adicione em Imagens).');
+          c.text = '';
+        }
+        if (drop(c.bgImage)) {
+          notes.add('${s.name}: imagem de fundo "${c.bgImage}" não está no projeto; ${c.id} ficou sem ela.');
+          c.bgImage = '';
+        }
+        if (only == null && c.type.hasItemLayout && c.itemLayout.isNotEmpty && p.customView(c.itemLayout) == null) {
+          notes.add('${s.name}: Custom View "${c.itemLayout}" não existe; ${c.id} usa o item padrão.');
+          c.itemLayout = '';
+        }
+      }
+    }
+    return notes;
+  }
+
   static final _externalLib = RegExp(
       r'\b(com\.bumptech\.glide|Glide\.with|okhttp3|com\.squareup\.[a-z]+|Picasso\.|com\.google\.firebase|com\.google\.android\.gms|com\.airbnb\.lottie|de\.hdodenhof)');
 
   /// Tira do app da IA o que não existe no projeto e quebraria o APK: imagens que não foram
   /// adicionadas, Custom View que não existe e código Java com bibliotecas de fora.
-  static List<String> sanitize(AppProject p) {
+  static List<String> sanitize(AppProject p, {Set<String> keep = const {}}) {
     final notes = <String>[];
     p.link();
+    notes.addAll(dropMissingRefs(p, keep: keep));
     void fixComps(AppScreen s) {
-      for (final c in s.all.where((c) => !c.isIncluded)) {
-        bool has(String n) => p.images.containsKey(n) || p.resFiles.keys.any((k) => k.startsWith('drawable') && k.endsWith('/$n.xml'));
-        if ((c.type == CompType.image || c.type == CompType.circleImage) && c.text.isNotEmpty && !has(c.text)) {
-          notes.add('${s.name}: imagem "${c.text}" não está no projeto; ${c.id} ficou sem imagem (adicione em Imagens).');
-          c.text = '';
-        }
-        if (c.bgImage.isNotEmpty && !has(c.bgImage)) {
-          notes.add('${s.name}: imagem de fundo "${c.bgImage}" não está no projeto; ${c.id} ficou sem ela.');
-          c.bgImage = '';
-        }
-        if (c.type.hasItemLayout && c.itemLayout.isNotEmpty && p.customView(c.itemLayout) == null) {
-          notes.add('${s.name}: Custom View "${c.itemLayout}" não existe; ${c.id} usa o item padrão.');
-          c.itemLayout = '';
-        }
-      }
       void clean(List<AppAction> l) {
         l.removeWhere((a) {
           final bad = a.type == ActionType.java && _externalLib.hasMatch(a.code);

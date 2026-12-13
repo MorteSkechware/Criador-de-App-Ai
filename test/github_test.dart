@@ -154,4 +154,24 @@ void main() {
     expect(find.text('Sem internet.'), findsOneWidget);
     expect(find.byIcon(Icons.cloud_off), findsOneWidget);
   });
+
+  test('builds: só o workflow do APK e ETag (304 não gasta o limite)', () async {
+    SharedPreferences.setMockInitialValues({});
+    final paths = <String>[];
+    var calls = 0;
+    final c = MockClient((r) async {
+      paths.add(r.url.path);
+      calls++;
+      if (r.headers['If-None-Match'] == '"abc"') return http.Response('', 304);
+      return http.Response(jsonEncode(runs), 200, headers: {'content-type': 'application/json; charset=utf-8', 'etag': '"abc"'});
+    });
+    final gh = GithubService(client: c, repo: 'x/y');
+    final a = await gh.builds(force: true);
+    expect(a.data.length, 2);
+    expect(paths.single, contains('/actions/workflows/build-apk.yml/runs'));
+    final b = await gh.builds(force: true);
+    expect(calls, 2);
+    expect(b.error, isNull);
+    expect(b.data.length, 2);
+  });
 }

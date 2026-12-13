@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:criador_apps_ia/models/app_project.dart';
 import 'package:criador_apps_ia/models/blocks.dart';
 import 'package:criador_apps_ia/services/ai_service.dart';
+import 'package:criador_apps_ia/services/ai_app_builder.dart';
 import 'package:criador_apps_ia/services/codegen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -102,5 +103,16 @@ void main() {
         if (v is String) f.writeAsStringSync(v); else f.writeAsBytesSync(v as List<int>);
       }
     }
+  });
+
+  test('material sugerido: a referência espera a confirmação e sai se for recusado', () {
+    final r = _resposta();
+    ((r['screens'] as List).first['components'] as List).add(comp('icone_carrinho', 'image', text: 'carrinho'));
+    final p = AiService.projectFrom(r, keep: {'carrinho'});
+    expect(p.screen('main')!.find('icone_carrinho')!.text, 'carrinho');
+    final notes = AiAppBuilder.dropMissingRefs(p, only: {'carrinho'});
+    expect(p.screen('main')!.find('icone_carrinho')!.text, '');
+    expect(notes.single, contains('carrinho'));
+    expect(CodeGen.problems(p), isEmpty);
   });
 }

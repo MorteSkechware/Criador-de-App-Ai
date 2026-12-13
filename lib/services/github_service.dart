@@ -153,25 +153,18 @@ class GithubService {
 
   Future<GhResult<GhCommit>> commits({bool force = false}) => _get('commits?per_page=40', GhCommit.fromJson, force: force);
 
+  /// Só as builds do APK (workflow build-apk.yml), sem as "pages build and deployment" do site.
   Future<GhResult<GhBuild>> builds({bool force = false}) =>
-      _get('actions/runs?per_page=30', GhBuild.fromJson, force: force, listKey: 'workflow_runs');
+      _get('actions/workflows/build-apk.yml/runs?per_page=30', GhBuild.fromJson, force: force, listKey: 'workflow_runs');
 
   /// Tag da release que o workflow "Build APK" publica a cada push no main.
   static const releaseTag = 'ultima-versao';
 
   /// APK mais novo publicado (null sem internet, sem release ou sem APK).
-  Future<GhRelease?> latestApk() async {
-    try {
-      final r = await _client.get(Uri.parse('https://api.github.com/repos/$repo/releases/tags/$releaseTag'), headers: {
-        'Accept': 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'CriadorDeAppsIA',
-      }).timeout(timeout);
-      if (r.statusCode != 200) return null;
-      return GhRelease.fromJson(jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>);
-    } catch (_) {
-      return null;
-    }
+  Future<GhRelease?> latestApk({bool force = false}) async {
+    // passa pelo mesmo cache com ETag dos outros pedidos (não gasta o limite de 60 por hora à toa)
+    final r = await _get('releases/tags/$releaseTag', (j) => GhRelease.fromJson(j), force: force, single: true);
+    return r.data.firstOrNull;
   }
 
   /// Baixa [url] para [to], avisando o progresso (0 a 1; null quando o tamanho é desconhecido).
@@ -196,7 +189,7 @@ class GithubService {
     return tmp.rename(to.path);
   }
 
-  Future<GhResult<T>> _get<T>(String path, T Function(Map<String, dynamic>) parse, {bool force = false, String? listKey}) async {
+  Future<GhResult<T>> _get<T>(String path, T? Function(Map<String, dynamic>) parse, {bool force = false, String? listKey, bool single = false}) async {
     final key = 'gh:$repo:$path';
     SharedPreferences? prefs;
     String? cached;
@@ -209,10 +202,11 @@ class GithubService {
 
     List<T> decode(String body) {
       final j = jsonDecode(body);
-      final list = listKey == null ? j : (j as Map)[listKey];
+      final list = single ? [j] : (listKey == null ? j : (j as Map)[listKey]);
       return [
         for (final e in (list as List? ?? const []))
-          if (e is Map<String, dynamic>) parse(e),
+          if (e is Map<String, dynamic>)
+            if (parse(e) case final T x) x,
       ];
     }
 
@@ -233,17 +227,28 @@ class GithubService {
     }
 
     try {
+      // ETag: se nada mudou o GitHub responde 304, que não conta no limite de 60 pedidos por hora
+      final etag = cached == null ? null : prefs?.getString('$key:etag');
       final r = await _client.get(Uri.parse('https://api.github.com/repos/$repo/$path'), headers: {
         'Accept': 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'CriadorDeAppsIA',
+        if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
       }).timeout(timeout);
+      if (r.statusCode == 304 && cached != null) {
+        try {
+          await prefs?.setString('$key:at', DateTime.now().toIso8601String());
+          return GhResult(decode(cached));
+        } catch (_) {}
+      }
       if (r.statusCode == 200) {
         final body = utf8.decode(r.bodyBytes);
         final data = decode(body);
         try {
           await prefs?.setString(key, body);
           await prefs?.setString('$key:at', DateTime.now().toIso8601String());
+          final tag = r.headers['etag'];
+          if (tag != null) await prefs?.setString('$key:etag', tag);
         } catch (_) {}
         return GhResult(data);
       }
