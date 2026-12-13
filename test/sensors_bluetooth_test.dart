@@ -21,6 +21,7 @@ Map<String, dynamic> _app() => {
         {'kind': 'bluetooth', 'name': 'bt', 'extra': ''},
         {'kind': 'locationManager', 'name': 'gps', 'extra': ''},
         {'kind': 'listMap', 'name': 'pareados', 'extra': ''},
+        {'kind': 'camera', 'name': 'cam', 'extra': ''},
       ],
       'onOpenBlocks': [
         {'op': 'gyroscopeStartListen', 'args': ['giro']},
@@ -44,6 +45,7 @@ Map<String, dynamic> _app() => {
             {'op': 'bluetoothConnectReadyConnectionToUuid', 'args': ['bt', '=bluetoothConnectGetRandomUuid(bt)', 'chat']},
             {'op': 'bluetoothConnectStopConnection', 'args': ['bt', 'carro']},
             {'op': 'gyroscopeStopListen', 'args': ['giro']},
+            {'op': 'camerastarttakepicture', 'args': ['cam']},
             {'op': 'locationManagerRemoveUpdates', 'args': ['gps']},
           ],
         },
@@ -69,6 +71,13 @@ Map<String, dynamic> _app() => {
           ],
         },
         {
+          'target': 'cam',
+          'event': 'onPictureTaken',
+          'blocks': [
+            {'op': 'setText', 'args': ['info', '=arg:filePath']},
+          ],
+        },
+        {
           'target': 'gps',
           'event': 'onLocationChanged',
           'blocks': [
@@ -81,7 +90,7 @@ Map<String, dynamic> _app() => {
 };
 
 void main() {
-  test('giroscópio, Bluetooth e localização geram Java, permissões e o BluetoothConnect.java', () {
+  test('giroscópio, Bluetooth, localização e câmera geram Java, permissões e o BluetoothConnect.java', () {
     final notes = <String>[];
     final p = AiService.projectFrom(_app(), notes: notes);
     expect(notes, isEmpty);
@@ -94,6 +103,8 @@ void main() {
     expect(java, contains('gps.requestLocationUpdates(android.location.LocationManager.GPS_PROVIDER'));
     expect(java, contains('_giro_sensor_listener = new android.hardware.SensorEventListener()'));
     expect(files.keys.any((k) => k.endsWith('BluetoothConnect.java')), isTrue);
+    expect(java, contains('startActivityForResult(cam, _REQ_cam);'));
+    expect(java, contains('final String _filePath = _caminho;'));
     final manifest = files['AndroidManifest.xml'] as String;
     expect(manifest, contains('android.permission.BLUETOOTH_CONNECT'));
     expect(manifest, contains('android.permission.ACCESS_FINE_LOCATION'));

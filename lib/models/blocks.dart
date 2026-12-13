@@ -105,6 +105,7 @@ const blockDefs = <BlockDef>[
   BlockDef('Componentes', 'firebasestorageDownloadFile', '%m.firebasestorage baixar url %s para o caminho %s', ' ', '{0}.download({1}, {2});'),
   BlockDef('Componentes', 'firebasestorageDelete', '%m.firebasestorage apagar url %s', ' ', '{0}.delete({1});'),
   // Giroscópio, Bluetooth e localização (mesmos ops e parâmetros do Sketchware Pro)
+  BlockDef('Componentes', 'camerastarttakepicture', '%m.camera tirar foto', ' ', 'startActivityForResult({0}, _REQ_{0});'),
   BlockDef('Componentes', 'gyroscopeStartListen', '%m.gyroscope ligar sensor', ' ',
       '{0}.registerListener(_{0}_sensor_listener, {0}.getDefaultSensor(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR), android.hardware.SensorManager.SENSOR_DELAY_NORMAL);'),
   BlockDef('Componentes', 'gyroscopeStopListen', '%m.gyroscope desligar sensor', ' ', '{0}.unregisterListener(_{0}_sensor_listener);'),
@@ -811,6 +812,7 @@ enum VarKind {
   gyroscope('Giroscópio (sensor de rotação)', 'gyroscope', ''),
   bluetooth('BluetoothConnect (Bluetooth)', 'bluetoothconnect', ''),
   locationManager('LocationManager (localização)', 'locationmanager', ''),
+  camera('Camera (tirar foto)', 'camera', ''),
   custom('Declaração Java', 'custom', '');
 
   const VarKind(this.label, this.menu, this.reporter);
@@ -869,6 +871,10 @@ enum VarKind {
           ],
         VarKind.locationManager => const [
             VarEvent('onLocationChanged', 'Ao mudar a localização', {'lat': ('_lat', 'd'), 'lng': ('_lng', 'd'), 'acc': ('_acc', 'd')}),
+          ],
+        VarKind.camera => const [
+            VarEvent('onPictureTaken', 'Ao tirar a foto', {'filePath': ('_filePath', 's')}),
+            VarEvent('onPictureTakenCancel', 'Ao cancelar a foto'),
           ],
         VarKind.firebaseStorage => const [
             VarEvent('onUploadProgress', 'Ao enviar (progresso)', {'progressValue': ('_progressValue', 'd')}),
@@ -957,6 +963,8 @@ class ScreenVar {
             '\n    private OnCompleteListener<Void> _${name}_update_profile_listener;'
             '\n    private OnCompleteListener<Void> _${name}_delete_user_listener;',
         VarKind.firebaseStorage => 'private StorageReference $name = FirebaseStorage.getInstance().getReference(${_q(extra)});',
+        VarKind.camera => 'private Intent $name = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);\n    private final int _REQ_$name = ${reqCode(name)};'
+            '\n    public final int REQ_CD_${name.toUpperCase()} = _REQ_$name;',
         VarKind.gyroscope => 'private android.hardware.SensorManager $name;\n    private android.hardware.SensorEventListener _${name}_sensor_listener;',
         VarKind.bluetooth => 'private BluetoothConnect $name;\n    private BluetoothConnect.BluetoothConnectionListener _${name}_bluetooth_connection_listener;',
         VarKind.locationManager => 'private android.location.LocationManager $name;\n    private android.location.LocationListener _${name}_location_listener;',

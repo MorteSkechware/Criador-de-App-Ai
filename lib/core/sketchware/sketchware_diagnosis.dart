@@ -81,8 +81,12 @@ class SketchwareDiagnosis {
       final i = lib.indexOf('@$key');
       if (i < 0) continue;
       final end = lib.indexOf('@', i + 1);
-      if (RegExp(r'"useYn"\s*:\s*"Y"').hasMatch(lib.substring(i, end < 0 ? lib.length : end))) {
-        issues.add(CompatIssue(CompatLevel.blocker, '$label está ligado no Library Manager e ainda não é suportado'));
+      if (!RegExp(r'"useYn"\s*:\s*"Y"').hasMatch(lib.substring(i, end < 0 ? lib.length : end))) continue;
+      if (key == 'firebaseDB') {
+        // o Criador faz Firebase sem biblioteca (FirebaseLite): banco, login e arquivos
+        issues.add(CompatIssue(CompatLevel.info, 'Firebase (banco, login e arquivos) funciona pelo FirebaseLite, sem biblioteca do Google'));
+      } else {
+        issues.add(CompatIssue(CompatLevel.blocker, '$label está ligado no Library Manager e precisa de biblioteca do Google, que o Criador ainda não tem'));
       }
     }
 
@@ -136,7 +140,9 @@ class SketchwareDiagnosis {
       if (pk.isNotEmpty && external.any((x) => x == pk || x.startsWith('$pk.'))) usedLocals.add(e.key);
     }
     if (usedLocals.isNotEmpty) {
-      issues.add(CompatIssue(CompatLevel.blocker, 'O código usa bibliotecas locais (local_libs) que ainda não são importadas', _few(usedLocals)));
+      // o Criador já tem bibliotecas locais: elas vêm ligadas no projeto, só falta copiar para o aparelho do Criador
+      issues.add(CompatIssue(CompatLevel.warning,
+          'O código usa bibliotecas locais: copie em ⋮ → Bibliotecas locais → Copiar do Sketchware Pro (ou baixe do Maven)', _few(usedLocals)));
     }
     final unused = locals.keys.where((k) => k.isNotEmpty && !usedLocals.contains(k));
     if (unused.isNotEmpty) {

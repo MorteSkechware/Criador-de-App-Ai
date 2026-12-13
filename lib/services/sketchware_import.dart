@@ -404,6 +404,22 @@ class SketchwareImport {
         } catch (_) {}
       }
     }
+    // bibliotecas locais do Sketchware Pro (local_library): ficam ligadas no projeto pelo nome da pasta
+    final ll = src.dataFiles['local_library'];
+    if (ll != null && ll.isNotEmpty) {
+      try {
+        final l = jsonDecode(_decode(ll).trim().isEmpty ? '[]' : _decode(ll));
+        if (l is List) {
+          for (final x in l.whereType<Map>()) {
+            final n = '${x['name'] ?? ''}'.trim();
+            if (n.isNotEmpty && !p.localLibs.contains(n)) p.localLibs.add(n);
+          }
+        }
+      } catch (_) {}
+      if (p.localLibs.isNotEmpty) {
+        notes.add('Bibliotecas locais ligadas: ${p.localLibs.join(', ')} (copie em ⋮ → Bibliotecas locais → Copiar do Sketchware Pro).');
+      }
+    }
     if (p.assets.isNotEmpty) notes.add('${p.assets.length} arquivo(s) de assets importado(s).');
     if (secrets > 0) notes.add('$secrets arquivo(s) de chave/credencial ficaram de fora por segurança.');
   }
@@ -994,6 +1010,7 @@ class SketchwareImport {
           11 => VarKind.gyroscope,
           20 => VarKind.bluetooth,
           21 => VarKind.locationManager,
+          15 => VarKind.camera,
           16 => VarKind.filePicker,
           17 => VarKind.requestNetwork,
           18 => VarKind.textToSpeech,

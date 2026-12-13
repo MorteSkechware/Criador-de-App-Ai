@@ -1014,6 +1014,7 @@ class _VarsPageState extends State<VarsPage> {
         VarKind.gyroscope => Icons.screen_rotation_outlined,
         VarKind.bluetooth => Icons.bluetooth,
         VarKind.locationManager => Icons.location_on_outlined,
+        VarKind.camera => Icons.photo_camera_outlined,
         VarKind.custom => Icons.code,
         VarKind.boolean => Icons.toggle_on_outlined,
         VarKind.number => Icons.pin_outlined,

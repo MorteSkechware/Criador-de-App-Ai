@@ -1666,9 +1666,10 @@ class _JavaScreen {
   /// Resultado do FilePicker (onFilesPicked / onFilesPickedCancel).
   void _activityResult(StringBuffer b) {
     final pickers = s.vars.where((v) => v.kind == VarKind.filePicker).toList();
+    final cameras = s.vars.where((v) => v.kind == VarKind.camera).toList();
     // evento "onActivityResult" da tela (Sketchware Pro): blocos com _requestCode, _resultCode e _data
     final own = s.activityEvents['onActivityResult'] ?? const <AppAction>[];
-    if (pickers.isEmpty && own.isEmpty) return;
+    if (pickers.isEmpty && cameras.isEmpty && own.isEmpty) return;
     b
       ..writeln('    @Override')
       ..writeln('    protected void onActivityResult(int _requestCode, int _resultCode, Intent _data) {')
@@ -1689,6 +1690,34 @@ class _JavaScreen {
         ..writeln('            }')
         ..writeln('        }');
       if (cancel.args.isNotEmpty) {} // sem parâmetros
+    }
+    // Camera: a foto volta pequena no Intent (sem FileProvider) e é salva num arquivo para dar o caminho
+    for (final v in cameras) {
+      final ok = v.kind.events.firstWhere((e) => e.name == 'onPictureTaken');
+      b
+        ..writeln('        if (_requestCode == _REQ_${v.name}) {')
+        ..writeln('            Bitmap _foto = _resultCode == Activity.RESULT_OK && _data != null && _data.getExtras() != null ? (Bitmap) _data.getExtras().get("data") : null;')
+        ..writeln('            String _caminho = "";')
+        ..writeln('            if (_foto != null) {')
+        ..writeln('                try {')
+        ..writeln('                    File _arq = new File(getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(), "foto_" + System.currentTimeMillis() + ".jpg");')
+        ..writeln('                    FileOutputStream _out = new FileOutputStream(_arq);')
+        ..writeln('                    _foto.compress(Bitmap.CompressFormat.JPEG, 95, _out);')
+        ..writeln('                    _out.close();')
+        ..writeln('                    _caminho = _arq.getAbsolutePath();')
+        ..writeln('                } catch (Exception _e) {')
+        ..writeln('                }')
+        ..writeln('            }')
+        ..writeln('            if (!_caminho.isEmpty()) {')
+        ..writeln('                final String _filePath = _caminho;');
+      _event({for (final a in ok.args.entries) a.key: a.value.$1}, types: {for (final a in ok.args.entries) a.key: a.value.$2});
+      actions(b, v.events['onPictureTaken'] ?? const [], 16);
+      b.writeln('            } else {');
+      _event(const {});
+      actions(b, v.events['onPictureTakenCancel'] ?? const [], 16);
+      b
+        ..writeln('            }')
+        ..writeln('        }');
     }
     if (own.isNotEmpty) {
       _event(const {});
