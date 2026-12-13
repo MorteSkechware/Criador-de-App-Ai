@@ -350,8 +350,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       color: t == CompType.button || t == CompType.materialButton ? 0xFFFFFFFF : 0,
       // tamanhos de quando sai da paleta, como no Sketchware Pro (IconLinearVertical etc.):
       // Linear(V)/Scroll(V) = largura do conteúdo e altura toda; Linear(H)/Scroll(H)/Relative = largura toda
-      height: t == CompType.space ? 16 : (t == CompType.linearV || t == CompType.scrollV ? -1 : 0),
-      width: t == CompType.linearV || t == CompType.scrollV ? 'wrap' : '',
+      height: t == CompType.space ? 16 : (_proFullHeight.contains(t) ? -1 : 0),
+      width: _proMatchWidth.contains(t) ? 'match' : (t == CompType.space || t == CompType.divider ? '' : 'wrap'),
       align: 'start',
     );
     if (t == CompType.radioGroup) {
@@ -365,6 +365,17 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   }
 
   bool _dragging = false;
+
+  /// Tamanhos de quando o widget sai da paleta, iguais aos Icon*.getBean() do Sketchware Pro:
+  /// o padrão é wrap_content; estes vêm com largura match_parent...
+  static const _proMatchWidth = {
+    CompType.linearH, CompType.scrollH, CompType.relative, CompType.list, CompType.grid, CompType.progress,
+    CompType.seek, CompType.spinner, CompType.search, CompType.web, CompType.calendarView, CompType.timePicker,
+    CompType.datePicker,
+  };
+
+  /// ...e estes com altura match_parent.
+  static const _proFullHeight = {CompType.linearV, CompType.scrollV, CompType.web, CompType.calendarView};
 
   /// Sobe (-1) ou desce (+1) o widget dentro do mesmo layout (setinhas do painel, como no Sketchware Pro).
   void _shift(AppComponent c, int delta) {

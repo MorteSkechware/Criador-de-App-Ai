@@ -140,7 +140,8 @@ class _PhonePreviewState extends State<PhonePreview> {
     final fills = (!free && screen.components.any((c) => _fill(c) || c.type == CompType.scrollV)) || screen.components.any(_fullHeight);
     final top = screen.components;
     final children = [
-      for (var i = 0; i < top.length; i++) _target(top, i, expand: fills && (_fill(top[i]) || top[i].type == CompType.scrollV || _fullHeight(top[i]))),
+      for (var i = 0; i < top.length; i++)
+        _target(top, i, expand: fills && (_fill(top[i]) || top[i].type == CompType.scrollV || _fullHeight(top[i]))),
       if (_editable) _endTarget(top, false),
     ];
     final cv = project.isCustomView(screen);
@@ -282,9 +283,7 @@ class _PhonePreviewState extends State<PhonePreview> {
 
   /// Onde a peça vai entrar: caixa cinza, como o "highlight" do ViewPane do Sketchware Pro.
   static const _hl = Color(0x40000000);
-  Widget _line(bool horizontal) => horizontal
-      ? Container(width: 32, height: 40, color: _hl)
-      : Container(height: 24, color: _hl);
+  Widget _line(bool horizontal) => horizontal ? Container(width: 32, height: 40, color: _hl) : Container(height: 24, color: _hl);
 
   /// Componente [i] da lista [list]: alvo (metade de cima/esquerda = antes, de baixo/direita = depois).
   Widget _target(List<AppComponent> list, int i, {bool horizontal = false, bool expand = false}) {
@@ -342,8 +341,7 @@ class _PhonePreviewState extends State<PhonePreview> {
 
   /// Fim da lista da tela: sem texto nem borda (como no Sketchware Pro). Só mostra a caixa cinza quando a peça vai para o fim;
   /// quem recebe é o espaço vazio da tela (screenDrop).
-  Widget _endTarget(List<AppComponent> list, bool horizontal) =>
-      _isHover(list, list.length) ? _line(horizontal) : const SizedBox.shrink();
+  Widget _endTarget(List<AppComponent> list, bool horizontal) => _isHover(list, list.length) ? _line(horizontal) : const SizedBox.shrink();
 
   /// O layout inteiro recebe a peça (entra no fim dele); os componentes de dentro têm prioridade e decidem antes/depois.
   Widget _layoutTarget(AppComponent c, Widget child) {
@@ -401,17 +399,21 @@ class _PhonePreviewState extends State<PhonePreview> {
         w = Container(
           margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
           constraints: const BoxConstraints(minHeight: 36, minWidth: 80),
-          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
           decoration: BoxDecoration(
             color: c.background == 0 ? primary : Color(c.background),
             borderRadius: BorderRadius.circular(4),
             boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2, offset: Offset(0, 1))],
           ),
-          child: Text(
-            shown.toUpperCase(),
-            textAlign: TextAlign.center,
-            style: style.copyWith(color: c.color == 0 ? Colors.white : color, fontWeight: FontWeight.w500, fontSize: 14),
+          // só a largura do texto (wrap_content, como no Sketchware Pro); com match_parent estica
+          child: Align(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(
+              shown.toUpperCase(),
+              textAlign: TextAlign.center,
+              style: style.copyWith(color: c.color == 0 ? Colors.white : color, fontWeight: FontWeight.w500, fontSize: 14),
+            ),
           ),
         );
       case CompType.materialButton:
@@ -541,7 +543,10 @@ class _PhonePreviewState extends State<PhonePreview> {
         w = Container(
           width: 120,
           height: 120,
-          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: fg.withValues(alpha: 0.5), width: 2)),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: fg.withValues(alpha: 0.5), width: 2),
+          ),
           child: Icon(Icons.access_time, size: 96, color: fg.withValues(alpha: 0.7)),
         );
       case CompType.digitalClock:
@@ -552,18 +557,22 @@ class _PhonePreviewState extends State<PhonePreview> {
           width: 300,
           height: cal ? 300 : 340,
           decoration: BoxDecoration(border: Border.all(color: fg.withValues(alpha: 0.15))),
-          child: Column(children: [
-            Container(
-              height: c.type == CompType.calendarView ? 0 : 72,
-              color: primary,
-              alignment: Alignment.centerLeft,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: c.type == CompType.calendarView
-                  ? null
-                  : Text(cal ? 'Dom, 13 de dez.' : '10:08', style: const TextStyle(color: Colors.white, fontSize: 28)),
-            ),
-            Expanded(child: Center(child: Icon(cal ? Icons.calendar_month : Icons.schedule, size: 96, color: fg.withValues(alpha: 0.35)))),
-          ]),
+          child: Column(
+            children: [
+              Container(
+                height: c.type == CompType.calendarView ? 0 : 72,
+                color: primary,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: c.type == CompType.calendarView
+                    ? null
+                    : Text(cal ? 'Dom, 13 de dez.' : '10:08', style: const TextStyle(color: Colors.white, fontSize: 28)),
+              ),
+              Expanded(
+                child: Center(child: Icon(cal ? Icons.calendar_month : Icons.schedule, size: 96, color: fg.withValues(alpha: 0.35))),
+              ),
+            ],
+          ),
         );
       case CompType.video:
         w = Container(
@@ -607,47 +616,56 @@ class _PhonePreviewState extends State<PhonePreview> {
         // EditText do Android: no mínimo 48 dp de altura (área de toque)
         w = Container(
           constraints: const BoxConstraints(minHeight: 48),
-          alignment: Alignment.centerLeft,
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: primary, width: 2)),
           ),
-          child: Text(
-            shown.isNotEmpty ? shown : (c.hint.isEmpty ? ' ' : c.hint),
-            style: style.copyWith(color: shown.isEmpty ? fg.withValues(alpha: 0.45) : color),
-            textAlign: align,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(
+              shown.isNotEmpty ? shown : (c.hint.isEmpty ? ' ' : c.hint),
+              style: style.copyWith(color: shown.isEmpty ? fg.withValues(alpha: 0.45) : color),
+              textAlign: align,
+            ),
           ),
         );
       case CompType.checkbox:
         w = Row(
+          mainAxisSize: c.width == 'match' ? MainAxisSize.max : MainAxisSize.min,
           children: [
             Icon(Icons.check_box_outline_blank, color: fg.withValues(alpha: 0.6)),
             const SizedBox(width: 8),
-            Expanded(child: Text(shown, style: style)),
+            Flexible(child: Text(shown, style: style)),
           ],
         );
       case CompType.radio:
         w = Row(
+          mainAxisSize: c.width == 'match' ? MainAxisSize.max : MainAxisSize.min,
           children: [
             Icon(Icons.radio_button_unchecked, color: fg.withValues(alpha: 0.6)),
             const SizedBox(width: 8),
-            Expanded(child: Text(shown, style: style)),
+            Flexible(child: Text(shown, style: style)),
           ],
         );
       case CompType.image:
         final has = c.text.isNotEmpty && widget.project.images.containsKey(c.text);
         w = Container(
           height: c.height > 0 ? c.height : (has ? null : 90),
+          constraints: has ? null : const BoxConstraints(minWidth: 90),
           color: c.background == 0 ? null : Color(c.background),
-          alignment: Alignment.center,
           child: has
               ? projectImage(widget.project, c.text, fit: BoxFit.contain)
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.image_outlined, size: 40, color: fg.withValues(alpha: 0.4)),
-                    Text('ImageView', style: TextStyle(color: fg.withValues(alpha: 0.4), fontSize: 11)),
-                  ],
+              : Align(
+                  widthFactor: 1,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.image_outlined, size: 40, color: fg.withValues(alpha: 0.4)),
+                      Text('ImageView', style: TextStyle(color: fg.withValues(alpha: 0.4), fontSize: 11)),
+                    ],
+                  ),
                 ),
         );
       case CompType.progress:
@@ -746,8 +764,9 @@ class _PhonePreviewState extends State<PhonePreview> {
         );
       case CompType.toggle:
         w = Row(
+          mainAxisSize: c.width == 'match' ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            Expanded(child: Text(shown, style: style)),
+            c.width == 'match' ? Expanded(child: Text(shown, style: style)) : Flexible(child: Text(shown, style: style)),
             Icon(Icons.toggle_off, size: 36, color: fg.withValues(alpha: 0.5)),
           ],
         );
@@ -924,6 +943,18 @@ class _PhonePreviewState extends State<PhonePreview> {
       );
     }
     if (!c.type.isContainer && (c.padding != 8 || c.paddingSides != null)) w = Padding(padding: _pads(c), child: w);
+    // seleção e toque só no tamanho de verdade do widget (como no Sketchware Pro): um Linear "wrap_content"
+    // não fica pintado na largura toda, e tocar ao lado dele cai no layout de fora
+    final sel = selected == c.id;
+    w = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap == null ? null : () => widget.onTap!(c),
+      // selecionado: azul-claro por cima, a mesma cor do Sketchware Pro (0x9599d5d0)
+      child: Container(
+        foregroundDecoration: sel ? const BoxDecoration(color: Color(0x9599D5D0)) : null,
+        child: w,
+      ),
+    );
     final wd = int.tryParse(c.width);
     if (wd != null && c.weight <= 0) {
       w = Align(
@@ -935,8 +966,14 @@ class _PhonePreviewState extends State<PhonePreview> {
       if (c.type.isContainer) {
         // layout "wrap_content" de verdade (só a largura do que tem dentro); com altura toda, estica para baixo
         w = filled
-            ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [IntrinsicWidth(child: w)])
-            : Align(alignment: AlignmentDirectional.centerStart, child: IntrinsicWidth(child: w));
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [IntrinsicWidth(child: w)],
+              )
+            : Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: IntrinsicWidth(child: w),
+              );
       } else {
         w = Align(alignment: AlignmentDirectional.centerStart, child: w);
       }
@@ -956,27 +993,20 @@ class _PhonePreviewState extends State<PhonePreview> {
       w = Align(alignment: AlignmentDirectional.centerStart, child: w);
     }
     final m = c.margin >= 0 ? c.margin.toDouble() : (project.freeLayout ? 0.0 : null);
-    final sel = selected == c.id;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap == null ? null : () => widget.onTap!(c),
-      child: Container(
-        margin: c.marginSides != null
-            ? EdgeInsets.fromLTRB(
-                c.marginSides![0].toDouble(),
-                c.marginSides![1].toDouble(),
-                c.marginSides![2].toDouble(),
-                c.marginSides![3].toDouble(),
-              )
-            : m != null
-            ? EdgeInsets.all(m)
-            : inRow
-            ? EdgeInsets.only(right: c.type == CompType.divider || c.type == CompType.space ? 0 : 8)
-            : EdgeInsets.only(top: c.type == CompType.divider || c.type == CompType.space ? 0 : 8),
-        // selecionado: azul-claro por cima, a mesma cor do Sketchware Pro (0x9599d5d0)
-        foregroundDecoration: sel ? const BoxDecoration(color: Color(0x9599D5D0)) : null,
-        child: w,
-      ),
+    return Container(
+      margin: c.marginSides != null
+          ? EdgeInsets.fromLTRB(
+              c.marginSides![0].toDouble(),
+              c.marginSides![1].toDouble(),
+              c.marginSides![2].toDouble(),
+              c.marginSides![3].toDouble(),
+            )
+          : m != null
+          ? EdgeInsets.all(m)
+          : inRow
+          ? EdgeInsets.only(right: c.type == CompType.divider || c.type == CompType.space ? 0 : 8)
+          : EdgeInsets.only(top: c.type == CompType.divider || c.type == CompType.space ? 0 : 8),
+      child: w,
     );
   }
 }
