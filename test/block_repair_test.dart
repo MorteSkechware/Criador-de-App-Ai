@@ -47,4 +47,19 @@ void main() {
     }));
     expect(AiAppBuilder.complete(p).join('\n'), contains('só confere o campo'));
   });
+
+  test('ação do Intent aceita a ação completa do Sketchware Pro e texto', () {
+    final p = AppProject(id: 'i', name: 'Int', packageName: 'com.teste.int');
+    final s = p.screens.first;
+    s.vars.add(ScreenVar(name: 'it', kind: VarKind.intent));
+    s.vars.add(ScreenVar(name: 'acao', kind: VarKind.string));
+    s.onOpen.add(AppAction.ofBlock(Block(op: 'intentSetAction', params: ['it', 'ACTION_VIEW'])));
+    s.onOpen.add(AppAction.ofBlock(Block(op: 'intentSetAction', params: ['it', 'android.settings.WIFI_SETTINGS'])));
+    s.onOpen.add(AppAction.ofBlock(Block(op: 'intentSetAction', params: ['it', Block(op: 'getVar', spec: 'acao', type: 's')])));
+    expect(CodeGen.problems(p), isEmpty);
+    final java = CodeGen.activity(p, s);
+    expect(java, contains('it.setAction(Intent.ACTION_VIEW)'));
+    expect(java, contains('it.setAction("android.settings.WIFI_SETTINGS")'));
+    expect(java, contains('it.setAction(acao)'));
+  });
 }

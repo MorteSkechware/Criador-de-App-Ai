@@ -426,7 +426,7 @@ const blockDefs = <BlockDef>[
       '((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("texto", {0}));'),
   BlockDef('Componentes', 'intentSetScreen', '%m.intent definir tela %m.activity', ' ', '{0}.setClass(getApplicationContext(), {1}.class);'),
   BlockDef('Componentes', 'intentPutExtra', '%m.intent extra chave %s valor %s', ' ', '{0}.putExtra({1}, {2});'),
-  BlockDef('Componentes', 'intentSetAction', '%m.intent ação %m.intentAction', ' ', '{0}.setAction(Intent.{1});'),
+  BlockDef('Componentes', 'intentSetAction', '%m.intent ação %m.intentAction', ' ', '{0}.setAction({1});'),
   BlockDef('Componentes', 'intentSetData', '%m.intent dados %s.intentData', ' ', '{0}.setData(Uri.parse({1}));'),
   BlockDef('Componentes', 'startActivity', 'abrir %m.intent', ' ', 'startActivity({0});'),
   BlockDef('Componentes', 'intentGetString', 'extra recebido %s', 's', '_extra({0})'),

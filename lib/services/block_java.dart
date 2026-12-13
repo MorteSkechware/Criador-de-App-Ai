@@ -171,6 +171,8 @@ class BlockJava {
   String _param(Object? v, String tok) {
     if (tok.startsWith('m.')) {
       if (v is Block) {
+        // ação do Intent aceita texto (ex.: "android.settings.WIFI_SETTINGS" vindo de variável ou bloco)
+        if (tok == 'm.intentAction' && !(v.op == 'getArg' && args.containsKey(v.spec))) return expr(v, 's');
         if (v.op == 'getVar') return _menu(tok.substring(2), v.spec);
         if (v.op == 'getArg' && args.containsKey(v.spec)) {
           // lista/mapa/variável só aceita parâmetro do More Block do mesmo jeito (ex.: "position" é número, não lista)
@@ -364,7 +366,12 @@ class BlockJava {
       case _ when fixedMenus.containsKey(kind):
         if (!fixedMenus[kind]!.contains(v)) throw _Bad('opção "$v" inválida para "$kind"');
         return v;
-      case 'calendarField' || 'intentAction':
+      case 'intentAction':
+        if (RegExp(r'^[A-Z_]+$').hasMatch(v)) return 'Intent.$v';
+        // ação completa, como no Sketchware Pro: android.settings.WIFI_SETTINGS, android.media.action.IMAGE_CAPTURE
+        if (RegExp(r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$').hasMatch(v)) return CodeGen.javaStr(v);
+        throw _Bad('ação "$v" inválida');
+      case 'calendarField':
         if (!RegExp(r'^[A-Z_]+$').hasMatch(v)) throw _Bad('valor "$v" inválido');
         return v;
     }
