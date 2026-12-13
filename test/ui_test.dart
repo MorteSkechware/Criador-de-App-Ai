@@ -57,6 +57,8 @@ void main() {
           scrollable: find.byWidget(t.widget(find.ancestor(of: find.text('Layouts'), matching: find.byType(Scrollable)).first)));
       await t.pumpAndSettle();
     }
+    await t.ensureVisible(from);
+    await t.pumpAndSettle();
     final g = await t.startGesture(t.getCenter(from));
     await g.moveBy(const Offset(30, 0));
     await t.pump();
@@ -278,12 +280,19 @@ void main() {
     await settle(t);
     final ids0 = sc.components.map((c) => c.id).toList();
     final preview = find.byType(PhonePreview);
-    Finder targets() => find.descendant(of: preview, matching: find.byType(DragTarget<Object>));
+    Finder targets() => find.descendant(
+          of: preview,
+          matching: find.byWidgetPredicate((w) => w is DragTarget<Object> && w.key != const ValueKey('screenDrop')),
+        );
 
     Future<void> drag(Finder from, Offset to, {bool longPress = true}) async {
       if (from.evaluate().isEmpty) {
         await t.scrollUntilVisible(from, 60,
             scrollable: find.byWidget(t.widget(find.ancestor(of: find.text('Layouts'), matching: find.byType(Scrollable)).first)));
+        await t.pumpAndSettle();
+      }
+      if (!longPress) {
+        await t.ensureVisible(from);
         await t.pumpAndSettle();
       }
       final g = await t.startGesture(t.getCenter(from));
@@ -338,7 +347,7 @@ void main() {
     await settle(t);
     Finder pal(String s) => find.descendant(of: find.byType(Draggable<Object>), matching: find.text(s));
     // Linear (H) entra no fim e fica selecionado; o Button tocado depois vai para dentro dele
-    Finder tgts() => find.descendant(of: find.byType(PhonePreview), matching: find.byType(DragTarget<Object>));
+    Finder tgts() => find.descendant(of: find.byType(PhonePreview), matching: find.byWidgetPredicate((w) => w is DragTarget<Object> && w.key != const ValueKey('screenDrop')));
     final lastBox = t.getRect(tgts().last);
     await paletteDrop(t, pal('Linear(H)'), lastBox.bottomCenter - const Offset(0, 3));
     expect(sc.components.length, n + 1);
@@ -355,7 +364,7 @@ void main() {
 
     // excluir pela lixeira e conferir que o aviso some sozinho
     final s0 = sc.components.length;
-    final rowBox = find.descendant(of: find.byType(PhonePreview), matching: find.byType(DragTarget<Object>));
+    final rowBox = find.descendant(of: find.byType(PhonePreview), matching: find.byWidgetPredicate((w) => w is DragTarget<Object> && w.key != const ValueKey('screenDrop')));
     final g = await t.startGesture(t.getCenter(rowBox.first));
     await t.pump(const Duration(milliseconds: 700));
     await g.moveBy(const Offset(0, 5));
@@ -394,7 +403,7 @@ void main() {
     await t.tap(item);
     await settle(t);
     expect(sc.components.length, n);
-    final tgts = find.descendant(of: find.byType(PhonePreview), matching: find.byType(DragTarget<Object>));
+    final tgts = find.descendant(of: find.byType(PhonePreview), matching: find.byWidgetPredicate((w) => w is DragTarget<Object> && w.key != const ValueKey('screenDrop')));
     await paletteDrop(t, item, t.getRect(tgts.first).topCenter + const Offset(0, 2));
     expect(sc.components.length, n + 1);
     expect(sc.components.first.type, CompType.button);

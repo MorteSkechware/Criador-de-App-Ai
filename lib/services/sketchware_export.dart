@@ -86,10 +86,13 @@ class SketchwareExport {
       file.writeln(jsonEncode({
         'fileName': s.name,
         'fileType': 0,
-        'keyboardSetting': 0,
-        // 1 = barra de título, 4 = menu lateral (drawer), 8 = botão flutuante (FAB)
-        'options': 1 | (s.fab ? 8 : 0) | (s.drawer.isNotEmpty && p.customView(s.drawer) != null ? 4 : 0),
-        'orientation': 2,
+        'keyboardSetting': s.keyboard,
+        // 1 = barra de título, 2 = tela cheia (sem barra de status), 4 = menu lateral (drawer), 8 = botão flutuante (FAB)
+        'options': (s.toolbar ? 1 : 0) |
+            (s.statusBar ? 0 : 2) |
+            (s.fab ? 8 : 0) |
+            (s.drawer.isNotEmpty && p.customView(s.drawer) != null ? 4 : 0),
+        'orientation': s.orientation,
         'theme': -1,
       }));
       final sx = _Screen(p, s, notes);

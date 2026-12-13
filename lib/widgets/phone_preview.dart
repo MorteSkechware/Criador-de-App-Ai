@@ -7,43 +7,43 @@ import 'images_page.dart';
 import '../services/storage.dart';
 
 IconData compIcon(CompType t) => switch (t) {
-      CompType.text => Icons.text_fields,
-      CompType.button => Icons.smart_button,
-      CompType.input => Icons.input,
-      CompType.checkbox => Icons.check_box_outlined,
-      CompType.toggle => Icons.toggle_on_outlined,
-      CompType.list => Icons.list,
-      CompType.web => Icons.public,
-      CompType.divider => Icons.horizontal_rule,
-      CompType.space => Icons.space_bar,
-      CompType.linearH => Icons.view_column_outlined,
-      CompType.linearV => Icons.view_agenda_outlined,
-      CompType.scrollV => Icons.swap_vert,
-      CompType.scrollH => Icons.swap_horiz,
-      CompType.image => Icons.image_outlined,
-      CompType.progress => Icons.linear_scale,
-      CompType.seek => Icons.tune,
-      CompType.spinner => Icons.arrow_drop_down_circle_outlined,
-      CompType.radio => Icons.radio_button_checked,
-      CompType.radioGroup => Icons.radio_button_checked_outlined,
-      CompType.card => Icons.crop_square,
-      CompType.grid => Icons.grid_view,
-      CompType.rating => Icons.star_border,
-      CompType.relative => Icons.picture_in_picture_alt_outlined,
-      CompType.autoComplete => Icons.manage_search,
-      CompType.multiAutoComplete => Icons.playlist_add,
-      CompType.materialButton => Icons.smart_button_outlined,
-      CompType.circleImage => Icons.account_circle_outlined,
-      CompType.search => Icons.search,
-      CompType.video => Icons.movie_outlined,
-      CompType.textInput => Icons.edit_note,
-      CompType.tabLayout => Icons.tab_outlined,
-      CompType.bottomNav => Icons.space_dashboard_outlined,
-      CompType.swipeRefresh => Icons.refresh,
-      CompType.recycler => Icons.view_list_outlined,
-      CompType.viewPager => Icons.view_carousel_outlined,
-      CompType.include => Icons.copy_all_outlined,
-    };
+  CompType.text => Icons.text_fields,
+  CompType.button => Icons.smart_button,
+  CompType.input => Icons.input,
+  CompType.checkbox => Icons.check_box_outlined,
+  CompType.toggle => Icons.toggle_on_outlined,
+  CompType.list => Icons.list,
+  CompType.web => Icons.public,
+  CompType.divider => Icons.horizontal_rule,
+  CompType.space => Icons.space_bar,
+  CompType.linearH => Icons.view_column_outlined,
+  CompType.linearV => Icons.view_agenda_outlined,
+  CompType.scrollV => Icons.swap_vert,
+  CompType.scrollH => Icons.swap_horiz,
+  CompType.image => Icons.image_outlined,
+  CompType.progress => Icons.linear_scale,
+  CompType.seek => Icons.tune,
+  CompType.spinner => Icons.arrow_drop_down_circle_outlined,
+  CompType.radio => Icons.radio_button_checked,
+  CompType.radioGroup => Icons.radio_button_checked_outlined,
+  CompType.card => Icons.crop_square,
+  CompType.grid => Icons.grid_view,
+  CompType.rating => Icons.star_border,
+  CompType.relative => Icons.picture_in_picture_alt_outlined,
+  CompType.autoComplete => Icons.manage_search,
+  CompType.multiAutoComplete => Icons.playlist_add,
+  CompType.materialButton => Icons.smart_button_outlined,
+  CompType.circleImage => Icons.account_circle_outlined,
+  CompType.search => Icons.search,
+  CompType.video => Icons.movie_outlined,
+  CompType.textInput => Icons.edit_note,
+  CompType.tabLayout => Icons.tab_outlined,
+  CompType.bottomNav => Icons.space_dashboard_outlined,
+  CompType.swipeRefresh => Icons.refresh,
+  CompType.recycler => Icons.view_list_outlined,
+  CompType.viewPager => Icons.view_carousel_outlined,
+  CompType.include => Icons.copy_all_outlined,
+};
 
 /// Etiqueta que segue o dedo enquanto arrasta.
 Widget dragChip(BuildContext context, IconData icon, String label) {
@@ -56,11 +56,14 @@ Widget dragChip(BuildContext context, IconData icon, String label) {
       borderRadius: BorderRadius.circular(20),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 18, color: cs.onPrimary),
-          const SizedBox(width: 6),
-          Text(label, style: TextStyle(color: cs.onPrimary, fontSize: 14)),
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: cs.onPrimary),
+            const SizedBox(width: 6),
+            Text(label, style: TextStyle(color: cs.onPrimary, fontSize: 14)),
+          ],
+        ),
       ),
     ),
   );
@@ -80,8 +83,12 @@ class PhonePreview extends StatefulWidget {
     this.onDropNew,
     this.onDropTemplate,
     this.onDragging,
+    this.frame = true,
   });
   final AppProject project;
+
+  /// Com moldura de celular (prévias pequenas) ou a tela "chapada" ocupando a área, como no editor do Sketchware Pro.
+  final bool frame;
   final AppScreen screen;
   final String? selected;
   final void Function(AppComponent c)? onTap;
@@ -131,6 +138,88 @@ class _PhonePreviewState extends State<PhonePreview> {
       for (var i = 0; i < top.length; i++) _target(top, i, expand: fills && (_fill(top[i]) || top[i].type == CompType.scrollV)),
       if (_editable) _endTarget(top, false),
     ];
+    final cv = project.isCustomView(screen);
+    final showStatus = !cv && screen.statusBar, showBar = !cv && screen.toolbar;
+    Widget body(double h) => SizedBox(
+      width: 360,
+      height: h,
+      child: Material(
+        color: bg,
+        child: DefaultTextStyle(
+          style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: _fg, fontSize: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showStatus) Container(height: 24, color: Color.lerp(_primary, Colors.black, 0.2)),
+              if (showBar)
+                Container(
+                  height: 56,
+                  color: _dark ? const Color(0xFF212121) : _primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    screen.title.isEmpty ? project.name : screen.title,
+                    style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      // espaço vazio da tela também recebe (solta no fim), como no Sketchware Pro; os alvos de dentro têm prioridade
+                      child: DragTarget<Object>(
+                        key: const ValueKey('screenDrop'),
+                        onWillAcceptWithDetails: (d) => _editable && _accepts(d.data, top),
+                        onMove: (_) => _hover(top, top.length),
+                        onAcceptWithDetails: (d) => _drop(d.data, top, top.length),
+                        builder: (_, _, _) => fills
+                            ? Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+                              )
+                            : SingleChildScrollView(
+                                padding: EdgeInsets.all(free ? 0 : 16),
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+                              ),
+                      ),
+                    ),
+                    if (screen.fab)
+                      Positioned(
+                        right: 16,
+                        bottom: 16,
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: _primary,
+                            shape: BoxShape.circle,
+                            boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 6, offset: Offset(0, 3))],
+                          ),
+                          child: const Icon(Icons.add, color: Colors.white),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!widget.frame) {
+      // como o ViewPane do Sketchware Pro: a tela ocupa a área toda, sem moldura
+      return LayoutBuilder(
+        builder: (ctx, box) {
+          final w = box.maxWidth.isFinite ? box.maxWidth : 360.0;
+          final h = box.maxHeight.isFinite ? box.maxHeight : 680.0;
+          return SizedBox(
+            width: w,
+            height: h,
+            child: FittedBox(fit: BoxFit.contain, alignment: Alignment.topCenter, child: body((360 * h / w).clamp(300.0, 1400.0))),
+          );
+        },
+      );
+    }
     return AspectRatio(
       aspectRatio: 9 / 17,
       child: Container(
@@ -142,61 +231,7 @@ class _PhonePreviewState extends State<PhonePreview> {
         padding: const EdgeInsets.all(6),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
-          child: FittedBox(
-            fit: BoxFit.contain,
-            alignment: Alignment.topCenter,
-            child: SizedBox(
-              width: 360,
-              height: 680,
-              child: Material(
-                color: bg,
-                child: DefaultTextStyle(
-                  style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: _fg, fontSize: 16),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Container(height: 24, color: Color.lerp(_primary, Colors.black, 0.2)),
-                    Container(
-                      height: 56,
-                      color: _dark ? const Color(0xFF212121) : _primary,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      alignment: Alignment.centerLeft,
-                      child: Text(screen.title.isEmpty ? project.name : screen.title,
-                          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w500)),
-                    ),
-                    Expanded(
-                      child: Stack(children: [
-                        Positioned.fill(
-                          child: fills
-                              ? Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-                                )
-                              : SingleChildScrollView(
-                                  padding: EdgeInsets.all(free ? 0 : 16),
-                                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-                                ),
-                        ),
-                        if (screen.fab)
-                          Positioned(
-                            right: 16,
-                            bottom: 16,
-                            child: Container(
-                              width: 56,
-                              height: 56,
-                              decoration: BoxDecoration(
-                                color: _primary,
-                                shape: BoxShape.circle,
-                                boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 6, offset: Offset(0, 3))],
-                              ),
-                              child: const Icon(Icons.add, color: Colors.white),
-                            ),
-                          ),
-                      ]),
-                    ),
-                  ]),
-                ),
-              ),
-            ),
-          ),
+          child: FittedBox(fit: BoxFit.contain, alignment: Alignment.topCenter, child: body(680)),
         ),
       ),
     );
@@ -245,11 +280,13 @@ class _PhonePreviewState extends State<PhonePreview> {
           width: 4,
           height: 40,
           margin: const EdgeInsets.symmetric(horizontal: 2),
-          decoration: BoxDecoration(color: Colors.orange, borderRadius: BorderRadius.circular(2)))
+          decoration: BoxDecoration(color: Colors.orange, borderRadius: BorderRadius.circular(2)),
+        )
       : Container(
           height: 4,
           margin: const EdgeInsets.symmetric(vertical: 2),
-          decoration: BoxDecoration(color: Colors.orange, borderRadius: BorderRadius.circular(2)));
+          decoration: BoxDecoration(color: Colors.orange, borderRadius: BorderRadius.circular(2)),
+        );
 
   /// Componente [i] da lista [list]: alvo (metade de cima/esquerda = antes, de baixo/direita = depois).
   Widget _target(List<AppComponent> list, int i, {bool horizontal = false, bool expand = false}) {
@@ -294,7 +331,11 @@ class _PhonePreviewState extends State<PhonePreview> {
         ];
         return horizontal
             ? Row(mainAxisSize: MainAxisSize.min, children: parts)
-            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min, children: parts);
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+                children: parts,
+              );
       },
     );
     if (horizontal) return c.weight > 0 ? Expanded(flex: c.weight.round().clamp(1, 20), child: t) : Flexible(fit: FlexFit.loose, child: t);
@@ -303,33 +344,35 @@ class _PhonePreviewState extends State<PhonePreview> {
 
   /// Área depois do último componente de uma lista (soltar no fim).
   Widget _endTarget(List<AppComponent> list, bool horizontal, {bool inside = false}) => DragTarget<Object>(
-        onWillAcceptWithDetails: (d) => _accepts(d.data, list),
-        onMove: (_) => _hover(list, list.length),
-        onLeave: (_) {
-          if (identical(_hoverList, list)) _hover(null, null);
-        },
-        onAcceptWithDetails: (d) => _drop(d.data, list, list.length),
-        builder: (context, cand, rej) {
-          final empty = list.isEmpty;
-          final on = cand.isNotEmpty;
-          return Container(
-            height: inside ? (empty ? 44 : (horizontal ? 40 : 18)) : (empty ? 200 : 48),
-            width: horizontal ? (empty ? 120 : 26) : null,
-            margin: EdgeInsets.only(top: horizontal ? 0 : 4),
-            alignment: Alignment.center,
-            decoration: on || empty
-                ? BoxDecoration(
-                    border: Border.all(color: on ? Colors.orange : Colors.grey.withValues(alpha: 0.4), width: 2),
-                    borderRadius: BorderRadius.circular(6),
-                  )
-                : null,
-            child: empty || (on && !inside)
-                ? Text(on ? 'Soltar aqui' : (inside ? 'Solte aqui' : 'Arraste componentes para cá'),
-                    style: TextStyle(color: Colors.grey.shade500, fontSize: inside ? 12 : 14))
-                : null,
-          );
-        },
+    onWillAcceptWithDetails: (d) => _accepts(d.data, list),
+    onMove: (_) => _hover(list, list.length),
+    onLeave: (_) {
+      if (identical(_hoverList, list)) _hover(null, null);
+    },
+    onAcceptWithDetails: (d) => _drop(d.data, list, list.length),
+    builder: (context, cand, rej) {
+      final empty = list.isEmpty;
+      final on = cand.isNotEmpty;
+      return Container(
+        height: inside ? (empty ? 44 : (horizontal ? 40 : 18)) : (empty ? 200 : 48),
+        width: horizontal ? (empty ? 120 : 26) : null,
+        margin: EdgeInsets.only(top: horizontal ? 0 : 4),
+        alignment: Alignment.center,
+        decoration: on || empty
+            ? BoxDecoration(
+                border: Border.all(color: on ? Colors.orange : Colors.grey.withValues(alpha: 0.4), width: 2),
+                borderRadius: BorderRadius.circular(6),
+              )
+            : null,
+        child: empty || (on && !inside)
+            ? Text(
+                on ? 'Soltar aqui' : (inside ? 'Solte aqui' : 'Arraste componentes para cá'),
+                style: TextStyle(color: Colors.grey.shade500, fontSize: inside ? 12 : 14),
+              )
+            : null,
       );
+    },
+  );
 
   static EdgeInsets _pads(AppComponent c) {
     final p = c.pads;
@@ -347,7 +390,11 @@ class _PhonePreviewState extends State<PhonePreview> {
       fontWeight: c.bold ? FontWeight.bold : FontWeight.normal,
       fontStyle: c.italic ? FontStyle.italic : FontStyle.normal,
     );
-    final align = switch (c.alignH) { 'center' => TextAlign.center, 'end' => TextAlign.end, _ => TextAlign.start };
+    final align = switch (c.alignH) {
+      'center' => TextAlign.center,
+      'end' => TextAlign.end,
+      _ => TextAlign.start,
+    };
     final shown = c.text.replaceAllMapped(RegExp(r'\{[^}]+\}'), (m) => '«${m.group(0)!.substring(1, m.group(0)!.length - 1)}»');
     Widget w;
     switch (c.type) {
@@ -370,30 +417,40 @@ class _PhonePreviewState extends State<PhonePreview> {
             borderRadius: BorderRadius.circular(4),
             boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2, offset: Offset(0, 1))],
           ),
-          child: Text(shown.toUpperCase(), textAlign: TextAlign.center,
-              style: style.copyWith(color: c.color == 0 ? Colors.white : color, fontWeight: FontWeight.w500, fontSize: 14)),
+          child: Text(
+            shown.toUpperCase(),
+            textAlign: TextAlign.center,
+            style: style.copyWith(color: c.color == 0 ? Colors.white : color, fontWeight: FontWeight.w500, fontSize: 14),
+          ),
         );
       case CompType.materialButton:
         w = Container(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
-          decoration: BoxDecoration(
-            color: c.background == 0 ? primary : Color(c.background),
-            borderRadius: BorderRadius.circular(20),
+          decoration: BoxDecoration(color: c.background == 0 ? primary : Color(c.background), borderRadius: BorderRadius.circular(20)),
+          child: Text(
+            shown,
+            textAlign: TextAlign.center,
+            style: style.copyWith(color: c.color == 0 ? Colors.white : color, fontWeight: FontWeight.w500, fontSize: 14),
           ),
-          child: Text(shown, textAlign: TextAlign.center,
-              style: style.copyWith(color: c.color == 0 ? Colors.white : color, fontWeight: FontWeight.w500, fontSize: 14)),
         );
       case CompType.autoComplete || CompType.multiAutoComplete:
         w = Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: primary, width: 2))),
-          child: Row(children: [
-            Expanded(
-              child: Text(shown.isNotEmpty ? shown : (c.hint.isEmpty ? ' ' : c.hint),
-                  style: style.copyWith(color: shown.isEmpty ? fg.withValues(alpha: 0.45) : color), textAlign: align),
-            ),
-            Icon(c.type == CompType.autoComplete ? Icons.manage_search : Icons.playlist_add, size: 18, color: fg.withValues(alpha: 0.4)),
-          ]),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: primary, width: 2)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  shown.isNotEmpty ? shown : (c.hint.isEmpty ? ' ' : c.hint),
+                  style: style.copyWith(color: shown.isEmpty ? fg.withValues(alpha: 0.45) : color),
+                  textAlign: align,
+                ),
+              ),
+              Icon(c.type == CompType.autoComplete ? Icons.manage_search : Icons.playlist_add, size: 18, color: fg.withValues(alpha: 0.4)),
+            ],
+          ),
         );
       case CompType.textInput:
         w = Container(
@@ -403,32 +460,44 @@ class _PhonePreviewState extends State<PhonePreview> {
             borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
             border: Border(bottom: BorderSide(color: primary, width: 2)),
           ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(c.hint.isEmpty ? ' ' : c.hint, style: TextStyle(color: primary, fontSize: 12)),
-            Text(shown.isEmpty ? ' ' : shown, style: style),
-          ]),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(c.hint.isEmpty ? ' ' : c.hint, style: TextStyle(color: primary, fontSize: 12)),
+              Text(shown.isEmpty ? ' ' : shown, style: style),
+            ],
+          ),
         );
       case CompType.tabLayout:
         final tabs = c.items.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
         w = Container(
           color: c.background == 0 ? (dark ? const Color(0xFF212121) : primary) : Color(c.background),
-          child: Row(children: [
-            for (var i = 0; i < tabs.length; i++)
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    border: i == 0 ? const Border(bottom: BorderSide(color: Colors.white, width: 2)) : null,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(tabs[i].toUpperCase(),
+          child: Row(
+            children: [
+              for (var i = 0; i < tabs.length; i++)
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      border: i == 0 ? const Border(bottom: BorderSide(color: Colors.white, width: 2)) : null,
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      tabs[i].toUpperCase(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Colors.white.withValues(alpha: i == 0 ? 1 : 0.7), fontSize: 13, fontWeight: FontWeight.w500)),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: i == 0 ? 1 : 0.7),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            if (tabs.isEmpty) const Expanded(child: SizedBox(height: 44)),
-          ]),
+              if (tabs.isEmpty) const Expanded(child: SizedBox(height: 44)),
+            ],
+          ),
         );
       case CompType.bottomNav:
         const icons = [Icons.home_outlined, Icons.search, Icons.place_outlined, Icons.settings_outlined, Icons.info_outline];
@@ -439,16 +508,26 @@ class _PhonePreviewState extends State<PhonePreview> {
             color: c.background == 0 ? (dark ? const Color(0xFF212121) : Colors.white) : Color(c.background),
             boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, -1))],
           ),
-          child: Row(children: [
-            for (var i = 0; i < its.length; i++)
-              Expanded(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(icons[i], color: i == 0 ? primary : fg.withValues(alpha: 0.55)),
-                  Text(its[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: i == 0 ? primary : fg.withValues(alpha: 0.55))),
-                ]),
-              ),
-            if (its.isEmpty) const Expanded(child: SizedBox(height: 44)),
-          ]),
+          child: Row(
+            children: [
+              for (var i = 0; i < its.length; i++)
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icons[i], color: i == 0 ? primary : fg.withValues(alpha: 0.55)),
+                      Text(
+                        its[i],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: i == 0 ? primary : fg.withValues(alpha: 0.55)),
+                      ),
+                    ],
+                  ),
+                ),
+              if (its.isEmpty) const Expanded(child: SizedBox(height: 44)),
+            ],
+          ),
         );
       case CompType.search:
         w = Container(
@@ -457,28 +536,43 @@ class _PhonePreviewState extends State<PhonePreview> {
             color: c.background == 0 ? fg.withValues(alpha: 0.05) : Color(c.background),
             borderRadius: BorderRadius.circular(4),
           ),
-          child: Row(children: [
-            Icon(Icons.search, color: fg.withValues(alpha: 0.6)),
-            const SizedBox(width: 8),
-            Expanded(child: Text(c.hint.isEmpty ? ' ' : c.hint, style: TextStyle(color: fg.withValues(alpha: 0.45), fontSize: 15))),
-          ]),
+          child: Row(
+            children: [
+              Icon(Icons.search, color: fg.withValues(alpha: 0.6)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(c.hint.isEmpty ? ' ' : c.hint, style: TextStyle(color: fg.withValues(alpha: 0.45), fontSize: 15)),
+              ),
+            ],
+          ),
         );
       case CompType.video:
         w = Container(
           height: c.height > 0 ? c.height : 180,
           color: Colors.black,
           alignment: Alignment.center,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.play_circle_outline, size: 48, color: Colors.white70),
-            Text(c.text.isEmpty ? 'VideoView' : c.text,
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 11)),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.play_circle_outline, size: 48, color: Colors.white70),
+              Text(
+                c.text.isEmpty ? 'VideoView' : c.text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white60, fontSize: 11),
+              ),
+            ],
+          ),
         );
       case CompType.circleImage:
         final hasC = c.text.isNotEmpty && widget.project.images.containsKey(c.text);
         final sz = c.height > 0 ? c.height : 80.0;
         w = Align(
-          alignment: switch (c.alignH) { 'center' => Alignment.center, 'end' => Alignment.centerRight, _ => Alignment.centerLeft },
+          alignment: switch (c.alignH) {
+            'center' => Alignment.center,
+            'end' => Alignment.centerRight,
+            _ => Alignment.centerLeft,
+          },
           child: ClipOval(
             child: Container(
               width: sz,
@@ -496,22 +590,31 @@ class _PhonePreviewState extends State<PhonePreview> {
           constraints: const BoxConstraints(minHeight: 48),
           alignment: Alignment.centerLeft,
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: primary, width: 2))),
-          child: Text(shown.isNotEmpty ? shown : (c.hint.isEmpty ? ' ' : c.hint),
-              style: style.copyWith(color: shown.isEmpty ? fg.withValues(alpha: 0.45) : color), textAlign: align),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: primary, width: 2)),
+          ),
+          child: Text(
+            shown.isNotEmpty ? shown : (c.hint.isEmpty ? ' ' : c.hint),
+            style: style.copyWith(color: shown.isEmpty ? fg.withValues(alpha: 0.45) : color),
+            textAlign: align,
+          ),
         );
       case CompType.checkbox:
-        w = Row(children: [
-          Icon(Icons.check_box_outline_blank, color: fg.withValues(alpha: 0.6)),
-          const SizedBox(width: 8),
-          Expanded(child: Text(shown, style: style)),
-        ]);
+        w = Row(
+          children: [
+            Icon(Icons.check_box_outline_blank, color: fg.withValues(alpha: 0.6)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(shown, style: style)),
+          ],
+        );
       case CompType.radio:
-        w = Row(children: [
-          Icon(Icons.radio_button_unchecked, color: fg.withValues(alpha: 0.6)),
-          const SizedBox(width: 8),
-          Expanded(child: Text(shown, style: style)),
-        ]);
+        w = Row(
+          children: [
+            Icon(Icons.radio_button_unchecked, color: fg.withValues(alpha: 0.6)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(shown, style: style)),
+          ],
+        );
       case CompType.image:
         final has = c.text.isNotEmpty && widget.project.images.containsKey(c.text);
         w = Container(
@@ -520,44 +623,72 @@ class _PhonePreviewState extends State<PhonePreview> {
           alignment: Alignment.center,
           child: has
               ? projectImage(widget.project, c.text, fit: BoxFit.contain)
-              : Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.image_outlined, size: 40, color: fg.withValues(alpha: 0.4)),
-                  Text('ImageView', style: TextStyle(color: fg.withValues(alpha: 0.4), fontSize: 11)),
-                ]),
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.image_outlined, size: 40, color: fg.withValues(alpha: 0.4)),
+                    Text('ImageView', style: TextStyle(color: fg.withValues(alpha: 0.4), fontSize: 11)),
+                  ],
+                ),
         );
       case CompType.progress:
         w = Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
-          child: LinearProgressIndicator(value: c.max <= 0 ? 0 : (c.value / c.max).clamp(0.0, 1.0), color: primary, backgroundColor: primary.withValues(alpha: 0.2)),
+          child: LinearProgressIndicator(
+            value: c.max <= 0 ? 0 : (c.value / c.max).clamp(0.0, 1.0),
+            color: primary,
+            backgroundColor: primary.withValues(alpha: 0.2),
+          ),
         );
       case CompType.seek:
         final v = c.max <= 0 ? 0.0 : (c.value / c.max).clamp(0.0, 1.0);
         w = SizedBox(
           height: 28,
-          child: LayoutBuilder(builder: (_, box) {
-            final wdt = box.maxWidth.isFinite ? box.maxWidth : 120.0;
-            return Stack(alignment: Alignment.centerLeft, children: [
-              Container(height: 2, color: primary.withValues(alpha: 0.3)),
-              Container(height: 2, width: wdt * v, color: primary),
-              Positioned(left: (wdt - 14) * v, child: Container(width: 14, height: 14, decoration: BoxDecoration(color: primary, shape: BoxShape.circle))),
-            ]);
-          }),
+          child: LayoutBuilder(
+            builder: (_, box) {
+              final wdt = box.maxWidth.isFinite ? box.maxWidth : 120.0;
+              return Stack(
+                alignment: Alignment.centerLeft,
+                children: [
+                  Container(height: 2, color: primary.withValues(alpha: 0.3)),
+                  Container(height: 2, width: wdt * v, color: primary),
+                  Positioned(
+                    left: (wdt - 14) * v,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(color: primary, shape: BoxShape.circle),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
         );
       case CompType.spinner:
         final items = c.items.split('\n').where((e) => e.trim().isNotEmpty).toList();
         w = Container(
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
           color: c.background == 0 ? null : Color(c.background),
-          child: Row(children: [
-            Expanded(child: Text(items.isEmpty ? ' ' : items.first, style: TextStyle(color: fg, fontSize: 16), overflow: TextOverflow.ellipsis)),
-            Icon(Icons.arrow_drop_down, color: fg.withValues(alpha: 0.6)),
-          ]),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  items.isEmpty ? ' ' : items.first,
+                  style: TextStyle(color: fg, fontSize: 16),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Icon(Icons.arrow_drop_down, color: fg.withValues(alpha: 0.6)),
+            ],
+          ),
         );
       case CompType.rating:
         final stars = c.max <= 0 || c.max > 10 ? 5 : c.max;
-        w = Row(mainAxisSize: MainAxisSize.min, children: [
-          for (var i = 0; i < stars; i++) Icon(i < c.value ? Icons.star : Icons.star_border, color: primary, size: 30),
-        ]);
+        w = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [for (var i = 0; i < stars; i++) Icon(i < c.value ? Icons.star : Icons.star_border, color: primary, size: 30)],
+        );
       case CompType.grid:
         final items = c.items.split('\n').where((e) => e.trim().isNotEmpty).toList();
         final cols = c.columns.clamp(1, 12);
@@ -567,29 +698,40 @@ class _PhonePreviewState extends State<PhonePreview> {
           constraints: const BoxConstraints(minHeight: 60),
           decoration: BoxDecoration(border: Border.all(color: fg.withValues(alpha: 0.08))),
           padding: const EdgeInsets.all(4),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (var r = 0; r < shownItems.length; r += cols)
-              Row(children: [
-                for (var k = r; k < r + cols; k++)
-                  Expanded(
-                    child: k < shownItems.length
-                        ? Container(
-                            margin: const EdgeInsets.all(4),
-                            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-                            color: fg.withValues(alpha: 0.05),
-                            child: Text(shownItems[k], textAlign: TextAlign.center, overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: items.isEmpty ? fg.withValues(alpha: 0.4) : fg, fontSize: 14)),
-                          )
-                        : const SizedBox(),
-                  ),
-              ]),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var r = 0; r < shownItems.length; r += cols)
+                Row(
+                  children: [
+                    for (var k = r; k < r + cols; k++)
+                      Expanded(
+                        child: k < shownItems.length
+                            ? Container(
+                                margin: const EdgeInsets.all(4),
+                                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+                                color: fg.withValues(alpha: 0.05),
+                                child: Text(
+                                  shownItems[k],
+                                  textAlign: TextAlign.center,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: items.isEmpty ? fg.withValues(alpha: 0.4) : fg, fontSize: 14),
+                                ),
+                              )
+                            : const SizedBox(),
+                      ),
+                  ],
+                ),
+            ],
+          ),
         );
       case CompType.toggle:
-        w = Row(children: [
-          Expanded(child: Text(shown, style: style)),
-          Icon(Icons.toggle_off, size: 36, color: fg.withValues(alpha: 0.5)),
-        ]);
+        w = Row(
+          children: [
+            Expanded(child: Text(shown, style: style)),
+            Icon(Icons.toggle_off, size: 36, color: fg.withValues(alpha: 0.5)),
+          ],
+        );
       case CompType.include:
         final v = widget.project.customView(c.itemLayout);
         if (v == null || _inInclude > 3) {
@@ -598,8 +740,10 @@ class _PhonePreviewState extends State<PhonePreview> {
             decoration: BoxDecoration(border: Border.all(color: fg.withValues(alpha: 0.2))),
             alignment: Alignment.center,
             padding: const EdgeInsets.all(8),
-            child: Text(c.itemLayout.isEmpty ? 'include · escolha a Custom View' : 'include · ${c.itemLayout}.xml não existe',
-                style: TextStyle(color: fg.withValues(alpha: 0.5), fontSize: 13)),
+            child: Text(
+              c.itemLayout.isEmpty ? 'include · escolha a Custom View' : 'include · ${c.itemLayout}.xml não existe',
+              style: TextStyle(color: fg.withValues(alpha: 0.5), fontSize: 13),
+            ),
           );
         } else {
           // desenha o layout incluído, como o Android Studio (cada cópia é igual; os widgets são editados na Custom View)
@@ -613,14 +757,15 @@ class _PhonePreviewState extends State<PhonePreview> {
             ),
           );
         }
-      case CompType.list || CompType.recycler || CompType.viewPager
-          when widget.project.customView(c.itemLayout) != null && _inInclude <= 3:
+      case CompType.list || CompType.recycler || CompType.viewPager when widget.project.customView(c.itemLayout) != null && _inInclude <= 3:
         // lista com Custom View: mostra o item desenhado algumas vezes, como o Sketchware Pro
         final v = widget.project.customView(c.itemLayout)!;
         _inInclude++;
-        Widget row() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-              for (final x in v.components) _comp(x, false),
-            ]);
+        Widget row() => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [for (final x in v.components) _comp(x, false)],
+        );
         final rows = [for (var i = 0; i < (c.type == CompType.viewPager ? 1 : 3); i++) row()];
         _inInclude--;
         w = IgnorePointer(
@@ -642,12 +787,19 @@ class _PhonePreviewState extends State<PhonePreview> {
           constraints: const BoxConstraints(minHeight: 60),
           decoration: BoxDecoration(border: Border.all(color: fg.withValues(alpha: 0.08))),
           padding: const EdgeInsets.all(12),
-          child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(pager ? Icons.view_carousel_outlined : Icons.view_list_outlined, color: fg.withValues(alpha: 0.4), size: 32),
-            const SizedBox(height: 4),
-            Text('${pager ? 'ViewPager' : 'RecyclerView'} · $what',
-                textAlign: TextAlign.center, style: TextStyle(color: fg.withValues(alpha: 0.5), fontSize: 13)),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(pager ? Icons.view_carousel_outlined : Icons.view_list_outlined, color: fg.withValues(alpha: 0.4), size: 32),
+              const SizedBox(height: 4),
+              Text(
+                '${pager ? 'ViewPager' : 'RecyclerView'} · $what',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: fg.withValues(alpha: 0.5), fontSize: 13),
+              ),
+            ],
+          ),
         );
       case CompType.list:
         final items = c.items.split('\n').where((e) => e.trim().isNotEmpty).toList();
@@ -662,7 +814,9 @@ class _PhonePreviewState extends State<PhonePreview> {
               for (final i in items.isEmpty ? const ['Item 1', 'Item 2', 'Item 3'] : items)
                 Container(
                   padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: fg.withValues(alpha: 0.08)))),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: fg.withValues(alpha: 0.08))),
+                  ),
                   child: Text(i, style: TextStyle(color: items.isEmpty ? fg.withValues(alpha: 0.4) : fg, fontSize: 16)),
                 ),
             ],
@@ -674,21 +828,32 @@ class _PhonePreviewState extends State<PhonePreview> {
           constraints: const BoxConstraints(minHeight: 120),
           color: dark ? const Color(0xFF2A2A2A) : const Color(0xFFF1F3F4),
           alignment: Alignment.center,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.public, size: 40, color: fg.withValues(alpha: 0.5)),
-            const SizedBox(height: 6),
-            Text(c.text.isEmpty ? 'Página web' : c.text, style: TextStyle(color: fg.withValues(alpha: 0.6), fontSize: 13)),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.public, size: 40, color: fg.withValues(alpha: 0.5)),
+              const SizedBox(height: 6),
+              Text(c.text.isEmpty ? 'Página web' : c.text, style: TextStyle(color: fg.withValues(alpha: 0.6), fontSize: 13)),
+            ],
+          ),
         );
       case CompType.divider:
         w = Container(
-            height: inRow ? 32 : 1,
-            width: inRow ? 1 : null,
-            margin: const EdgeInsets.only(top: 4, bottom: 4),
-            color: c.background == 0 ? fg.withValues(alpha: 0.12) : Color(c.background));
+          height: inRow ? 32 : 1,
+          width: inRow ? 1 : null,
+          margin: const EdgeInsets.only(top: 4, bottom: 4),
+          color: c.background == 0 ? fg.withValues(alpha: 0.12) : Color(c.background),
+        );
       case CompType.space:
         w = inRow ? SizedBox(width: c.height <= 0 ? 16 : c.height, height: 1) : SizedBox(height: c.height <= 0 ? 16 : c.height);
-      case CompType.linearH || CompType.linearV || CompType.scrollV || CompType.scrollH || CompType.radioGroup || CompType.card || CompType.relative || CompType.swipeRefresh:
+      case CompType.linearH ||
+          CompType.linearV ||
+          CompType.scrollV ||
+          CompType.scrollH ||
+          CompType.radioGroup ||
+          CompType.card ||
+          CompType.relative ||
+          CompType.swipeRefresh:
         final h = c.type.isRow;
         final kids = [
           for (var i = 0; i < c.children.length; i++) _target(c.children, i, horizontal: h),
@@ -697,11 +862,21 @@ class _PhonePreviewState extends State<PhonePreview> {
         Widget body = h
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
-                mainAxisAlignment: switch (c.alignH) { 'center' => MainAxisAlignment.center, 'end' => MainAxisAlignment.end, _ => MainAxisAlignment.start },
-                children: kids)
+                mainAxisAlignment: switch (c.alignH) {
+                  'center' => MainAxisAlignment.center,
+                  'end' => MainAxisAlignment.end,
+                  _ => MainAxisAlignment.start,
+                },
+                children: kids,
+              )
             : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: kids);
         if (c.type == CompType.scrollV) {
-          body = ConstrainedBox(constraints: BoxConstraints(maxHeight: c.height > 0 ? c.height : 260), child: ClipRect(child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: body)));
+          body = ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: c.height > 0 ? c.height : 260),
+            child: ClipRect(
+              child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: body),
+            ),
+          );
         } else if (c.height > 0) {
           body = SizedBox(height: c.height, child: body);
         }
@@ -719,12 +894,21 @@ class _PhonePreviewState extends State<PhonePreview> {
     }
     // propriedades do painel Básico: fundo com imagem, largura, transparência e transformações
     if (c.bgImage.isNotEmpty && widget.project.images.containsKey(c.bgImage)) {
-      w = Stack(children: [Positioned.fill(child: projectImage(widget.project, c.bgImage, fit: BoxFit.cover)), w]);
+      w = Stack(
+        children: [
+          Positioned.fill(child: projectImage(widget.project, c.bgImage, fit: BoxFit.cover)),
+          w,
+        ],
+      );
     }
     if (!c.type.isContainer && (c.padding != 8 || c.paddingSides != null)) w = Padding(padding: _pads(c), child: w);
     final wd = int.tryParse(c.width);
     if (wd != null && c.weight <= 0) {
-      w = Align(alignment: AlignmentDirectional.centerStart, widthFactor: inRow ? 1 : null, child: SizedBox(width: wd.toDouble(), child: w));
+      w = Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: inRow ? 1 : null,
+        child: SizedBox(width: wd.toDouble(), child: w),
+      );
     } else if (c.width == 'wrap' && !inRow) {
       w = Align(alignment: AlignmentDirectional.centerStart, child: w);
     }
@@ -749,14 +933,22 @@ class _PhonePreviewState extends State<PhonePreview> {
       onTap: widget.onTap == null ? null : () => widget.onTap!(c),
       child: Container(
         margin: c.marginSides != null
-            ? EdgeInsets.fromLTRB(c.marginSides![0].toDouble(), c.marginSides![1].toDouble(), c.marginSides![2].toDouble(), c.marginSides![3].toDouble())
+            ? EdgeInsets.fromLTRB(
+                c.marginSides![0].toDouble(),
+                c.marginSides![1].toDouble(),
+                c.marginSides![2].toDouble(),
+                c.marginSides![3].toDouble(),
+              )
             : m != null
             ? EdgeInsets.all(m)
             : inRow
             ? EdgeInsets.only(right: c.type == CompType.divider || c.type == CompType.space ? 0 : 8)
             : EdgeInsets.only(top: c.type == CompType.divider || c.type == CompType.space ? 0 : 8),
         decoration: sel
-            ? BoxDecoration(border: Border.all(color: Colors.orange, width: 2), borderRadius: BorderRadius.circular(4))
+            ? BoxDecoration(
+                border: Border.all(color: Colors.orange, width: 2),
+                borderRadius: BorderRadius.circular(4),
+              )
             : null,
         child: w,
       ),

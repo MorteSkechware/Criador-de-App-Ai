@@ -665,6 +665,10 @@ class AppScreen {
     List<ScreenVar>? vars,
     List<ScreenFunc>? funcs,
     this.fab = false,
+    this.toolbar = true,
+    this.statusBar = true,
+    this.orientation = 2,
+    this.keyboard = 0,
     this.rootScroll = false,
     this.background = 0,
     this.rootId = '',
@@ -697,6 +701,16 @@ class AppScreen {
 
   /// Botão flutuante redondo (FAB) no canto da tela, como no Sketchware.
   bool fab;
+
+  /// Barra do app no topo (Toolbar) e barra de status do Android (desligada = tela cheia), como em "Edit main" do Pro.
+  bool toolbar;
+  bool statusBar;
+
+  /// Orientação da tela (como no Sketchware): 0 retrato, 1 paisagem, 2 as duas.
+  int orientation;
+
+  /// Teclado ao abrir a tela: 0 sem definir, 1 visível, 2 escondido.
+  int keyboard;
 
   /// A tela inteira rola (raiz ScrollView, como o "view_root" do Sketchware Pro), mesmo no layout livre.
   bool rootScroll;
@@ -770,6 +784,10 @@ class AppScreen {
     vars: (j['vars'] as List? ?? const []).whereType<Map>().map((m) => ScreenVar.fromJson(Map<String, dynamic>.from(m))).toList(),
     funcs: (j['funcs'] as List? ?? const []).whereType<Map>().map((m) => ScreenFunc.fromJson(Map<String, dynamic>.from(m))).toList(),
     fab: j['fab'] == true,
+    toolbar: j['toolbar'] != false,
+    statusBar: j['statusBar'] != false,
+    orientation: ((j['orientation'] as num?)?.toInt() ?? 2).clamp(0, 2),
+    keyboard: ((j['keyboard'] as num?)?.toInt() ?? 0).clamp(0, 2),
     rootScroll: j['rootScroll'] == true,
     background: (j['background'] as num?)?.toInt() ?? 0,
     rootId: RegExp(r'^[A-Za-z_]\w{0,60}$').hasMatch('${j['rootId'] ?? ''}') ? '${j['rootId']}' : '',
@@ -802,6 +820,10 @@ class AppScreen {
     if (vars.isNotEmpty) 'vars': vars.map((v) => v.toJson()).toList(),
     if (funcs.isNotEmpty) 'funcs': funcs.map((f) => f.toJson()).toList(),
     if (fab) 'fab': true,
+    if (!toolbar) 'toolbar': false,
+    if (!statusBar) 'statusBar': false,
+    if (orientation != 2) 'orientation': orientation,
+    if (keyboard != 0) 'keyboard': keyboard,
     if (rootScroll) 'rootScroll': true,
     if (background != 0) 'background': background,
     if (rootId.isNotEmpty) 'rootId': rootId,

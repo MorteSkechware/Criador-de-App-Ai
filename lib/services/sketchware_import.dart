@@ -475,6 +475,7 @@ class SketchwareImport {
     // telas
     final activities = <String>[], customs = <String>[];
     final options = <String, int>{};
+    final orient = <String, int>{}, keyb = <String, int>{};
     String? group;
     for (final l in (src.texts['file'] ?? '').split('\n')) {
       final t = l.trim();
@@ -485,6 +486,8 @@ class SketchwareImport {
           final m = jsonDecode(t) as Map;
           activities.add('${m['fileName']}');
           options['${m['fileName']}'] = (m['options'] as num?)?.toInt() ?? 0;
+          orient['${m['fileName']}'] = ((m['orientation'] as num?)?.toInt() ?? 0).clamp(0, 2);
+          keyb['${m['fileName']}'] = ((m['keyboardSetting'] as num?)?.toInt() ?? 0).clamp(0, 2);
         } catch (_) {}
       } else if (t.startsWith('{') && group == 'customview') {
         try {
@@ -565,6 +568,10 @@ class SketchwareImport {
       _views(screen, views['$fileName.xml'] ?? const [], ids, notes, missing, code: allLogic);
       // opção 8 = tela com botão flutuante (FAB)
       screen.fab = ((options[fileName] ?? 0) & 8) != 0;
+      screen.toolbar = ((options[fileName] ?? 1) & 1) != 0;
+      screen.statusBar = ((options[fileName] ?? 0) & 2) == 0;
+      screen.orientation = orient[fileName] ?? 2;
+      screen.keyboard = keyb[fileName] ?? 0;
       if (!screen.fab) missing.add('_fab');
       // opção 4 = menu lateral (drawer) com o layout _drawer_<tela>
       final dv = cvNames['_drawer_$fileName'];

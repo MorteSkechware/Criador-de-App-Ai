@@ -23,6 +23,7 @@ import '../widgets/project_resources.dart';
 import '../widgets/more_block_page.dart';
 import '../widgets/my_blocks.dart';
 import '../widgets/phone_preview.dart';
+import 'screen_settings_page.dart';
 import 'ai_settings_screen.dart';
 import 'build_screen.dart';
 import 'component_editor.dart';
@@ -385,46 +386,37 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   }
 
   // Mesma ordem da paleta do Sketchware Pro (ViewEditor): Layouts e Widgets
-  static const _layouts = [
-    CompType.linearH,
-    CompType.linearV,
-    CompType.scrollH,
-    CompType.scrollV,
-    CompType.radioGroup,
-    CompType.relative,
-    CompType.tabLayout,
-    CompType.bottomNav,
-    CompType.card,
-    CompType.textInput,
-    CompType.swipeRefresh,
-    CompType.include,
-    CompType.space,
-    CompType.divider,
+  // mesma ordem e grupos da paleta do Sketchware Pro (Layouts, AndroidX, Widgets, List) + extras do Criador
+  static const _paletteGroups = <(String, List<CompType>)>[
+    ('Layouts', [CompType.linearH, CompType.linearV, CompType.scrollH, CompType.scrollV, CompType.radioGroup, CompType.relative]),
+    ('AndroidX', [CompType.tabLayout, CompType.bottomNav, CompType.card, CompType.textInput, CompType.swipeRefresh]),
+    (
+      'Widgets',
+      [
+        CompType.text,
+        CompType.input,
+        CompType.autoComplete,
+        CompType.multiAutoComplete,
+        CompType.button,
+        CompType.materialButton,
+        CompType.image,
+        CompType.circleImage,
+        CompType.checkbox,
+        CompType.radio,
+        CompType.toggle,
+        CompType.seek,
+        CompType.progress,
+        CompType.rating,
+        CompType.search,
+        CompType.video,
+        CompType.web,
+      ],
+    ),
+    ('List', [CompType.list, CompType.grid, CompType.recycler, CompType.spinner, CompType.viewPager]),
+    ('Outros', [CompType.include, CompType.space, CompType.divider]),
   ];
-  static const _widgets = [
-    CompType.text,
-    CompType.input,
-    CompType.autoComplete,
-    CompType.multiAutoComplete,
-    CompType.button,
-    CompType.materialButton,
-    CompType.image,
-    CompType.circleImage,
-    CompType.checkbox,
-    CompType.radio,
-    CompType.toggle,
-    CompType.seek,
-    CompType.progress,
-    CompType.rating,
-    CompType.search,
-    CompType.video,
-    CompType.web,
-    CompType.list,
-    CompType.grid,
-    CompType.recycler,
-    CompType.spinner,
-    CompType.viewPager,
-  ];
+  static final _layouts = [for (final g in _paletteGroups.take(2)) ...g.$2, ..._paletteGroups.last.$2];
+  static final _widgets = [for (final g in _paletteGroups.skip(2).take(2)) ...g.$2];
 
   static String _paletteName(CompType t) => switch (t) {
     CompType.linearH => 'Linear(H)',
@@ -611,7 +603,10 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       color: cs.surface,
       child: ListView(
         padding: const EdgeInsets.only(bottom: 12),
-        children: [top, header('Layouts'), for (final t in _layouts) item(t), header('Widgets'), for (final t in _widgets) item(t)],
+        children: [
+          top,
+          for (final g in _paletteGroups) ...[header(g.$1), for (final t in g.$2) item(t)],
+        ],
       ),
     );
   }
@@ -1964,6 +1959,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     onDropNew: (t, into, at) => _create(t, into, at),
     onDropTemplate: _dropTemplate,
     onDragging: (v) => setState(() => _dragging = v),
+    frame: false,
   );
 
   /// Aba "Tela": paleta | celular, e embaixo as propriedades.
@@ -1986,8 +1982,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                       Positioned.fill(
                         child: Container(
                           color: Color.lerp(cs.surfaceContainerHighest, Colors.grey, 0.15),
-                          padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
-                          child: Center(child: _preview()),
+                          padding: const EdgeInsets.fromLTRB(0, 4, 4, 0),
+                          child: _preview(),
                         ),
                       ),
                       // lixeira por cima, como o delete_view do Sketchware Pro (não empurra o celular)
@@ -2497,20 +2493,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                             ),
                             child: ListTile(
                               contentPadding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-                              leading: Container(
-                                width: 34,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(3),
-                                  border: Border(
-                                    top: BorderSide(color: custom ? const Color(0xFF1E88E5) : cs.outline, width: custom ? 5 : 1),
-                                    left: BorderSide(color: cs.outline),
-                                    right: BorderSide(color: cs.outline),
-                                    bottom: BorderSide(color: cs.outline),
-                                  ),
-                                ),
-                              ),
+                              leading: _screenThumb(x, custom, () => Navigator.pop(ctx, ('edit', x))),
                               title: Text('${x.name}.xml'),
                               subtitle: custom ? Text('${x.all.length} componente(s)') : Text('${x.activity}.java'),
                               trailing: PopupMenuButton<String>(
@@ -2518,7 +2501,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                                 onSelected: (v) => Navigator.pop(ctx, (v, x)),
                                 itemBuilder: (_) => [
                                   const PopupMenuItem(value: 'open', child: Text('Abrir e editar')),
-                                  if (!custom) const PopupMenuItem(value: 'title', child: Text('Título da tela')),
+                                  if (!custom) const PopupMenuItem(value: 'edit', child: Text('Editar tela (barras, orientação…)')),
                                   if (x.name != 'main') const PopupMenuItem(value: 'del', child: Text('Excluir')),
                                 ],
                               ),
@@ -2549,18 +2532,84 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
         _switchScreen(x);
       case ('open', AppScreen x):
         _switchScreen(x);
-      case ('title', AppScreen x):
-        if (x == s) {
-          _rename();
-        } else {
+      case ('edit', AppScreen x):
+        if (p.isCustomView(x)) {
           _switchScreen(x);
+        } else {
+          await _editScreen(x);
         }
       case ('del', AppScreen x):
         await _deleteLayout(x);
       case 'new':
-        await _newScreen();
+        await _editScreen(null);
       case 'newCustom':
         await _newScreen(custom: true);
+    }
+  }
+
+  /// Miniatura da tela no seletor (como no Pro): barra de status, Toolbar e um lápis para editar a tela.
+  Widget _screenThumb(AppScreen x, bool custom, VoidCallback onEdit) {
+    final cs = Theme.of(context).colorScheme;
+    final color = Color(p.color);
+    return SizedBox(
+      width: 52,
+      height: 60,
+      child: Stack(
+        children: [
+          Positioned(
+            left: 6,
+            top: 4,
+            child: Container(
+              width: 34,
+              height: 52,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(3), border: Border.all(color: cs.outline)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!custom && x.statusBar) Container(height: 3, color: Color.lerp(color, Colors.black, 0.3)),
+                  if (!custom && x.toolbar) Container(height: 8, color: color),
+                  if (!custom && x.fab)
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomRight,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          margin: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (!custom)
+            Positioned(
+              right: 0,
+              top: 0,
+              child: InkWell(
+                key: ValueKey('editScreen:${x.name}'),
+                onTap: onEdit,
+                child: Icon(Icons.edit, size: 16, color: cs.onSurface),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// "Edit main" / "Create new view" do Sketchware Pro.
+  Future<void> _editScreen(AppScreen? x) async {
+    final r = await Navigator.push<AppScreen>(context, MaterialPageRoute(builder: (_) => ScreenSettingsPage(project: p, screen: x)));
+    if (r == null || !mounted) return;
+    await _save();
+    if (!mounted) return;
+    if (x == null) {
+      _switchScreen(r);
+    } else {
+      setState(() {});
     }
   }
 

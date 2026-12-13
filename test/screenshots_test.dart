@@ -176,6 +176,16 @@ void main() {
     await shot('2i_propriedades_ver_tudo');
     Navigator.of(t.element(find.byKey(const ValueKey('seeAllList')))).pop();
     await settle();
+    // seletor de telas e "Editar tela" (Edit main do Pro)
+    await t.tap(find.byKey(const ValueKey('fileName')));
+    await shot('2k_seletor_telas');
+    await t.tap(find.byKey(const ValueKey('editScreen:main')));
+    await shot('2l_editar_tela');
+    await t.tap(find.byKey(const ValueKey('optFab')));
+    await t.tap(find.byKey(const ValueKey('optStatusBar')));
+    await shot('2m_editar_tela_opcoes');
+    await t.tap(find.text('Cancelar'));
+    await settle();
     await t.tap(find.byKey(const ValueKey('openDesignDrawer')));
     await shot('2g_editor_menu');
     Navigator.of(t.element(find.byKey(const ValueKey('designDrawer')))).pop();

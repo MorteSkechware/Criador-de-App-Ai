@@ -255,16 +255,18 @@ class CodeGen {
       ..writeln('        android:theme="@style/AppTheme">');
     for (final s in p.screens) {
       final label = s.title.trim().isEmpty ? '@string/app_name' : xmlText(s.title);
+      final extra = '${const ['', ' android:screenOrientation="portrait"', ' android:screenOrientation="landscape"', ''][s.orientation == 2 ? 3 : s.orientation + 1]}'
+          '${const ['', ' android:windowSoftInputMode="stateVisible"', ' android:windowSoftInputMode="stateHidden"'][s.keyboard]}';
       if (s.name == 'main') {
         b
-          ..writeln('        <activity android:name=".${s.activity}" android:label="$label" android:exported="true">')
+          ..writeln('        <activity android:name=".${s.activity}" android:label="$label"$extra android:exported="true">')
           ..writeln('            <intent-filter>')
           ..writeln('                <action android:name="android.intent.action.MAIN" />')
           ..writeln('                <category android:name="android.intent.category.LAUNCHER" />')
           ..writeln('            </intent-filter>')
           ..writeln('        </activity>');
       } else {
-        b.writeln('        <activity android:name=".${s.activity}" android:label="$label" android:exported="false" />');
+        b.writeln('        <activity android:name=".${s.activity}" android:label="$label"$extra android:exported="false" />');
       }
     }
     if (usesCrashScreen(p)) b.writeln('        <activity android:name=".CriadorDebugActivity" android:label="Erro" android:exported="false" />');
@@ -2120,7 +2122,13 @@ class _JavaScreen {
       ..writeln('        super.onCreate(savedInstanceState);')
       ..writeln('        _prefs = getSharedPreferences("dados", MODE_PRIVATE);')
       ..write(_JavaScreen.usesFirebase(p) ? '        FirebaseLite.init(this, ${CodeGen.javaStr(p.firebaseUrl)}, ${CodeGen.javaStr(p.firebaseApiKey)}, ${CodeGen.javaStr(p.firebaseBucket)});\n' : '')
+      ..write(s.statusBar ? '' : '        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);\n')
       ..writeln('        setContentView(R.layout.${s.name});')
+      ..write(s.toolbar
+          ? ''
+          : CodeGen.usesAndroidx(p)
+              ? '        if (getSupportActionBar() != null) getSupportActionBar().hide();\n'
+              : '        if (getActionBar() != null) getActionBar().hide();\n')
       ..writeln('        _ligar();')
       ..writeln('        _aoAbrir();')
       ..writeln('    }')
