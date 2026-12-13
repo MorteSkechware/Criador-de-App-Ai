@@ -2493,7 +2493,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                             ),
                             child: ListTile(
                               contentPadding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-                              leading: _screenThumb(x, custom, () => Navigator.pop(ctx, ('edit', x))),
+                              leading: _screenThumb(x, custom, () => Navigator.pop(ctx, ('edit', x)), () => Navigator.pop(ctx, x)),
                               title: Text('${x.name}.xml'),
                               subtitle: custom ? Text('${x.all.length} componente(s)') : Text('${x.activity}.java'),
                               trailing: PopupMenuButton<String>(
@@ -2548,54 +2548,43 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   }
 
   /// Miniatura da tela no seletor (como no Pro): barra de status, Toolbar e um lápis para editar a tela.
-  Widget _screenThumb(AppScreen x, bool custom, VoidCallback onEdit) {
+  /// Prévia real da tela (como no Sketchware Pro). Tocar nela abre "Editar <tela>"; Custom View abre direto.
+  Widget _screenThumb(AppScreen x, bool custom, VoidCallback onEdit, VoidCallback onOpen) {
     final cs = Theme.of(context).colorScheme;
-    final color = Color(p.color);
-    return SizedBox(
-      width: 52,
-      height: 60,
-      child: Stack(
-        children: [
-          Positioned(
-            left: 6,
-            top: 4,
-            child: Container(
-              width: 34,
-              height: 52,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(3), border: Border.all(color: cs.outline)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!custom && x.statusBar) Container(height: 3, color: Color.lerp(color, Colors.black, 0.3)),
-                  if (!custom && x.toolbar) Container(height: 8, color: color),
-                  if (!custom && x.fab)
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.bottomRight,
-                        child: Container(
-                          width: 7,
-                          height: 7,
-                          margin: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          if (!custom)
+    return InkWell(
+      key: ValueKey('screenThumb:${x.name}'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: custom ? onOpen : onEdit,
+      child: SizedBox(
+        width: 58,
+        height: 96,
+        child: Stack(
+          children: [
             Positioned(
-              right: 0,
-              top: 0,
-              child: InkWell(
-                key: ValueKey('editScreen:${x.name}'),
-                onTap: onEdit,
-                child: Icon(Icons.edit, size: 16, color: cs.onSurface),
+              left: 0,
+              top: 2,
+              bottom: 2,
+              width: 50,
+              child: IgnorePointer(
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: SizedBox(width: 112, height: 215, child: PhonePreview(project: p, screen: x)),
+                ),
               ),
             ),
-        ],
+            if (!custom)
+              Positioned(
+                right: 0,
+                top: 0,
+                child: Container(
+                  key: ValueKey('editScreen:${x.name}'),
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(color: cs.primaryContainer, shape: BoxShape.circle),
+                  child: Icon(Icons.edit, size: 12, color: cs.onPrimaryContainer),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
