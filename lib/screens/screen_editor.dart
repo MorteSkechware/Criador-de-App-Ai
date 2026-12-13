@@ -805,8 +805,6 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     final inLinear = const {CompType.linearH, CompType.linearV}.contains(s.parentOf(c)?.type);
     final noHeight = const {CompType.divider, CompType.rating, CompType.progress, CompType.seek, CompType.search};
     return [
-      (Icons.code, 'Atributos personalizados', '${c.customAttrs.length}', () => _customAttrs(c)),
-      if (family != null) (Icons.swap_horiz, 'Converter', t.androidClass, () => _convert(c, family)),
       (
         Icons.width_normal_outlined,
         'Largura',
@@ -825,6 +823,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
           c.height == 0 ? 'wrap_content' : (c.height == -1 ? 'match_parent' : '${c.height.round()}dp'),
           () => _propHeight(c),
         ),
+      // como o Pro: largura e altura primeiro (Linear, Scroll e todos)
+      (Icons.code, 'Atributos personalizados', '${c.customAttrs.length}', () => _customAttrs(c)),
+      if (family != null) (Icons.swap_horiz, 'Converter', t.androidClass, () => _convert(c, family)),
       if (t != CompType.space && t != CompType.divider)
         (
           Icons.padding,

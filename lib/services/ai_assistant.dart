@@ -160,7 +160,7 @@ class AiAssistant {
       _fixIds(s);
     }
     // telas que os botões abrem e variáveis Intent que faltaram
-    final added = perm.screens ? AiAppBuilder.complete(q, reportIdle: false) : const <String>[];
+    final added = perm.screens ? AiAppBuilder.complete(q, reportIdle: false, known: p) : const <String>[];
     // conserta enganos comuns nos blocos (e a IA aprende com eles)
     final repaired = AiAppBuilder.repairBlocks(q);
     unawaited(AiMemory.instance.learnFromNotes(repaired));

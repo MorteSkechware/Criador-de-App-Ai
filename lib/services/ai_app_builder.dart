@@ -37,8 +37,11 @@ class AiAppBuilder {
   }
 
   /// Completa o projeto. Devolve o que foi acrescentado (para mostrar ao criador).
-  static List<String> complete(AppProject p, {bool reportIdle = true}) {
+  /// [known]: telas e listas que já existiam (o assistente só liga/preenche as novas).
+  static List<String> complete(AppProject p, {bool reportIdle = true, AppProject? known}) {
     final notes = <String>[];
+    notes.addAll(connectScreens(p, skip: {for (final s in known?.screens ?? const <AppScreen>[]) s.name}));
+    notes.addAll(fillLists(p, skip: {for (final s in known?.screens ?? const <AppScreen>[]) for (final c in s.all) '${s.name}/${c.id}'}));
     // telas que alguém abre
     for (var i = 0; i < p.screens.length; i++) {
       final s = p.screens[i];
@@ -91,6 +94,171 @@ class AiAppBuilder {
     return notes;
   }
 
+  static String _norm(String t) => screenNameOf(t).replaceAll('_', '');
+
+  /// Telas abertas por alguém (Intent ou "ir para a tela").
+  static Set<String> _opened(AppProject p) {
+    final out = <String>{};
+    for (final s in p.screens) {
+      for (final a in CodeGen.actionsOf(s)) {
+        if (a.type == ActionType.goTo && a.screen.trim().isNotEmpty) out.add(_find(p, a.screen)?.name ?? a.screen);
+        final b = a.block;
+        if (b != null) {
+          _walk(b, (x) {
+            if (x.op == 'intentSetScreen' && x.params.length >= 2 && x.params[1] is String) {
+              out.add(_find(p, '${x.params[1]}')?.name ?? '${x.params[1]}');
+            }
+          });
+        }
+        if (a.type == ActionType.java) {
+          for (final m in RegExp(r'(\w+)Activity\.class').allMatches(a.code)) {
+            final t = p.screens.where((s) => s.activity == '${m[1]}Activity').firstOrNull;
+            if (t != null) out.add(t.name);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  static List<AppAction> _openBlocks(String screen) => [
+        AppAction.ofBlock(Block(op: 'intentSetScreen', params: ['intent', screen])),
+        AppAction.ofBlock(Block(op: 'startActivity', params: ['intent'])),
+      ];
+
+  /// Liga as telas que ninguém abre: usa um botão/cartão sem ação com o mesmo nome ou cria
+  /// um botão na tela principal. Cada tela nova sem jeito de voltar ganha "Voltar".
+  static List<String> connectScreens(AppProject p, {Set<String> skip = const {}}) {
+    final notes = <String>[];
+    if (p.screens.length < 2) return notes;
+    final main = p.screen('main') ?? p.screens.first;
+    final opened = _opened(p);
+    for (final t in p.screens.where((x) => x != main && !opened.contains(x.name) && !skip.contains(x.name)).toList()) {
+      final keys = {_norm(t.name), _norm(t.title)}..remove('');
+      AppComponent? hit;
+      AppScreen? where;
+      for (final s in [main, ...p.screens.where((x) => x != main && x != t)]) {
+        for (final c in s.all.where((c) => !c.isIncluded)) {
+          final clickable = const {CompType.button, CompType.materialButton, CompType.card, CompType.text, CompType.image, CompType.linearH, CompType.linearV}
+              .contains(c.type);
+          if (!clickable || (c.events[EventType.click]?.isNotEmpty ?? false)) continue;
+          final label = _norm(c.text.isEmpty ? c.id : c.text), id = _norm(c.id);
+          if (keys.any((k) => k.length >= 3 && (label.contains(k) || id.contains(k) || (label.length >= 4 && k.contains(label))))) {
+            hit = c;
+            where = s;
+            break;
+          }
+        }
+        if (hit != null) break;
+      }
+      if (hit == null) {
+        where = main;
+        var id = 'btn_${t.name}';
+        while (main.all.any((c) => c.id == id)) {
+          id = '${id}_';
+        }
+        hit = AppComponent(id: id, type: CompType.button, text: t.title.isEmpty ? t.name : t.title, width: 'match');
+        main.components.add(hit);
+        notes.add('${main.name}: botão "${hit.text}" criado para abrir a tela ${t.name}, que estava desligada.');
+      } else {
+        notes.add('${where!.name}: "${hit.text.isEmpty ? hit.id : hit.text}" agora abre a tela ${t.name}.');
+      }
+      hit.events[EventType.click] = _openBlocks(t.name);
+      opened.add(t.name);
+    }
+    // jeito de voltar: o voltar do Android já fecha a tela; sem nenhum botão, põe um "Voltar" no fim
+    for (final t in p.screens.where((x) => x != main && !skip.contains(x.name))) {
+      final hasBack = CodeGen.actionsOf(t).any((a) => a.block?.op == 'finishActivity' || a.type == ActionType.back) ||
+          t.all.any((c) => const {CompType.button, CompType.materialButton}.contains(c.type));
+      if (hasBack || t.components.isEmpty) continue;
+      var id = 'voltar';
+      while (t.all.any((c) => c.id == id)) {
+        id = '${id}_';
+      }
+      t.components.add(AppComponent(id: id, type: CompType.button, text: 'Voltar', events: {
+        EventType.click: [AppAction.ofBlock(Block(op: 'finishActivity'))],
+      }));
+    }
+    return notes;
+  }
+
+  static const _dataOps = {
+    CompType.list: 'listSetCustomViewData',
+    CompType.grid: 'gridSetCustomViewData',
+    CompType.recycler: 'recyclerSetCustomViewData',
+    CompType.viewPager: 'pagerSetCustomViewData',
+    CompType.spinner: 'spnSetCustomViewData',
+  };
+
+  /// Listas com Custom View e sem dados: cria a lista de mapas com exemplos, liga na lista e
+  /// preenche "ao montar cada item". Listas simples sem nada ganham itens de exemplo.
+  static List<String> fillLists(AppProject p, {Set<String> skip = const {}}) {
+    final notes = <String>[];
+    for (final s in p.screens) {
+      final acts = CodeGen.actionsOf(s).toList();
+      bool fed(AppComponent c) => acts.any((a) {
+            var hit = false;
+            final b = a.block;
+            if (b != null) {
+              _walk(b, (x) => hit |= (x.op.endsWith('SetCustomViewData') || x.op == 'listSetData' || x.op == 'spnSetData' || x.op == 'gridSetData') &&
+                  x.params.isNotEmpty && '${x.params[0]}' == c.id);
+            }
+            return hit || (a.type == ActionType.java && a.code.contains('${c.id}.setAdapter'));
+          });
+      for (final c in s.all.where((c) => !c.isIncluded && _dataOps.containsKey(c.type))) {
+        if (skip.contains('${s.name}/${c.id}') || fed(c)) continue;
+        final item = c.itemLayout.isEmpty ? null : p.customView(c.itemLayout);
+        if (item == null) {
+          if (c.items.trim().isEmpty && const {CompType.list, CompType.grid, CompType.spinner}.contains(c.type)) {
+            c.items = 'Item 1\nItem 2\nItem 3';
+            notes.add('${s.name}: a lista ${c.id} estava vazia; ganhou itens de exemplo.');
+          }
+          continue;
+        }
+        final fields = item.all.where((x) => const {CompType.text, CompType.button, CompType.materialButton}.contains(x.type)).toList();
+        final pics = item.all.where((x) => (x.type == CompType.image || x.type == CompType.circleImage) && p.images.containsKey(x.text)).toList();
+        if (fields.isEmpty && pics.isEmpty) continue;
+        var name = 'dados_${c.id}';
+        while (s.vars.any((v) => v.name == name) || s.all.any((x) => x.id == name)) {
+          name = '${name}_';
+        }
+        s.vars.add(ScreenVar(kind: VarKind.listMap, name: name));
+        final title = s.title.isEmpty ? 'Item' : s.title;
+        final fill = <AppAction>[];
+        for (var i = 0; i < 3; i++) {
+          var first = true;
+          for (final f in fields) {
+            final v = f.text.trim().isEmpty ? '$title ${i + 1}' : (i == 0 ? f.text : '${f.text} ${i + 1}');
+            fill.add(AppAction.ofBlock(first
+                ? Block(op: 'addListMap', params: [f.id, v, name])
+                : Block(op: 'setListMap', params: [f.id, v, '$i', name])));
+            first = false;
+          }
+          for (final f in pics) {
+            fill.add(AppAction.ofBlock(first
+                ? Block(op: 'addListMap', params: [f.id, f.text, name])
+                : Block(op: 'setListMap', params: [f.id, f.text, '$i', name])));
+            first = false;
+          }
+        }
+        fill.add(AppAction.ofBlock(Block(op: _dataOps[c.type]!, params: [c.id, name])));
+        s.onOpen.addAll(fill);
+        final bind = c.events[EventType.bindItem] ??= [];
+        if (bind.isEmpty) {
+          final pos = Block(op: 'getArg', spec: 'position', type: 'd');
+          for (final f in fields) {
+            bind.add(AppAction.ofBlock(Block(op: 'setText', params: [f.id, Block(op: 'getAtListMap', params: [pos.copy(), f.id, name])])));
+          }
+          for (final f in pics) {
+            bind.add(AppAction.ofBlock(Block(op: 'setImageIdentifier', params: [f.id, Block(op: 'getAtListMap', params: [pos.copy(), f.id, name])])));
+          }
+        }
+        notes.add('${s.name}: a lista ${c.id} ganhou dados de exemplo ($name) e o "ao montar cada item".');
+      }
+    }
+    return notes;
+  }
+
   static void _walk(Block b, void Function(Block) f) {
     f(b);
     for (final x in b.params) {
@@ -138,11 +306,12 @@ class AiAppBuilder {
     p.link();
     void fixComps(AppScreen s) {
       for (final c in s.all.where((c) => !c.isIncluded)) {
-        if ((c.type == CompType.image || c.type == CompType.circleImage) && c.text.isNotEmpty && !p.images.containsKey(c.text)) {
+        bool has(String n) => p.images.containsKey(n) || p.resFiles.keys.any((k) => k.startsWith('drawable') && k.endsWith('/$n.xml'));
+        if ((c.type == CompType.image || c.type == CompType.circleImage) && c.text.isNotEmpty && !has(c.text)) {
           notes.add('${s.name}: imagem "${c.text}" não está no projeto; ${c.id} ficou sem imagem (adicione em Imagens).');
           c.text = '';
         }
-        if (c.bgImage.isNotEmpty && !p.images.containsKey(c.bgImage)) {
+        if (c.bgImage.isNotEmpty && !has(c.bgImage)) {
           notes.add('${s.name}: imagem de fundo "${c.bgImage}" não está no projeto; ${c.id} ficou sem ela.');
           c.bgImage = '';
         }

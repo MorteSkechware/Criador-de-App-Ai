@@ -9,6 +9,7 @@ import 'package:pointycastle/export.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'codegen.dart';
+import 'floating_menu_lite.dart';
 import 'logo.dart';
 
 /// Resultado da exportação: arquivos do projeto no formato do Sketchware Pro.
@@ -180,6 +181,11 @@ class SketchwareExport {
       } catch (_) {
         notes.add('Fonte "${e.key}" está corrompida e ficou de fora.');
       }
+    }
+    // menu flutuante: a classe vai junto como arquivo Java do projeto (o Sketchware Pro compila)
+    if (!p.javaFiles.containsKey('FloatingMenu.java') && p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.floatingMenu))) {
+      images['data/files/java/FloatingMenu.java'] =
+          Uint8List.fromList(utf8.encode(floatingMenuJava.replaceFirst('package PKG;', 'package ${p.packageName};')));
     }
     for (final e in p.javaFiles.entries) {
       images['data/files/java/${e.key}'] = Uint8List.fromList(utf8.encode(CodeGen.javaFile(p, e.key, e.value).$2));
@@ -933,7 +939,10 @@ class _Screen {
       for (final v in s.vars)
         if (v.kind == VarKind.boolean) '0:${v.name}' else if (v.kind == VarKind.number) '1:${v.name}'
         else if (v.kind == VarKind.string) '2:${v.name}' else if (v.kind == VarKind.map) '3:${v.name}'
-        else if (v.kind == VarKind.custom) '6:${v.extra.trim().replaceAll(RegExp(r';\s*$'), '')}',
+        else if (v.kind == VarKind.custom) '6:${v.extra.trim().replaceAll(RegExp(r';\s*$'), '')}'
+        // BottomSheet e menu flutuante viram variável Java; a marca no comentário traz de volta ao importar
+        else if (v.kind == VarKind.bottomSheet) '6:private android.app.Dialog ${v.name} /*criador:bottomSheet:${v.extra}*/'
+        else if (v.kind == VarKind.floatingMenu) '6:private FloatingMenu ${v.name} /*criador:floatingMenu:${v.extra}*/',
     ]);
     section('_list', [
       for (final v in s.vars)

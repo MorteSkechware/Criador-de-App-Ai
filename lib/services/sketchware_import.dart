@@ -988,6 +988,10 @@ class SketchwareImport {
       final kind = switch (t) { '0' => VarKind.boolean, '1' => VarKind.number, '2' => VarKind.string, '3' => VarKind.map, '6' => VarKind.custom, _ => null };
       if (kind == null) {
         notes.add('${s.name}: variável "$n" (tipo $t) não importada.');
+      } else if (RegExp(r'/\*criador:(bottomSheet|floatingMenu):([^*]*)\*/').firstMatch(n) case final mk?) {
+        // BottomSheet / menu flutuante exportados pelo Criador
+        final name = RegExp(r'([A-Za-z_][A-Za-z0-9_]*)\s*/\*').firstMatch(n)?.group(1) ?? 'painel${s.vars.length}';
+        s.vars.add(ScreenVar(kind: mk.group(1) == 'bottomSheet' ? VarKind.bottomSheet : VarKind.floatingMenu, name: name, extra: mk.group(2)!.trim()));
       } else if (kind == VarKind.custom) {
         final m = RegExp(r'([A-Za-z_][A-Za-z0-9_]*)\s*(=|$)').allMatches(n.replaceAll(';', '')).map((m) => m.group(1)!).toList();
         s.vars.add(ScreenVar(kind: kind, name: m.isEmpty ? 'custom${s.vars.length}' : m.first, extra: n.startsWith('private') || n.startsWith('public') ? n : 'private $n'));

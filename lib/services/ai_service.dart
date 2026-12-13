@@ -502,7 +502,32 @@ APP COMPLETO (obrigatório):
   de cards embaixo, tudo dentro de scrollV.
 - Em "ao clicar num item" (itemClick) o "position" é um NÚMERO (a posição), nunca uma lista: para pegar o item use o
   bloco da lista com a lista certa, ex.: getAtListStr(args [position, "produtos"]) ou getAtListMap(args [position, "nome", "produtos"]).
-- Não há "newBlocks" aqui: use só os blocos da lista. Use campos vazios ("", 0, false, []) quando não se aplicarem.
+- TELAS LIGADAS: toda tela de screens precisa ser aberta por algum botão/cartão/item de outra tela (de preferência a main),
+  e cada tela que não é a main tem um jeito de voltar (botão Voltar com finishActivity ou o voltar do Android).
+  Nunca deixe uma tela sozinha, sem ninguém que abra.
+- PARTE INTERNA FUNCIONANDO: cada list/grid/recycler/viewPager/spinner precisa de dados de verdade:
+  uma variável listMap preenchida no onOpenBlocks (addListMap para o 1º campo e setListMap para os outros, ou um
+  JSON com _jsonListMap), o bloco listSetCustomViewData/gridSetCustomViewData/recyclerSetCustomViewData/pagerSetCustomViewData
+  e o evento bindItem preenchendo cada widget da Custom View (setText com getAtListMap). Sem itemLayout, use items ("Um\nDois").
+  Campos com validação, botões com ação completa, contadores, salvar com sharedPreferences: nada pela metade.
+- Painéis: "bottomSheet" (vars, extra = id de um linearV da tela com o conteúdo do painel; blocos bottomSheetShow,
+  bottomSheetDismiss, evento onDismiss) e "floatingMenu" = menu flutuante tipo mod menu (vars, extra = id de um linearV da
+  tela com os botões/chaves do menu; "id|apps" fica por cima de outros apps; blocos floatingMenuShow, floatingMenuExpand,
+  floatingMenuCollapse, floatingMenuSetText, floatingMenuSetColor; eventos onOpen/onClose). O layout do painel fica na tela
+  e os widgets dele têm eventos normais em logic (target = id do widget).
+- VISUAL PERSONALIZADO: use blocos de estilo no onOpenBlocks (setGradientBackground, setCornerRadiusView,
+  setRadiusAndStrokeView, setElevation) e, quando quiser um fundo pronto, desenhe em resFiles [{path:"drawable/fundo_x.xml",
+  content:"<shape …><gradient android:startColor=… android:endColor=… android:angle=…/><corners android:radius=…/></shape>"}]
+  e ponha bgImage: "fundo_x" no componente. Cores combinando com a cor do app.
+- Use todos os eventos que fizerem sentido (click, longClick, textChanged, checkedChange, itemClick, itemLongClick,
+  bindItem, pageSelected, refresh…) e componentes (timer, requestNetwork, dialog, sharedPreferences, mediaPlayer,
+  textToSpeech, filePicker, camera…) em vars. Ids claros em minúsculas (btn_entrar, campo_email, lista_produtos).
+- BLOCOS: use primeiro os blocos da lista (os mesmos do Sketchware/Sketchware Pro). Se faltar uma função, crie em
+  newBlocks [{name, spec (ex.: "formatar moeda %d.valor"), type (' ' ação | 'c' com encaixe | 's' texto | 'd' número | 'b' condição),
+  java (Java 8 com {0}, {1}… no lugar de cada campo e {s1} para os blocos de dentro; comando termina com ";",
+  valor é uma expressão só)}] e use {op: name} nos blocos. Eles vão para
+  "Meus blocos" e exportam para o Sketchware Pro. Nada de biblioteca de fora no java.
+- Use campos vazios ("", 0, false, []) quando não se aplicarem.
 - summary: o que o app faz e quais telas tem, em 2 ou 3 frases.''';
 
   static String get _assistantRules => '''
@@ -647,6 +672,8 @@ $_newBlockRules''';
         'height': _n,
         'width': _s,
         'padding': _n,
+        'margin': _n,
+        'bgImage': _s,
         'weight': _n,
         'events': _arr(_obj({
           'event': {'type': 'string', 'enum': EventType.values.map((t) => t.name).toList()},
@@ -693,6 +720,8 @@ $_newBlockRules''';
             'screens': _arr(_screen(logic: true)),
             'customViews': _arr(_obj({'name': _s, 'components': _arr(_comp(2))})),
             'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),
+            'newBlocks': _arr(_obj(_blockProps)),
+            'resFiles': _arr(_obj({'path': _s, 'content': _s})),
           }),
         AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
         AiTask.javaCode => _obj({'code': _s, 'explanation': _s}),
@@ -772,6 +801,27 @@ $_newBlockRules''';
     if (p.screens.isEmpty) p.screens.add(AppScreen(name: 'main', title: p.name));
     if (!p.screens.any((s) => s.name == 'main')) p.screens.first.name = 'main';
     final issues = notes ?? <String>[];
+    // blocos novos ("Meus blocos") que a IA criou para o app: viram blocos do projeto, compatíveis com o .swb
+    for (final m in (d['newBlocks'] as List? ?? const []).whereType<Map>()) {
+      final c = AiBlocks.customFrom(m);
+      if (c == null || blockDefByOp.containsKey(c.name) || p.customBlocks.any((x) => x.name == c.name)) continue;
+      final w = c.problem;
+      if (w != null) {
+        issues.add('Bloco novo "${c.name}": $w');
+        continue;
+      }
+      p.customBlocks.add(c);
+    }
+    // recursos XML (degradês, cantos, bordas) que a IA desenhou
+    for (final m in (d['resFiles'] as List? ?? const []).whereType<Map>()) {
+      final path = '${m['path'] ?? ''}'.trim().replaceFirst(RegExp(r'^res/'), '');
+      final content = '${m['content'] ?? ''}'.trim();
+      if (AppProject.validResFile.hasMatch(path) && content.startsWith('<')) p.resFiles[path] = content;
+    }
+    final savedDefs = Map.of(customBlockDefs);
+    for (final c in p.customBlocks) {
+      customBlockDefs[c.name] = c.def;
+    }
     // lógica em blocos de cada tela
     for (var i = 0; i < raws.length && i < p.screens.length; i++) {
       final s = p.screens[i];
@@ -803,6 +853,9 @@ $_newBlockRules''';
         (c.events[ev] ??= []).addAll(blocks);
       }
     }
+    customBlockDefs
+      ..clear()
+      ..addAll(savedDefs);
     // fotos fictícias dos cards (capas, produtos, banners): entram nas Imagens do projeto
     final pics = SampleImage.listFrom(d['images']);
     if (SampleImages.addPlaceholders(p, pics) > 0) {

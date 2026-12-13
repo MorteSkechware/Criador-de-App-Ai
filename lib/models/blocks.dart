@@ -566,6 +566,21 @@ const blockDefs = <BlockDef>[
           '_fab.getLayoutParams().width = _t{u}; _fab.getLayoutParams().height = _t{u}; _fab.requestLayout(); }'),
   // no Pro abre o DatePickerFragment (AndroidX); aqui abre o DatePickerDialog do componente, sem biblioteca
   BlockDef('Componentes', 'datePickerDialogShow', 'DatePickerDialog mostrar', ' ', '_datePickerDialogShow();'),
+  // BottomSheet: um layout da tela (extra = id dele) abre num painel que sobe de baixo
+  BlockDef('Componentes', 'bottomSheetShow', '%m.bottomsheet mostrar', ' ', '{0}.show();'),
+  BlockDef('Componentes', 'bottomSheetDismiss', '%m.bottomsheet fechar', ' ', '{0}.dismiss();'),
+  BlockDef('Componentes', 'bottomSheetSetCancelable', '%m.bottomsheet fecha ao tocar fora %b', ' ',
+      '{0}.setCancelable({1});\n{0}.setCanceledOnTouchOutside({1});'),
+  BlockDef('Componentes', 'bottomSheetIsShowing', '%m.bottomsheet está aberto?', 'b', '{0}.isShowing()'),
+  // Menu flutuante (mod menu): bolinha arrastável que abre um layout da tela (extra = id|apps)
+  BlockDef('Componentes', 'floatingMenuShow', '%m.floatingmenu mostrar', ' ', '{0}.show();'),
+  BlockDef('Componentes', 'floatingMenuHide', '%m.floatingmenu esconder', ' ', '{0}.hide();'),
+  BlockDef('Componentes', 'floatingMenuExpand', '%m.floatingmenu abrir painel', ' ', '{0}.expand();'),
+  BlockDef('Componentes', 'floatingMenuCollapse', '%m.floatingmenu fechar painel', ' ', '{0}.collapse();'),
+  BlockDef('Componentes', 'floatingMenuSetText', '%m.floatingmenu texto da bolinha %s', ' ', '{0}.setBubbleText({1});'),
+  BlockDef('Componentes', 'floatingMenuSetColor', '%m.floatingmenu cor da bolinha %m.color', ' ', '{0}.setBubbleColor({1});'),
+  BlockDef('Componentes', 'floatingMenuIsShowing', '%m.floatingmenu está na tela?', 'b', '{0}.isShowing()'),
+  BlockDef('Componentes', 'floatingMenuIsOpen', '%m.floatingmenu painel aberto?', 'b', '{0}.isOpen()'),
   // blocos de comando do Pro: não viram código no lugar, mudam o resto do app (manifesto, campos, onCreate)
   BlockDef('Componentes', 'addPermission', 'Permissão: pedir %m.Permission', ' ', ''),
   BlockDef('Componentes', 'removePermission', 'Permissão: tirar %m.Permission', ' ', ''),
@@ -856,6 +871,8 @@ enum VarKind {
   progressDialog('ProgressDialog (carregando)', 'progressdialog', ''),
   datePickerDialog('DatePickerDialog (escolher data)', 'datepickerdialog', ''),
   timePickerDialog('TimePickerDialog (escolher hora)', 'timepickerdialog', ''),
+  bottomSheet('BottomSheet (painel de baixo)', 'bottomsheet', ''),
+  floatingMenu('Menu flutuante (mod menu)', 'floatingmenu', ''),
   custom('Declaração Java', 'custom', '');
 
   const VarKind(this.label, this.menu, this.reporter);
@@ -925,6 +942,8 @@ enum VarKind {
         VarKind.timePickerDialog => const [
             VarEvent('onTimeSet', 'Ao escolher a hora', {'hour': ('_hour', 'd'), 'minute': ('_minute', 'd')}),
           ],
+        VarKind.bottomSheet => const [VarEvent('onDismiss', 'Ao fechar o painel')],
+        VarKind.floatingMenu => const [VarEvent('onOpen', 'Ao abrir o menu'), VarEvent('onClose', 'Ao fechar o menu')],
         VarKind.firebaseStorage => const [
             VarEvent('onUploadProgress', 'Ao enviar (progresso)', {'progressValue': ('_progressValue', 'd')}),
             VarEvent('onDownloadProgress', 'Ao baixar (progresso)', {'progressValue': ('_progressValue', 'd')}),
@@ -1020,6 +1039,8 @@ class ScreenVar {
         VarKind.progressDialog => 'private ProgressDialog $name;',
         VarKind.datePickerDialog => 'private DatePickerDialog.OnDateSetListener _${name}_listener;',
         VarKind.timePickerDialog => 'private TimePickerDialog $name;\n    private TimePickerDialog.OnTimeSetListener _${name}_listener;',
+        VarKind.bottomSheet => 'private android.app.Dialog $name;',
+        VarKind.floatingMenu => 'private FloatingMenu $name;',
         VarKind.custom => extra.trim().endsWith(';') ? extra.trim() : '${extra.trim()};',
       };
 
@@ -1044,6 +1065,12 @@ class ScreenVar {
         VarKind.filePicker => '$name.setType(${_q(mime)});\n$name.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);',
         _ => null,
       };
+
+  /// BottomSheet / menu flutuante: id do layout da tela que vira o painel.
+  String get panelId => extra.split('|').first.trim();
+
+  /// Menu flutuante por cima de outros apps (extra "id|apps").
+  bool get overApps => extra.split('|').skip(1).any((x) => x.trim().toLowerCase() == 'apps');
 
   /// Tipo de arquivo do FilePicker (ex.: image/*). Vazio = qualquer.
   String get mime {

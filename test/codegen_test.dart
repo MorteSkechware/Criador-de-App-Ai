@@ -214,6 +214,8 @@ AppProject blocksApp() {
     s.vars.add(ScreenVar(kind: k, name: 'v_${k.name}', extra: switch (k) {
       VarKind.custom => 'private int v_custom = 3',
       VarKind.filePicker => 'image/*',
+      VarKind.bottomSheet => 'relativo',
+      VarKind.floatingMenu => 'faixa|apps',
       _ => '',
     }));
   }
@@ -469,7 +471,7 @@ void main() {
     final projects = [for (final t in appTemplates) t.build('App ${t.title}'), everything(), blocksApp(), livre];
     for (final p in projects) {
       final files = CodeGen.generate(p);
-      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0) + (CodeGen.usesFirebase(p) ? 1 : 0) + (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth)) ? 1 : 0) + files.keys.where((k) => k.endsWith('/FileUtil.java') || k.endsWith('/SketchwareUtil.java')).length);
+      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0) + (CodeGen.usesFirebase(p) ? 1 : 0) + (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth)) ? 1 : 0) + files.keys.where((k) => k.endsWith('/FileUtil.java') || k.endsWith('/SketchwareUtil.java') || k.endsWith('/FloatingMenu.java')).length);
       if (out != null) {
         for (final e in files.entries) {
           final f = File('$out/${p.packageName}/${e.key}')..createSync(recursive: true);

@@ -31,6 +31,8 @@ String swCompName(VarKind k) => switch (k) {
   VarKind.progressDialog => 'ProgressDialog',
   VarKind.datePickerDialog => 'DatePickerDialog',
   VarKind.timePickerDialog => 'TimePickerDialog',
+  VarKind.bottomSheet => 'BottomSheet',
+  VarKind.floatingMenu => 'FloatingMenu',
   _ => k.label,
 };
 
@@ -59,6 +61,8 @@ String swCompDescription(VarKind k) => switch (k) {
   VarKind.progressDialog => 'ProgressDialog mostra uma janela de "carregando".',
   VarKind.datePickerDialog => 'DatePickerDialog abre uma janela para escolher a data.',
   VarKind.timePickerDialog => 'TimePickerDialog abre uma janela para escolher a hora.',
+  VarKind.bottomSheet => 'BottomSheet abre um layout da tela num painel que sobe de baixo. Em "extra" ponha o id do layout.',
+  VarKind.floatingMenu => 'Menu flutuante (mod menu): bolinha que se arrasta e abre um layout da tela. Extra: id do layout; "id|apps" fica por cima de outros apps.',
   _ => k.label,
 };
 
@@ -87,6 +91,8 @@ IconData swCompIcon(VarKind k) => switch (k) {
   VarKind.progressDialog => Icons.hourglass_empty,
   VarKind.datePickerDialog => Icons.event_outlined,
   VarKind.timePickerDialog => Icons.schedule,
+  VarKind.bottomSheet => Icons.vertical_align_top,
+  VarKind.floatingMenu => Icons.bubble_chart,
   VarKind.custom => Icons.code,
   VarKind.boolean => Icons.toggle_on_outlined,
   VarKind.number => Icons.pin_outlined,
@@ -425,6 +431,8 @@ class _AddComponentSheetState extends State<_AddComponentSheet> {
     VarKind.firebase => 'Local dos dados (ex.: usuarios)',
     VarKind.firebaseStorage => 'Pasta dos arquivos (ex.: fotos)',
     VarKind.filePicker => 'Tipo MIME (ex.: image/*; vazio = qualquer)',
+    VarKind.bottomSheet => 'Id do layout do painel (ex.: linear_painel)',
+    VarKind.floatingMenu => 'Id do layout do menu (ex.: linear_menu; "linear_menu|apps" = por cima de outros apps)',
     _ => null,
   };
 

@@ -909,8 +909,9 @@ class _PhonePreviewState extends State<PhonePreview> {
               )
             : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: kids);
         if (c.type == CompType.scrollV) {
+          // altura em dp fica fixa (como no Pro); automática mostra até 260
           body = ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: c.height > 0 ? c.height : 260),
+            constraints: c.height > 0 ? BoxConstraints.tightFor(height: c.height) : const BoxConstraints(maxHeight: 260),
             child: ClipRect(
               child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: body),
             ),
@@ -925,7 +926,12 @@ class _PhonePreviewState extends State<PhonePreview> {
             color: c.background == 0 ? (card ? (dark ? const Color(0xFF2C2C2C) : Colors.white) : null) : Color(c.background),
             borderRadius: card ? BorderRadius.circular(12) : null,
             boxShadow: card ? const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))] : null,
-            border: _editable && !card ? Border.all(color: const Color(0x60000000), width: 0.5) : null,
+            // como o ItemLinearLayout/ItemScrollView do Pro: Linear com borda cinza, Scroll com borda vermelha
+            border: _editable && !card
+                ? (c.type == CompType.scrollV || c.type == CompType.scrollH
+                    ? Border.all(color: const Color(0xAAD50000), width: c.type == CompType.scrollH ? 1.5 : 1)
+                    : Border.all(color: const Color(0x60000000), width: 0.5))
+                : null,
           ),
           // layout vazio fica só com o padding (como no Sketchware Pro), com um mínimo para dar para tocar
           constraints: _editable && c.children.isEmpty ? const BoxConstraints(minWidth: 16, minHeight: 16) : null,

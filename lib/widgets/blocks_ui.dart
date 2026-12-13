@@ -1043,6 +1043,8 @@ class _VarsPageState extends State<VarsPage> {
         VarKind.progressDialog => Icons.hourglass_empty,
         VarKind.datePickerDialog => Icons.event_outlined,
         VarKind.timePickerDialog => Icons.schedule,
+        VarKind.bottomSheet => Icons.vertical_align_top,
+        VarKind.floatingMenu => Icons.bubble_chart,
         VarKind.custom => Icons.code,
         VarKind.boolean => Icons.toggle_on_outlined,
         VarKind.number => Icons.pin_outlined,

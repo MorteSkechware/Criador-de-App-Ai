@@ -1,4 +1,5 @@
 import 'bluetooth_lite.dart';
+import 'floating_menu_lite.dart';
 import 'firebase_lite.dart';
 import 'gson_lite.dart';
 import 'dart:convert';
@@ -80,6 +81,9 @@ class CodeGen {
     }
     if (_JavaScreen.usesFirebase(p)) {
       files['src/$pkgPath/FirebaseLite.java'] = firebaseLiteJava.replaceFirst('package PKG;', 'package ${p.packageName};');
+    }
+    if (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.floatingMenu))) {
+      files['src/$pkgPath/FloatingMenu.java'] = floatingMenuJava.replaceFirst('package PKG;', 'package ${p.packageName};');
     }
     if (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth))) {
       files['src/$pkgPath/BluetoothConnect.java'] = bluetoothConnectJava.replaceFirst('package PKG;', 'package ${p.packageName};');
@@ -227,6 +231,7 @@ class CodeGen {
         perms.add('android.permission.INTERNET');
       }
       if (s.vars.any((v) => v.kind == VarKind.speechToText)) perms.add('android.permission.RECORD_AUDIO');
+      if (s.vars.any((v) => v.kind == VarKind.floatingMenu && v.overApps)) perms.add('android.permission.SYSTEM_ALERT_WINDOW');
       if (s.vars.any((v) => v.kind == VarKind.bluetooth)) {
         perms.addAll(const ['android.permission.BLUETOOTH', 'android.permission.BLUETOOTH_ADMIN', 'android.permission.BLUETOOTH_CONNECT', 'android.permission.BLUETOOTH_SCAN']);
       }
@@ -871,6 +876,12 @@ class CodeGen {
           actionsOf(s).any((a) => a.block != null && _usesOps(a.block!, const {'openDrawer', 'closeDrawer', 'isDrawerOpen'}))) {
         out.add('${s.name}: os blocos do menu lateral precisam do menu lateral ligado na tela (Opções da tela > Menu lateral)');
       }
+      for (final v in s.vars.where((v) => v.kind == VarKind.bottomSheet || v.kind == VarKind.floatingMenu)) {
+        final panel = s.find(v.panelId);
+        if (panel == null || panel.isIncluded) {
+          out.add('${s.name}: o ${v.kind == VarKind.bottomSheet ? 'BottomSheet' : 'menu flutuante'} "${v.name}" precisa do id de um layout da tela em "extra" (ex.: linear_painel)');
+        }
+      }
     }
     for (final e in p.javaFiles.entries) {
       final cls = e.key.replaceAll('.java', '');
@@ -1474,6 +1485,71 @@ class _JavaScreen {
   }
 
   /// Eventos dos componentes não-visuais (ObjectAnimator, SpeechToText, RequestNetwork).
+  /// BottomSheet e menu flutuante: o layout da tela (já achado pelo findViewById) vira o painel.
+  void _panels(StringBuffer b) {
+    void body(VarEvent e, List<AppAction> l, int ind) {
+      _event(const {});
+      actions(b, l, ind);
+    }
+
+    for (final v in s.vars) {
+      final n = v.name;
+      final id = v.panelId;
+      final panel = s.find(id);
+      if (!const {VarKind.bottomSheet, VarKind.floatingMenu}.contains(v.kind)) continue;
+      if (panel == null) continue; // CodeGen.problems avisa
+      if (v.kind == VarKind.bottomSheet) {
+        b
+          ..writeln('        $n = new android.app.Dialog(this);')
+          ..writeln('        $n.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);')
+          ..writeln('        if ($id.getParent() != null) ((android.view.ViewGroup) $id.getParent()).removeView($id);')
+          ..writeln('        $id.setVisibility(View.VISIBLE);');
+        if (panel.background == 0 && panel.bgImage.isEmpty) {
+          b
+            ..writeln('        { android.graphics.drawable.GradientDrawable _g = new android.graphics.drawable.GradientDrawable();')
+            ..writeln('          _g.setColor(Color.WHITE);')
+            ..writeln('          float _r = 20 * getResources().getDisplayMetrics().density;')
+            ..writeln('          _g.setCornerRadii(new float[] {_r, _r, _r, _r, 0, 0, 0, 0});')
+            ..writeln('          $id.setBackground(_g); }');
+        }
+        b
+          ..writeln('        $n.setContentView($id);')
+          ..writeln('        if ($n.getWindow() != null) {')
+          ..writeln('            $n.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));')
+          ..writeln('            $n.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);')
+          ..writeln('            $n.getWindow().setGravity(android.view.Gravity.BOTTOM);')
+          ..writeln('            $n.getWindow().getAttributes().windowAnimations = android.R.style.Animation_InputMethod;')
+          ..writeln('        }');
+        final l = v.events['onDismiss'] ?? const [];
+        if (l.isNotEmpty) {
+          b
+            ..writeln('        $n.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {')
+            ..writeln('            @Override public void onDismiss(android.content.DialogInterface _d) {');
+          body(v.kind.events.first, l, 16);
+          b
+            ..writeln('            }')
+            ..writeln('        });');
+        }
+      } else {
+        b.writeln('        $n = new FloatingMenu(this, $id, ${v.overApps});');
+        final o = v.events['onOpen'] ?? const [], c = v.events['onClose'] ?? const [];
+        if (o.isNotEmpty || c.isNotEmpty) {
+          b
+            ..writeln('        $n.setListener(new FloatingMenu.Listener() {')
+            ..writeln('            @Override public void onOpen() {');
+          body(v.kind.events.first, o, 16);
+          b
+            ..writeln('            }')
+            ..writeln('            @Override public void onClose() {');
+          body(v.kind.events.last, c, 16);
+          b
+            ..writeln('            }')
+            ..writeln('        });');
+        }
+      }
+    }
+  }
+
   void _varEvents(StringBuffer b) {
     void body(VarEvent e, List<AppAction> l, int ind) {
       _event({for (final a in e.args.entries) a.key: a.value.$1}, types: {for (final a in e.args.entries) a.key: a.value.$2});
@@ -2219,6 +2295,7 @@ class _JavaScreen {
       final from = c.isIncluded ? 'findViewById(R.id.${c.includeOf}).' : '';
       b.writeln('        ${c.id} = (${c.type.javaClass}) ${from}findViewById(R.id.${c.isIncluded ? c.innerId : c.id});');
     }
+    _panels(b);
     if (CodeGen.hasDrawer(p, s)) {
       b
         ..writeln('        _drawer = (androidx.drawerlayout.widget.DrawerLayout) findViewById(R.id._drawer);')
