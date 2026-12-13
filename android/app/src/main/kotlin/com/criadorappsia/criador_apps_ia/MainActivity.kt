@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.speech.RecognizerIntent
+import java.util.Locale
 import androidx.core.content.FileProvider
 import com.criadorappsia.build.LvlBuilder
 import io.flutter.embedding.android.FlutterActivity
@@ -21,6 +23,20 @@ import java.security.MessageDigest
 class MainActivity : FlutterActivity() {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var building = false
+    /** Resposta pendente do comando de voz (RecognizerIntent, sem pedir permissão de microfone ao Criador). */
+    private var voiceResult: MethodChannel.Result? = null
+    private val voiceCode = 7301
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == voiceCode) {
+            val r = voiceResult; voiceResult = null
+            val text = if (resultCode == RESULT_OK)
+                data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null
+            r?.success(text)
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -86,6 +102,24 @@ class MainActivity : FlutterActivity() {
                     result.success("ok")
                 }
                 // Acesso às pastas do armazenamento (para achar projetos do Sketchware).
+                "voice" -> {
+                    // comando de voz: abre o reconhecedor do Android e devolve o texto falado (ou null)
+                    voiceResult?.success(null)
+                    val prompt = call.argument<String>("prompt") ?: "Fale com a IA"
+                    val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, call.argument<String>("lang") ?: Locale.getDefault().toLanguageTag())
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+                        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    }
+                    try {
+                        voiceResult = result
+                        @Suppress("DEPRECATION") startActivityForResult(i, voiceCode)
+                    } catch (e: Exception) {
+                        voiceResult = null
+                        result.error("voice", "Este aparelho não tem reconhecimento de voz (instale o app Google).", null)
+                    }
+                }
                 "storageStatus" -> result.success(hasStorage())
                 "requestStorage" -> {
                     if (hasStorage()) { result.success(true); return@setMethodCallHandler }

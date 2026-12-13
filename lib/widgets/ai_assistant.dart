@@ -9,22 +9,26 @@ import '../services/apk_builder.dart';
 import '../services/codegen.dart';
 import '../services/local_materials.dart';
 import '../services/storage.dart';
+import '../services/voice_input.dart';
 
 /// Resultado do assistente.
 enum AiAssistantResult { applied, appliedAndTest }
 
 /// Abre o assistente de IA do projeto. Nada muda sem o criador aprovar.
-Future<AiAssistantResult?> openAiAssistant(BuildContext context, AppProject p, {String? buildLog, String? request}) =>
+Future<AiAssistantResult?> openAiAssistant(BuildContext context, AppProject p, {String? buildLog, String? request, bool autoAsk = false}) =>
     Navigator.push<AiAssistantResult>(
       context,
       MaterialPageRoute(
-        builder: (_) => AiAssistantPage(project: p, buildLog: buildLog, request: request),
+        builder: (_) => AiAssistantPage(project: p, buildLog: buildLog, request: request, autoAsk: autoAsk),
       ),
     );
 
 class AiAssistantPage extends StatefulWidget {
-  const AiAssistantPage({super.key, required this.project, this.buildLog, this.request});
+  const AiAssistantPage({super.key, required this.project, this.buildLog, this.request, this.autoAsk = false});
   final AppProject project;
+
+  /// Já manda o pedido ao abrir (pedido vindo da IA flutuante ou do comando de voz).
+  final bool autoAsk;
   final String? buildLog;
   final String? request;
 
@@ -57,6 +61,30 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     'Organize a tela com Linear (H/V) como no Sketchware',
     'Crie os blocos que faltam para o app funcionar',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoAsk && _req.text.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _ask();
+      });
+    }
+  }
+
+  bool _listening = false;
+
+  Future<void> _voice() async {
+    setState(() => _listening = true);
+    try {
+      final t = await VoiceInput.listen(prompt: 'Diga o que a IA deve fazer no app');
+      if (t != null && mounted) setState(() => _req.text = _req.text.trim().isEmpty ? t : '${_req.text.trim()} $t');
+    } on VoiceError catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _listening = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -246,6 +274,11 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
               decoration: InputDecoration(
                 labelText: _history.isEmpty ? 'O que a IA deve fazer?' : 'O que mais a IA deve mudar neste app?',
                 border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  tooltip: 'Falar (comando de voz)',
+                  icon: Icon(_listening ? Icons.graphic_eq : Icons.mic),
+                  onPressed: _listening || _busy ? null : _voice,
+                ),
               ),
             ),
             const SizedBox(height: 8),

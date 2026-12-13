@@ -243,6 +243,12 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
                     if (mounted) setState(() {});
                   },
                 ),
+                _switch(
+                  'aiFloating',
+                  'IA flutuante no editor',
+                  'Botão da IA que você arrasta pela tela. Toque para escrever ou falar o pedido; segure para falar e mandar direto.',
+                  st.settings['aiFloating'] != false,
+                ),
               ],
             ),
           ],

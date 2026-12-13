@@ -16,6 +16,7 @@ import '../widgets/save_action.dart';
 import '../widgets/action_list.dart';
 import '../widgets/block_drag.dart';
 import '../widgets/ai_assistant.dart';
+import '../widgets/ai_floating.dart';
 import '../widgets/block_collection_page.dart';
 import '../widgets/blocks_ui.dart';
 import '../widgets/code_pages.dart';
@@ -1928,9 +1929,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Future<void> _assistant() async {
+  Future<void> _assistant({String? request}) async {
     final nav = Navigator.of(context);
-    final r = await openAiAssistant(context, p);
+    final r = await openAiAssistant(context, p, request: request, autoAsk: request != null);
     if (!mounted || r == null) return;
     // as telas agora são a versão aprovada: reabre o editor nesta tela
     final target = p.screen(s.name) ?? p.screens.first;
@@ -3014,13 +3015,18 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       ),
       // arrastar a tela para o lado troca entre View, Evento e Componente (ViewPager do Sketchware Pro);
       // na paleta, arrastar para o lado pega o widget.
-      body: TabBarView(
-        controller: _tabs,
-        children: [
-          _viewTab(),
-          _eventsTab(),
-          SwComponentsTab(screen: s, onChanged: _save, onOpenEvent: _openVarEvent),
-        ],
+      // IA flutuante (mod menu): arrasta para qualquer canto, escreve ou fala o pedido
+      body: AiFloating(
+        onRequest: (t) => _assistant(request: t),
+        onOpenFull: () => _assistant(),
+        child: TabBarView(
+          controller: _tabs,
+          children: [
+            _viewTab(),
+            _eventsTab(),
+            SwComponentsTab(screen: s, onChanged: _save, onOpenEvent: _openVarEvent),
+          ],
+        ),
       ),
     );
   }
