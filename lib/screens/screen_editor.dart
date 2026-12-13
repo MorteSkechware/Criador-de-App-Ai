@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../models/widget_collection.dart';
+import '../services/project_translator.dart';
 import '../services/ai_service.dart';
 import '../services/codegen.dart';
 import '../services/storage.dart';
@@ -1838,6 +1839,65 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   }
 
   /// Assistente com liberdade no projeto todo (só aplica o que o criador aprovar).
+  /// Projeto pego em outra língua: a IA passa os textos que aparecem na tela para o idioma escolhido.
+  Future<void> _translate() async {
+    final items = ProjectTranslator.collect(p);
+    var lang = ProjectTranslator.deviceLanguage();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('Traduzir projeto'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(items.isEmpty
+                ? 'Não achei textos para traduzir.'
+                : '${{for (final i in items) i.text}.length} texto(s) da tela (títulos, botões, dicas, mensagens). '
+                    'Nomes de widgets, variáveis e código não mudam.'),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: const ValueKey('translateLang'),
+              initialValue: lang,
+              decoration: const InputDecoration(labelText: 'Para o idioma'),
+              items: [
+                for (final e in ProjectTranslator.languages.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+              ],
+              onChanged: (v) => set(() => lang = v ?? lang),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: items.isEmpty ? null : () => Navigator.pop(ctx, true), child: const Text('Traduzir')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final progress = ValueNotifier<String>('Traduzindo…');
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        content: Row(children: [
+          const CircularProgressIndicator(),
+          const SizedBox(width: 16),
+          Expanded(child: ValueListenableBuilder(valueListenable: progress, builder: (_, v, _) => Text(v))),
+        ]),
+      ),
+    );
+    String msg;
+    try {
+      final n = await ProjectTranslator.translate(p, lang, onProgress: (d, t) => progress.value = 'Traduzindo… $d de $t');
+      await _save();
+      msg = '$n texto(s) traduzido(s) para ${ProjectTranslator.languages[lang]}.';
+    } catch (e) {
+      msg = 'Não deu para traduzir: $e';
+    }
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   Future<void> _assistant() async {
     final nav = Navigator.of(context);
     final r = await openAiAssistant(context, p);
@@ -2733,6 +2793,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             header('Criador de Apps IA'),
             item(Icons.auto_fix_high, 'Assistente IA do projeto', 'Arrumar, ajustar, criar blocos, testar', () async => _assistant()),
             item(Icons.auto_awesome, 'Melhorar esta tela com IA', 'A IA refaz só esta tela', () async => _ai()),
+            item(Icons.translate, 'Traduzir projeto', 'Textos do app no idioma do seu celular (com IA)', () async => _translate()),
             item(Icons.title, 'Título da tela', 'Nome que aparece na barra do app', () async => _rename()),
             item(Icons.apps_outlined, 'Logo, exportar e backup', 'Ícone do app, exportar para o Sketchware Pro', () async {
               await Navigator.push(context, MaterialPageRoute(builder: (_) => ProjectScreen(project: p)));

@@ -24,7 +24,8 @@ enum AiTask {
   newBlock('Criar um bloco novo'),
   blocks('Montar blocos para um evento'),
   assistant('Ajustar o projeto (assistente)'),
-  missingBlocks('Criar os blocos que faltam no app');
+  missingBlocks('Criar os blocos que faltam no app'),
+  translate('Traduzir os textos de um app');
 
   const AiTask(this.label);
   final String label;
@@ -449,6 +450,10 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
             'se faltar algum, crie em newBlocks (mesmas regras de bloco novo) e use pelo name. '
             'Variáveis/componentes não visuais que precisar e não existirem: crie em newVars. summary: o que os blocos fazem.',
         AiTask.assistant => '$_assistantRules\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
+        AiTask.translate => 'Traduza cada texto para o idioma pedido, natural e curto como num app de celular. '
+            'Mantenha iguais: {marcações}, %s, %d, números, emojis, nomes próprios e quebras \\n. '
+            'Responda os textos no idioma pedido (não em português, a menos que seja o pedido). '
+            'items: um por texto, com o mesmo id da lista.',
         AiTask.missingBlocks => '$_newBlockRules\n'
             'O projeto usa blocos que este app ainda não conhece (vieram do Sketchware ou de outra versão). '
             'O contexto lista cada um: name (use EXATAMENTE este name), spec (use EXATAMENTE este texto, com os mesmos '
@@ -710,6 +715,7 @@ $_newBlockRules''';
             'materials': _arr(_obj({'ref': _s, 'as': _s})),
             'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),
           }),
+        AiTask.translate => _obj({'items': _arr(_obj({'id': _s, 'text': _s}))}),
         AiTask.missingBlocks => _obj({'summary': _s, 'blocks': _arr(_obj({..._blockProps, 'explanation': _s}))}),
         AiTask.explainError => _obj({
             'summary': _s,
