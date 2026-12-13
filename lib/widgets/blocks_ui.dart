@@ -460,6 +460,10 @@ class _PaletteState extends State<BlockPalette> {
   }
 
   /// "Adicionar variável" / "Remover variável" direto na paleta (como no Sketchware).
+  /// Na paleta do editor (como no Sketchware Pro) as peças ficam um pouco menores; as categorias, não.
+  Widget _scaled(Widget child) =>
+      widget.side ? MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(0.8)), child: child) : child;
+
   Widget _varButtons(bool lists) {
     final kinds = lists
         ? const [VarKind.listNum, VarKind.listStr, VarKind.listMap]
@@ -624,16 +628,16 @@ class _PaletteState extends State<BlockPalette> {
         }),
         child: Container(
           color: sel ? color : null,
-          padding: EdgeInsets.fromLTRB(0, widget.side ? 6 : 7, 4, widget.side ? 6 : 7),
+          padding: EdgeInsets.fromLTRB(0, widget.side ? 2 : 7, 4, widget.side ? 2 : 7),
           child: Row(children: [
-            Container(width: 4, height: widget.side ? 18 : 20, color: color),
-            SizedBox(width: widget.side ? 5 : 8),
+            Container(width: 4, height: 20, color: color),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(c,
-                  maxLines: 2,
+                  maxLines: widget.side ? 1 : 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontSize: widget.side ? 11 : 14, color: sel ? Colors.white : cs.onSurface, fontWeight: sel ? FontWeight.w600 : null)),
+                      fontSize: widget.side ? 13 : 14, color: sel ? Colors.white : cs.onSurface, fontWeight: sel ? FontWeight.w600 : null)),
             ),
           ]),
         ),
@@ -691,7 +695,7 @@ class _PaletteState extends State<BlockPalette> {
     Widget body(ScrollController? sc) => Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // blocos
           Expanded(
-            child: ListView(controller: sc, padding: const EdgeInsets.only(top: 4, bottom: 24), children: [
+            child: _scaled(ListView(controller: sc, padding: const EdgeInsets.only(top: 4, bottom: 24), children: [
               if (q.isEmpty && _cat == myBlocksCategory && pr != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
@@ -743,22 +747,23 @@ class _PaletteState extends State<BlockPalette> {
                 for (final (b, ci) in list) Padding(padding: EdgeInsets.fromLTRB(widget.side ? 6 : 12, 0, widget.side ? 4 : 8, 0), child: item(b, ci)),
               ],
               if (missing.isNotEmpty) _missingBar(missing),
-            ]),
+            ])),
           ),
           // categorias (à direita, como no Sketchware)
           Container(
-            width: widget.side ? 96 : 136,
-            decoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant))),
-            child: ListView(padding: EdgeInsets.zero, children: [
+            width: widget.side ? 120 : 136,
+            decoration: widget.side ? null : BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant))),
+            child: ListView(padding: EdgeInsets.only(left: widget.side ? 8 : 0), children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 6, 6),
+                padding: widget.side ? const EdgeInsets.fromLTRB(2, 4, 6, 2) : const EdgeInsets.fromLTRB(8, 4, 6, 6),
                 child: TextField(
                   controller: _search,
                   onChanged: (_) => setState(() {}),
-                  style: const TextStyle(fontSize: 14),
-                  decoration: const InputDecoration(
+                  style: const TextStyle(fontSize: 13),
+                  decoration: InputDecoration(
                     hintText: 'Buscar…',
                     isDense: true,
+                    border: widget.side ? InputBorder.none : null,
                     prefixIcon: Icon(Icons.search, size: 18),
                     prefixIconConstraints: BoxConstraints(minWidth: 28),
                   ),
@@ -785,13 +790,7 @@ class _PaletteState extends State<BlockPalette> {
           ),
         ]);
 
-    if (widget.side) {
-      // peças menores na lateral, como na paleta do Sketchware Pro
-      return Material(
-        color: cs.surfaceContainer,
-        child: MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(0.8)), child: body(null)),
-      );
-    }
+    if (widget.side) return Material(color: cs.surfaceContainer, child: body(null));
     if (widget.docked) {
       return Material(color: cs.surfaceContainer, child: body(null));
     }

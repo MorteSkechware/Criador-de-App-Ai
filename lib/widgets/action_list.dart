@@ -48,6 +48,7 @@ class ActionListEditor extends StatefulWidget {
     this.eventName = '',
     this.loose = false,
     this.preview = false,
+    this.clean = false,
   });
   final AppProject project;
   final AppScreen screen;
@@ -68,11 +69,15 @@ class ActionListEditor extends StatefulWidget {
   /// Só desenho (a peça que acompanha o dedo ao arrastar).
   final bool preview;
 
+  /// Área de blocos limpa, como no Sketchware Pro: sem botões nem textos de ajuda embaixo da pilha
+  /// (adicionar e IA ficam no menu ⋮ da tela de blocos).
+  final bool clean;
+
   @override
-  State<ActionListEditor> createState() => _ActionListEditorState();
+  State<ActionListEditor> createState() => ActionListEditorState();
 }
 
-class _ActionListEditorState extends State<ActionListEditor> {
+class ActionListEditorState extends State<ActionListEditor> {
   BlockDragController? _drag;
   Offset _downAt = Offset.zero;
   Offset _grab = const Offset(24, 18);
@@ -87,6 +92,21 @@ class _ActionListEditorState extends State<ActionListEditor> {
   void _changed() {
     setState(() {});
     widget.onChanged();
+  }
+
+  /// Usado pelo menu ⋮ da tela de blocos.
+  Future<void> add() => _add();
+
+  Future<void> generateAi() async {
+    final ok = await aiMakeBlocks(
+      context,
+      project: widget.project,
+      screen: widget.screen,
+      target: widget.actions,
+      event: widget.eventName.isEmpty ? 'Ao abrir a tela (onCreate)' : widget.eventName,
+      args: _args,
+    );
+    if (ok) _changed();
   }
 
   Future<void> _add() async {
@@ -510,7 +530,7 @@ class _ActionListEditorState extends State<ActionListEditor> {
           ),
         ],
         _slot(widget.actions.length, end: !widget.loose),
-        if (!widget.preview && !widget.loose)
+        if (!widget.preview && !widget.loose && !(widget.clean && widget.depth == 0))
           Wrap(
             children: [
               if (widget.depth > 0 && widget.actions.isEmpty)
@@ -549,7 +569,7 @@ class _ActionListEditorState extends State<ActionListEditor> {
             padding: const EdgeInsets.only(top: 4),
             child: Text(warns.map((w) => '⚠ $w').join('\n'), style: const TextStyle(color: Colors.orange, fontSize: 11)),
           ),
-        if (top && widget.actions.isNotEmpty)
+        if (top && widget.actions.isNotEmpty && !widget.clean)
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Text(

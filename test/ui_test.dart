@@ -145,6 +145,8 @@ void main() {
     await t.scrollUntilVisible(find.text(id), 200, scrollable: find.byType(Scrollable).last);
     await t.tap(find.text(id));
     await settle(t);
+    await t.tap(find.byKey(const ValueKey('blocksMenu')));
+    await t.pumpAndSettle();
     expect(find.text('Gerar blocos com IA'), findsOneWidget);
     await t.tap(find.text('Adicionar ação ou bloco'));
     await t.pumpAndSettle();
@@ -508,6 +510,8 @@ void main() {
     await settle(t);
     await t.tap(find.textContaining('onCreate').first);
     await settle(t);
+    await t.tap(find.byKey(const ValueKey('blocksMenu')));
+    await t.pumpAndSettle();
     await t.tap(find.text('Adicionar ação ou bloco'));
     await settle(t);
     await t.tap(find.text('Blocos (peças de encaixar)'));
@@ -535,6 +539,8 @@ void main() {
     await settle(t);
     await t.tap(find.textContaining('onCreate').first);
     await settle(t);
+    await t.tap(find.byKey(const ValueKey('blocksMenu')));
+    await t.pumpAndSettle();
     await t.tap(find.text('Adicionar ação ou bloco'));
     await settle(t);
     await t.tap(find.text('Blocos (peças de encaixar)'));
@@ -642,6 +648,8 @@ void main() {
     expect(sc.funcs.single.returns, '');
     expect(CodeGen.problems(p), isEmpty);
     // abriu o corpo do More Block: usa o bloco na paleta (categoria More Blocks)
+    await t.tap(find.byKey(const ValueKey('blocksMenu')));
+    await t.pumpAndSettle();
     await t.tap(find.text('Adicionar ação ou bloco'));
     await settle(t);
     await t.tap(find.text('Blocos (peças de encaixar)'));
@@ -707,6 +715,8 @@ void main() {
     await settle(t);
     expect(Storage.instance.collection.first['name'], 'meu aviso');
     // usa da coleção
+    await t.tap(find.byKey(const ValueKey('blocksMenu')));
+    await t.pumpAndSettle();
     await t.tap(find.text('Adicionar ação ou bloco'));
     await settle(t);
     await t.tap(find.text('Blocos (peças de encaixar)'));
@@ -723,6 +733,8 @@ void main() {
     expect(sc.onOpen.length, 2);
     expect(sc.onOpen.last.block!.params.first, 'guardado');
     // busca
+    await t.tap(find.byKey(const ValueKey('blocksMenu')));
+    await t.pumpAndSettle();
     await t.tap(find.text('Adicionar ação ou bloco'));
     await settle(t);
     await t.tap(find.text('Blocos (peças de encaixar)'));

@@ -2548,7 +2548,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   }
 
   /// Miniatura da tela no seletor (como no Pro): barra de status, Toolbar e um lápis para editar a tela.
-  /// Prévia real da tela (como no Sketchware Pro). Tocar nela abre "Editar <tela>"; Custom View abre direto.
+  /// Prévia real da tela (como no Sketchware Pro). Tocar nela abre "Editar" da tela; Custom View abre direto.
   Widget _screenThumb(AppScreen x, bool custom, VoidCallback onEdit, VoidCallback onOpen) {
     final cs = Theme.of(context).colorScheme;
     return InkWell(
@@ -2950,7 +2950,8 @@ class EventBlocksPage extends StatefulWidget {
 }
 
 class _EventBlocksPageState extends State<EventBlocksPage> {
-  bool _palette = true; // como no Sketchware Pro, a paleta já vem aberta à direita
+  bool _palette = true; // como no Sketchware Pro: em pé a paleta fica embaixo, deitado à direita
+  final _listKey = GlobalKey<ActionListEditorState>();
   final _drag = BlockDragController();
   final _canvasKey = GlobalKey();
   final _tc = TransformationController();
@@ -3040,62 +3041,76 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title),
+        // como no Sketchware Pro: título pequeno (a tela) e o evento embaixo
+        titleSpacing: 0,
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(widget.screen.activity, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
+          Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ]),
         actions: [
           SaveAction(project: widget.project),
           IconButton(tooltip: 'Ver código dos blocos', icon: const Icon(Icons.code), onPressed: _code),
           IconButton(tooltip: 'Desfazer', icon: const Icon(Icons.undo), onPressed: _undo.isEmpty ? null : () => _restore(_undo, _redo)),
           IconButton(tooltip: 'Refazer', icon: const Icon(Icons.redo), onPressed: _redo.isEmpty ? null : () => _restore(_redo, _undo)),
           IconButton(tooltip: 'Minha coleção de blocos', icon: const Icon(Icons.bookmark_border), onPressed: _collection),
+          PopupMenuButton<String>(
+            key: const ValueKey('blocksMenu'),
+            tooltip: 'Mais',
+            onSelected: (v) => v == 'add' ? _listKey.currentState?.add() : _listKey.currentState?.generateAi(),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'add', child: ListTile(leading: Icon(Icons.add), title: Text('Adicionar ação ou bloco'))),
+              PopupMenuItem(value: 'ai', child: ListTile(leading: Icon(Icons.auto_awesome), title: Text('Gerar blocos com IA'))),
+            ],
+          ),
         ],
       ),
       body: BlockDragScope(
         controller: _drag,
         child: LayoutBuilder(
           builder: (ctx, box) {
-            // paleta à direita, a altura toda (como no LogicEditor do Sketchware Pro)
-            final pw = (box.maxWidth * 0.5).clamp(200.0, 400.0);
+            // como no LogicEditor do Sketchware Pro: em pé a paleta fica embaixo (240 dp, largura toda);
+            // deitado fica à direita (320 dp, altura toda). O botão abre e fecha.
+            final portrait = box.maxHeight >= box.maxWidth;
+            final palette = Material(
+              elevation: 16,
+              color: Theme.of(ctx).colorScheme.surfaceContainer,
+              child: BlockPalette(
+                screen: widget.screen,
+                project: widget.project,
+                args: _args,
+                docked: true,
+                side: true,
+                onPick: (b) => addPicked(context, widget.project, widget.screen, widget.actions, b, _changed, args: _args),
+                onEditCollection: _collection,
+                onVarsChanged: _changed,
+              ),
+            );
+            final fab = FloatingActionButton.small(
+              key: const ValueKey('paletteFab'),
+              heroTag: 'blocksPalette',
+              tooltip: _palette ? 'Fechar blocos' : 'Blocos',
+              onPressed: () => setState(() => _palette = !_palette),
+              child: Icon(_palette ? (portrait ? Icons.expand_more : Icons.chevron_right) : Icons.extension),
+            );
+            final canvas = Stack(children: [_canvas(), Positioned(right: 12, bottom: 12, child: fab)]);
             return Column(
               children: [
                 Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: Stack(
+                  child: portrait
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _canvas(),
-                            Positioned(
-                              right: 12,
-                              bottom: 12,
-                              child: FloatingActionButton.small(
-                                key: const ValueKey('paletteFab'),
-                                heroTag: 'blocksPalette',
-                                tooltip: _palette ? 'Fechar blocos' : 'Blocos',
-                                onPressed: () => setState(() => _palette = !_palette),
-                                child: Icon(_palette ? Icons.chevron_right : Icons.extension),
-                              ),
-                            ),
+                            Expanded(child: canvas),
+                            if (_palette) SizedBox(height: 240.0.clamp(0.0, box.maxHeight * 0.5), child: palette),
+                          ],
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: canvas),
+                            if (_palette) SizedBox(width: 320.0.clamp(0.0, box.maxWidth * 0.6), child: palette),
                           ],
                         ),
-                      ),
-                      if (_palette)
-                        Container(
-                          width: pw,
-                          decoration: BoxDecoration(border: Border(left: BorderSide(color: Theme.of(ctx).colorScheme.outlineVariant))),
-                          child: BlockPalette(
-                            screen: widget.screen,
-                            project: widget.project,
-                            args: _args,
-                            docked: true,
-                            side: true,
-                            onPick: (b) => addPicked(context, widget.project, widget.screen, widget.actions, b, _changed, args: _args),
-                            onEditCollection: _collection,
-                            onVarsChanged: _changed,
-                          ),
-                        ),
-                    ],
-                  ),
                 ),
                 if (_drag.active != null || _drag.reporter != null) _trash(),
               ],
@@ -3143,6 +3158,7 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
                       if (widget.inItem)
                         const Text('Use {item} nas ações fáceis, ou o argumento "position" nos blocos.', style: TextStyle(fontSize: 12)),
                       ActionListEditor(
+                        key: _listKey,
                         project: widget.project,
                         screen: widget.screen,
                         actions: widget.actions,
@@ -3150,6 +3166,7 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
                         args: widget.args,
                         eventName: widget.title,
                         onChanged: _changed,
+                        clean: true,
                       ),
                     ],
                   ),
