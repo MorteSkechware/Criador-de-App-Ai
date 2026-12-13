@@ -6,10 +6,12 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../models/widget_collection.dart';
+import 'collection_manager_page.dart';
 import '../services/project_translator.dart';
 import '../services/ai_service.dart';
 import '../services/codegen.dart';
 import '../services/storage.dart';
+import '../widgets/res_files_page.dart';
 import '../widgets/save_action.dart';
 import '../widgets/action_list.dart';
 import '../widgets/block_drag.dart';
@@ -2791,6 +2793,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             ),
             item(Icons.font_download_outlined, 'Gerenciador de fontes', 'Importar fontes diferentes', () => _push(FontsPage(project: p))),
             item(Icons.coffee_outlined, 'Gerenciador Java', 'Importar arquivos Java', () => _push(JavaFilesPage(project: p))),
+            item(Icons.folder_outlined, 'Gerenciador de recursos', 'Arquivos XML de res/ (drawable, anim, menu…)', () => _push(ResFilesPage(project: p)),
+                key: const ValueKey('drawerRes')),
+            item(Icons.folder_special_outlined, 'Editor de recursos', 'strings, cores e estilos (values/)', () => _push(ResFilesPage(project: p, valuesOnly: true))),
             item(Icons.folder_zip_outlined, 'Gerenciador de assets', 'Arquivos extras do app', () => _push(AssetsPage(project: p))),
             item(Icons.verified_user_outlined, 'Gerenciador de permissões', 'Permissões do app', () => _push(PermissionsPage(project: p))),
             item(Icons.description_outlined, 'AndroidManifest', 'Editar o AndroidManifest', () => _push(ManifestPage(project: p))),
@@ -2803,7 +2808,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             item(Icons.code, 'Mostrar código-fonte', 'Ver os arquivos Java e XML', () async => showScreenSource(context, p, s)),
             item(Icons.data_object, 'Editor XML direto', 'Editar o layout desta tela em XML', _xmlEditor),
             item(Icons.error_outline, 'Último erro de compilação', 'Ver o erro do último build', () async => _lastError()),
-            item(Icons.bookmark_outline, 'Gerenciador de coleção', 'Minhas coleções salvas', _importMoreBlock),
+            item(Icons.bookmark_outline, 'Collection Manager', 'Imagens, sons, fontes, widgets, blocos e More Blocks guardados',
+                () => _push(CollectionManagerPage(project: p, screen: s)), key: const ValueKey('drawerCollection')),
             header('Criador de Apps IA'),
             item(Icons.auto_fix_high, 'Assistente IA do projeto', 'Arrumar, ajustar, criar blocos, testar', () async => _assistant()),
             item(Icons.auto_awesome, 'Melhorar esta tela com IA', 'A IA refaz só esta tela', () async => _ai()),

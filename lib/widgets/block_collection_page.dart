@@ -8,7 +8,8 @@ import 'blocks_ui.dart';
 /// "Minha coleção de blocos": grupos de blocos guardados com os comandos,
 /// que o usuário abre, edita à mão, renomeia ou apaga. Vale para todos os projetos.
 class BlockCollectionPage extends StatefulWidget {
-  const BlockCollectionPage({super.key, required this.project, required this.screen});
+  const BlockCollectionPage({super.key, required this.project, required this.screen, this.showAppBar = true});
+  final bool showAppBar;
   final AppProject project;
   final AppScreen screen;
 
@@ -53,7 +54,7 @@ class _BlockCollectionPageState extends State<BlockCollectionPage> {
   Widget build(BuildContext context) {
     final coll = _st.collection;
     return Scaffold(
-      appBar: AppBar(title: const Text('Minha coleção de blocos')),
+      appBar: widget.showAppBar ? AppBar(title: const Text('Minha coleção de blocos')) : null,
       floatingActionButton: FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add), label: const Text('Novo grupo')),
       body: coll.isEmpty
           ? const Padding(
