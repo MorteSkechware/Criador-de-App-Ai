@@ -1,5 +1,6 @@
 import '../models/app_project.dart';
 import '../models/blocks.dart';
+import 'block_java.dart';
 import 'codegen.dart';
 
 /// Deixa o app que a IA criou inteiro e funcionando: toda tela que um botão abre existe,
@@ -162,6 +163,84 @@ class AiAppBuilder {
       fixComps(s);
     }
     p.link();
+    notes.addAll(repairBlocks(p));
+    return notes;
+  }
+
+  static const _textWidgets = {CompType.text, CompType.input, CompType.button};
+
+  /// Conserta enganos comuns da IA nos blocos (também vale para projetos importados feitos por ela):
+  /// "definir variável" num campo de texto vira setText, e lista e posição trocadas de lugar
+  /// (ex.: remover posição [lista] de (pos)) voltam para a ordem certa.
+  static List<String> repairBlocks(AppProject p) {
+    final notes = <String>[];
+    for (final s in [...p.screens, ...p.customViews]) {
+      final vars = {for (final v in s.vars) v.name};
+      final textIds = {for (final c in s.all) if (_textWidgets.contains(c.type)) c.id};
+      final lists = BlockJava.options(p, s, 'list').toSet();
+      void fix(Block b) {
+        if (b.op == 'setVarString' && b.params.length == 2) {
+          final t = b.params[0];
+          if (t is String && !vars.contains(t) && textIds.contains(t)) {
+            b.op = 'setText';
+            notes.add('${s.name}: "definir $t" virou "mudar texto de $t" ($t é um widget, não variável).');
+          }
+        }
+        final kinds = findBlockDef(b.op)?.params ?? const <String>[];
+        if (kinds.length != b.params.length) return;
+        for (var j = 0; j < kinds.length; j++) {
+          if (!kinds[j].startsWith('m.list')) continue;
+          final lv = b.params[j];
+          if (lv is String && lists.contains(lv)) continue;
+          for (var i = 0; i < kinds.length; i++) {
+            final x = b.params[i];
+            if (kinds[i] == 'd' && x is String && lists.contains(x)) {
+              b.params[i] = lv;
+              b.params[j] = x;
+              notes.add('${s.name}: bloco ${b.op} com lista e posição trocadas foi arrumado.');
+              break;
+            }
+          }
+        }
+      }
+
+      void walkActions(List<AppAction> l) {
+        for (final a in l) {
+          if (a.block != null) _walk(a.block!, fix);
+          walkActions(a.then);
+          walkActions(a.otherwise);
+        }
+      }
+
+      walkActions(s.onOpen);
+      walkActions(s.onFab);
+      for (final f in s.funcs) {
+        walkActions(f.actions);
+      }
+      for (final l in s.activityEvents.values) {
+        walkActions(l);
+      }
+      for (final m in s.drawerEvents.values) {
+        for (final l in m.values) {
+          walkActions(l);
+        }
+      }
+      for (final c in s.all) {
+        for (final l in c.events.values) {
+          walkActions(l);
+        }
+        for (final m in c.includeEvents.values) {
+          for (final l in m.values) {
+            walkActions(l);
+          }
+        }
+      }
+      for (final v in s.vars) {
+        for (final l in v.events.values) {
+          walkActions(l);
+        }
+      }
+    }
     return notes;
   }
 }

@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:path/path.dart' as pth;
 import 'package:pointycastle/export.dart';
 
+import 'ai_app_builder.dart';
 import 'codegen.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
@@ -610,6 +611,8 @@ class SketchwareImport {
       }
     }
     if (p.customViews.isNotEmpty) notes.add('${p.customViews.length} Custom View(s) importada(s) (layouts extras).');
+    p.link();
+    notes.addAll(AiAppBuilder.repairBlocks(p));
     return SwImportResult(p, notes);
   }
 
