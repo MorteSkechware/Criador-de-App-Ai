@@ -1,3 +1,4 @@
+import 'ai_memory.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -432,7 +433,7 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
   static Map<String, dynamic> debugSchema(AiTask t) => _schema(t);
 
   String _rules(AiTask t) => switch (t) {
-        AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules\n${AiExamples.forPrompt}',
+        AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
         AiTask.editScreen => '$_model\n'
             'Devolva a tela inteira já melhorada conforme o pedido (mesmo name), mantendo o que já funciona. '
             'summary: o que mudou.',
@@ -447,7 +448,7 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
             'Monte os blocos (em ordem) que fazem o pedido no evento indicado no contexto. Prefira os blocos existentes; '
             'se faltar algum, crie em newBlocks (mesmas regras de bloco novo) e use pelo name. '
             'Variáveis/componentes não visuais que precisar e não existirem: crie em newVars. summary: o que os blocos fazem.',
-        AiTask.assistant => '$_assistantRules\n${AiExamples.forPrompt}',
+        AiTask.assistant => '$_assistantRules\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
         AiTask.missingBlocks => '$_newBlockRules\n'
             'O projeto usa blocos que este app ainda não conhece (vieram do Sketchware ou de outra versão). '
             'O contexto lista cada um: name (use EXATAMENTE este name), spec (use EXATAMENTE este texto, com os mesmos '
@@ -803,6 +804,8 @@ $_newBlockRules''';
     }
     issues.addAll(AiAppBuilder.complete(p));
     issues.addAll(AiAppBuilder.sanitize(p));
+    // a IA aprende com os próprios enganos que o Criador consertou
+    unawaited(AiMemory.instance.learnFromNotes(issues));
     return p;
   }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../services/ai_memory.dart';
 import '../services/missing_blocks.dart';
 import '../widgets/my_blocks.dart';
 import 'package:file_picker/file_picker.dart';
@@ -99,6 +100,7 @@ class _BuildScreenState extends State<BuildScreen> {
       if (p.versionCode < 1) p.versionCode = 1;
       await Storage.instance.save(p);
       BuildScreen.lastErrors.remove(p.id);
+      unawaited(AiMemory.instance.learnSuccess(p)); // a IA aprende como foi montado um app que compila
       if (Storage.instance.installAfterBuild && mounted) unawaited(_install());
     } on PlatformException catch (e) {
       setState(() => _error = '${e.message ?? e.code}${e.details == null ? '' : '\n${e.details}'}');

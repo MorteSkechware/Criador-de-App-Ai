@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'ai_memory.dart';
 import 'dart:convert';
 
 import '../models/app_project.dart';
@@ -159,6 +161,9 @@ class AiAssistant {
     }
     // telas que os botões abrem e variáveis Intent que faltaram
     final added = perm.screens ? AiAppBuilder.complete(q, reportIdle: false) : const <String>[];
+    // conserta enganos comuns nos blocos (e a IA aprende com eles)
+    final repaired = AiAppBuilder.repairBlocks(q);
+    unawaited(AiMemory.instance.learnFromNotes(repaired));
     // fotos fictícias dos cards (o desenho entra já; a foto de exemplo vem depois, em ask)
     final pics = SampleImage.listFrom(r['images']).where((x) => !p.images.containsKey(x.name)).toList();
     final picsAdded = SampleImages.addPlaceholders(q, pics) > 0;
@@ -171,7 +176,7 @@ class AiAssistant {
     return AiProposal(
       diagnosis: [...(r['diagnosis'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty)],
       summary: '${r['summary'] ?? ''}'.trim(),
-      changes: [...(r['changes'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty), ...added],
+      changes: [...(r['changes'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty), ...added, ...repaired],
       project: q,
       diff: [...diff(p, q), if (picsAdded) 'Imagens de exemplo: ${pics.map((x) => x.name).join(', ')}'],
       problems: problems,

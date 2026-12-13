@@ -4,6 +4,7 @@ import '../models/app_project.dart';
 import '../services/storage.dart';
 import '../widgets/block_translation_page.dart';
 import '../widgets/sw_design.dart';
+import 'ai_memory_page.dart';
 import 'ai_settings_screen.dart';
 import 'signing_screen.dart';
 
@@ -47,6 +48,13 @@ class SettingsScreen extends StatelessWidget {
                 () => go(const SigningScreen()),
               ),
               item('set:ai', Icons.auto_awesome_outlined, 'IA', 'Chave de API e como a IA ajuda', () => go(const AiSettingsScreen())),
+              item(
+                'set:aiMemory',
+                Icons.psychology_outlined,
+                'Memória da IA',
+                'O que a IA aprendeu a cada app, conserto e build',
+                () => go(const AiMemoryPage()),
+              ),
             ],
           ),
           SwSettingsGroup(

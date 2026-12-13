@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/app_project.dart';
 import '../screens/ai_settings_screen.dart';
+import '../services/ai_memory.dart';
 import '../services/ai_assistant.dart';
 import '../services/ai_service.dart';
 import '../services/apk_builder.dart';
@@ -119,7 +120,13 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     return _cache;
   }
 
+  /// A IA aprende: conserto de erro de build aplicado vira lição.
+  Future<void> _learn(AiProposal r) async {
+    if (widget.buildLog != null) await AiMemory.instance.learnFix(widget.buildLog!, r.summary);
+  }
+
   Future<void> _apply(AiAssistantResult how) async {
+    await _learn(_r!);
     AiAssistant.apply(widget.project, _r!);
     await Storage.instance.changed(widget.project);
     if (mounted) Navigator.pop(context, how);
@@ -128,6 +135,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   /// Aplica e continua na conversa para pedir mais coisas ao mesmo app.
   Future<void> _applyAndContinue() async {
     final r = _r!;
+    await _learn(r);
     AiAssistant.apply(widget.project, r);
     await Storage.instance.changed(widget.project);
     if (!mounted) return;
