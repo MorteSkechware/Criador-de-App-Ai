@@ -497,7 +497,8 @@ class _NewAppSheetState extends State<_NewAppSheet> {
   final _verCode = TextEditingController(text: '1');
   bool _pkgEdited = false;
   int _color = 0xFF3F51B5;
-  AppTemplate _tpl = appTemplates.first;
+  // sempre em branco, como no Sketchware Pro
+  final AppTemplate _tpl = appTemplates.first;
   String? _err;
 
   static const _colors = [
@@ -616,18 +617,7 @@ class _NewAppSheetState extends State<_NewAppSheet> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    const Text('Começar com:'),
-                    RadioGroup<AppTemplate>(
-                      groupValue: _tpl,
-                      onChanged: (v) => setState(() => _tpl = v!),
-                      child: Column(
-                        children: [
-                          for (final t in appTemplates)
-                            RadioListTile<AppTemplate>(dense: true, value: t, title: Text(t.title), subtitle: Text(t.description)),
-                        ],
-                      ),
-                    ),
+                    // sem apps prontos: o projeto começa em branco (você monta ou pede à IA)
                   ],
                 ),
               ),

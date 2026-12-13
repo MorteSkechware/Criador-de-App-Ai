@@ -116,8 +116,8 @@ void main() {
 
     await t.tap(find.text('Novo projeto'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Contador'));
-    await t.pump();
+    // sem apps prontos na hora de criar: só o projeto em branco
+    expect(find.text('Começar com:'), findsNothing);
     await t.tap(find.text('Criar'));
     await settle(t);
     // como no Sketchware Pro: o projeto novo abre direto no editor (View / Evento / Componente)
