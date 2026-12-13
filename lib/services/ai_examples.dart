@@ -39,6 +39,10 @@ LIÇÕES DE APPS DE FERRAMENTA FEITOS NO CRIADOR (gerador/leitor de token):
 - Decodificar JWT/Base64: separe por "." e decodifique cada parte com android.util.Base64.decode(parte,
   Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING) dentro de try/catch; mostre "--- Parte N ---" e o texto UTF-8.
   Token aleatório (sem pontos e sem Base64) NÃO tem texto escondido: diga "não é um JWT" em vez de mostrar lixo.
+- Formatar JSON: bloco de código com try { String t = campo.trim(); resultado = t.startsWith("[") ?
+  new org.json.JSONArray(t).toString(2) : new org.json.JSONObject(t).toString(2); } catch (Exception e) { "JSON inválido" }.
+- NUNCA deixe o "então" vazio: se o botão confere o campo (ifElse not(stringEquals(trim(...), ""))), o "então" precisa
+  ter a ação de verdade (decodificar, formatar, traduzir, pedir na internet) e mostrar o resultado com setText.
 - Ler JSON digitado: tryCatch com strToMap(getText(campo), mapa); no catch, doToast("JSON inválido").
 - Histórico: cada resultado vira mapa (mapCreateNew/mapPut) somado à lista (addMapToList), salvo com
   fileSetData(dados, chave, =listMapToStr(lista)); tela "historico" separada (intentSetScreen + startActivity) com recycler,

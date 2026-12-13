@@ -73,6 +73,18 @@ class AiAppBuilder {
       for (final c in s.all) {
         if (const {CompType.button, CompType.materialButton}.contains(c.type) && (c.events[EventType.click]?.isEmpty ?? true)) {
           notes.add('${s.name}: o botão "${c.text.isEmpty ? c.id : c.text}" ainda não faz nada.');
+        } else if (const {CompType.button, CompType.materialButton}.contains(c.type)) {
+          var hollow = false;
+          void look(List<AppAction> l) {
+            for (final a in l) {
+              final b = a.block;
+              if (b != null) _walk(b, (x) => hollow |= (x.op == 'if' || x.op == 'ifElse') && x.sub1.isEmpty);
+              look(a.then);
+            }
+          }
+
+          look(c.events[EventType.click]!);
+          if (hollow) notes.add('${s.name}: o botão "${c.text.isEmpty ? c.id : c.text}" só confere o campo; falta a ação no "então".');
         }
       }
     }

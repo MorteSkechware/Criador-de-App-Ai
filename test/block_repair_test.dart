@@ -36,4 +36,15 @@ void main() {
     expect(java, contains('api.startRequestNetwork(metodo, "https://x"'));
     expect(java, contains('api.startRequestNetwork(RequestNetworkController.POST, "https://x"'));
   });
+
+  test('botão que só confere o campo e não faz nada vira aviso', () {
+    final p = AppProject(id: 'h', name: 'Oco', packageName: 'com.teste.oco');
+    final s = p.screens.first;
+    s.components.add(AppComponent(id: 'btn', type: CompType.button, text: 'Decodificar', events: {
+      EventType.click: [
+        AppAction.ofBlock(Block(op: 'ifElse', params: [true], sub2: [AppAction.ofBlock(Block(op: 'doToast', params: ['vazio']))])),
+      ],
+    }));
+    expect(AiAppBuilder.complete(p).join('\n'), contains('só confere o campo'));
+  });
 }
