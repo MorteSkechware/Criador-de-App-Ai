@@ -353,6 +353,22 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
 
   bool _dragging = false;
 
+  /// Sobe (-1) ou desce (+1) o widget dentro do mesmo layout (setinhas do painel, como no Sketchware Pro).
+  void _shift(AppComponent c, int delta) {
+    final list = s.listOf(c);
+    if (list == null) return;
+    final i = list.indexOf(c);
+    final j = i + delta;
+    if (j < 0 || j >= list.length) return;
+    setState(() {
+      list
+        ..removeAt(i)
+        ..insert(j, c);
+      _selected = c.id;
+    });
+    _save();
+  }
+
   void _move(AppComponent c, List<AppComponent> into, int at) {
     final from = s.listOf(c);
     if (from == null) return;
@@ -1387,47 +1403,48 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     _save();
   }
 
+  /// Cartão de propriedade igual ao property_grid_item do Sketchware Pro (80×80, ícone 24, título 11 sp).
   Widget _propCard(IconData icon, String label, String value, VoidCallback onTap, {bool accent = false, Key? key}) {
     final cs = Theme.of(context).colorScheme;
+    final fg = accent ? cs.onPrimaryContainer : cs.onSurface;
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.all(4),
       child: Material(
         color: accent ? cs.primaryContainer : cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
           key: key,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           onTap: onTap,
           child: SizedBox(
-            width: 84,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 20, color: accent ? cs.onPrimaryContainer : cs.onSurface),
-                  const SizedBox(height: 2),
-                  Text(
+            width: 80,
+            height: 80,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 24, color: fg),
+                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
                     label,
                     textAlign: TextAlign.center,
-                    maxLines: 2,
+                    maxLines: value.isEmpty ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      height: 1.1,
-                      fontWeight: FontWeight.w600,
-                      color: accent ? cs.onPrimaryContainer : cs.onSurface,
-                    ),
+                    style: TextStyle(fontSize: 11, height: 1.15, color: fg),
                   ),
-                  if (value.isNotEmpty)
-                    Text(
+                ),
+                if (value.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
                       value.split('\n').first,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 9.5, color: cs.onSurfaceVariant),
+                      style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -1435,7 +1452,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     );
   }
 
-  /// "See All": todas as propriedades numa grade.
+  /// "Ver tudo": todas as propriedades em lista, como a tela de propriedades do Sketchware Pro
+  /// (property_input_item: ícone à esquerda, nome 16 sp e valor 14 sp).
   Future<void> _seeAll(AppComponent c) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -1443,24 +1461,65 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       isScrollControlled: true,
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.6,
-        maxChildSize: 0.92,
+        initialChildSize: 0.7,
+        maxChildSize: 0.95,
         builder: (ctx, sc) => StatefulBuilder(
           builder: (ctx, set) {
+            final cs = Theme.of(ctx).colorScheme;
             final tiles = _propTiles(c);
-            return GridView.extent(
+            return SingleChildScrollView(
+              key: const ValueKey('seeAllList'),
               controller: sc,
-              maxCrossAxisExtent: 100,
-              padding: const EdgeInsets.fromLTRB(12, 0, 4, 16),
-              mainAxisSpacing: 8,
-              childAspectRatio: 1.05,
-              children: [
-                for (final (icon, label, value, onTap) in tiles)
-                  _propCard(icon, label, value, () async {
-                    await _runProp(label, onTap, icon);
-                    set(() {});
-                  }),
-              ],
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Text('${c.id} · ${c.type.androidClass}', style: Theme.of(ctx).textTheme.titleMedium),
+                  ),
+                  for (final (icon, label, value, onTap) in tiles)
+                    InkWell(
+                      onTap: () async {
+                        await _runProp(label, onTap, icon);
+                        set(() {});
+                      },
+                      child: SizedBox(
+                        height: 60,
+                        child: Row(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: Icon(icon, size: 24, color: cs.onSurfaceVariant),
+                            ),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 16, color: cs.onSurface),
+                                  ),
+                                  if (value.isNotEmpty)
+                                    Text(
+                                      value.split('\n').first,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             );
           },
         ),
@@ -1505,6 +1564,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     } else {
       cards = [
         for (final (icon, label, value, onTap) in shown) _propCard(icon, label, value, () => _runProp(label, onTap, icon)),
+        if (_propTab == 0) _propCard(Icons.copy, 'Duplicar', '', () => _duplicate(c), key: const ValueKey('propDuplicate')),
         if (shown.isEmpty)
           Center(
             child: Text('As propriedades que você usar aparecem aqui.', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
@@ -1554,11 +1614,20 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                     ),
                   ),
                 ),
+                // como no Sketchware Pro: subir, descer, excluir e salvar
                 IconButton(
-                  tooltip: 'Duplicar',
+                  key: const ValueKey('propUp'),
+                  tooltip: 'Subir',
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.copy, size: 20),
-                  onPressed: () => _duplicate(c),
+                  icon: const Icon(Icons.arrow_upward, size: 20),
+                  onPressed: () => _shift(c, -1),
+                ),
+                IconButton(
+                  key: const ValueKey('propDown'),
+                  tooltip: 'Descer',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.arrow_downward, size: 20),
+                  onPressed: () => _shift(c, 1),
                 ),
                 IconButton(
                   tooltip: 'Excluir',
@@ -1590,20 +1659,20 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             child: Row(children: [tab(0, 'Básico'), tab(1, 'Recentes'), tab(2, 'Eventos')]),
           ),
           SizedBox(
-            height: 92,
+            height: 96,
             child: Row(
               children: [
                 Expanded(
                   child: ListView(
                     key: const ValueKey('propList'),
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(10, 4, 4, 8),
+                    padding: const EdgeInsets.fromLTRB(5, 2, 0, 6),
                     children: cards,
                   ),
                 ),
                 if (_propTab != 2)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(0, 4, 10, 8),
+                    padding: const EdgeInsets.fromLTRB(0, 2, 5, 6),
                     child: _propCard(Icons.more_horiz, 'Ver tudo', '', () => _seeAll(c), accent: true, key: const ValueKey('seeAll')),
                   ),
               ],

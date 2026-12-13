@@ -422,6 +422,8 @@ void main() {
     // Ver tudo → Rotação
     await t.tap(find.byKey(const ValueKey('seeAll')));
     await settle(t);
+    await t.ensureVisible(find.text('Rotação').last);
+    await settle(t);
     await t.tap(find.text('Rotação').last);
     await settle(t);
     await t.enterText(find.byKey(const ValueKey('numField')), '15');

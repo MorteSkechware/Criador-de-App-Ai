@@ -56,12 +56,12 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('seeAll')));
       await t.pumpAndSettle();
-      await t.drag(find.byType(GridView), const Offset(0, -600));
+      await t.drag(find.byKey(const ValueKey('seeAllList')), const Offset(0, -600));
       await t.pumpAndSettle();
       final sheet = obs.routes.last;
-      final n = find.descendant(of: find.byType(GridView), matching: find.byType(InkWell)).evaluate().length;
+      final n = find.descendant(of: find.byKey(const ValueKey('seeAllList')), matching: find.byType(InkWell)).evaluate().length;
       for (var i = 0; i < n; i++) {
-        final card = find.descendant(of: find.byType(GridView), matching: find.byType(InkWell)).at(i);
+        final card = find.descendant(of: find.byKey(const ValueKey('seeAllList')), matching: find.byType(InkWell)).at(i);
         final label = (find.descendant(of: card, matching: find.byType(Text)).evaluate().first.widget as Text).data ?? '';
         // estes mudam o componente (ou abrem uma página): não são balões
         if (const {'Excluir', 'Duplicar', 'Avançado'}.contains(label)) continue;
