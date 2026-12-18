@@ -36,6 +36,124 @@ class AiAppBuilder {
     return p.screen(v) ?? p.screen(n) ?? p.screens.where((s) => s.activity == v).firstOrNull;
   }
 
+  /// Classes que o código Java costuma usar e que não estão nos imports padrão da Activity
+  /// (android.app/content/graphics/net/os/text/view/webkit/widget, java.util/io/text, org.json…).
+  static const autoImportClasses = <String, String>{
+    'Executors': 'java.util.concurrent.Executors',
+    'ExecutorService': 'java.util.concurrent.ExecutorService',
+    'TimeUnit': 'java.util.concurrent.TimeUnit',
+    'Callable': 'java.util.concurrent.Callable',
+    'ConcurrentHashMap': 'java.util.concurrent.ConcurrentHashMap',
+    'AtomicInteger': 'java.util.concurrent.atomic.AtomicInteger',
+    'AtomicBoolean': 'java.util.concurrent.atomic.AtomicBoolean',
+    'URL': 'java.net.URL',
+    'HttpURLConnection': 'java.net.HttpURLConnection',
+    'URLEncoder': 'java.net.URLEncoder',
+    'URLDecoder': 'java.net.URLDecoder',
+    'InetAddress': 'java.net.InetAddress',
+    'HttpsURLConnection': 'javax.net.ssl.HttpsURLConnection',
+    'MessageDigest': 'java.security.MessageDigest',
+    'SecureRandom': 'java.security.SecureRandom',
+    'BigDecimal': 'java.math.BigDecimal',
+    'BigInteger': 'java.math.BigInteger',
+    'RoundingMode': 'java.math.RoundingMode',
+    'StandardCharsets': 'java.nio.charset.StandardCharsets',
+    'InputMethodManager': 'android.view.inputmethod.InputMethodManager',
+    'EditorInfo': 'android.view.inputmethod.EditorInfo',
+    'MediaStore': 'android.provider.MediaStore',
+    'PackageManager': 'android.content.pm.PackageManager',
+    'PackageInfo': 'android.content.pm.PackageInfo',
+    'ApplicationInfo': 'android.content.pm.ApplicationInfo',
+    'WifiManager': 'android.net.wifi.WifiManager',
+    'MediaRecorder': 'android.media.MediaRecorder',
+    'ToneGenerator': 'android.media.ToneGenerator',
+    'RingtoneManager': 'android.media.RingtoneManager',
+    'MediaMetadataRetriever': 'android.media.MediaMetadataRetriever',
+    'AudioAttributes': 'android.media.AudioAttributes',
+    'CameraManager': 'android.hardware.camera2.CameraManager',
+    'SensorManager': 'android.hardware.SensorManager',
+    'SensorEvent': 'android.hardware.SensorEvent',
+    'SensorEventListener': 'android.hardware.SensorEventListener',
+    'LocationManager': 'android.location.LocationManager',
+    'LocationListener': 'android.location.LocationListener',
+    'Geocoder': 'android.location.Geocoder',
+    'TelephonyManager': 'android.telephony.TelephonyManager',
+    'SmsManager': 'android.telephony.SmsManager',
+    'BluetoothAdapter': 'android.bluetooth.BluetoothAdapter',
+    'BluetoothDevice': 'android.bluetooth.BluetoothDevice',
+    'BluetoothSocket': 'android.bluetooth.BluetoothSocket',
+  };
+
+  /// Classes do AndroidX/Material: só entram quando o app usa AppCompat/Material.
+  static const autoImportAndroidx = <String, String>{
+    'ContextCompat': 'androidx.core.content.ContextCompat',
+    'ActivityCompat': 'androidx.core.app.ActivityCompat',
+    'NotificationCompat': 'androidx.core.app.NotificationCompat',
+    'Snackbar': 'com.google.android.material.snackbar.Snackbar',
+    'MaterialAlertDialogBuilder': 'com.google.android.material.dialog.MaterialAlertDialogBuilder',
+    'LinearLayoutManager': 'androidx.recyclerview.widget.LinearLayoutManager',
+    'GridLayoutManager': 'androidx.recyclerview.widget.GridLayoutManager',
+  };
+
+  /// Código Java da tela (ações Java, código direto e More Blocks) + Java dos blocos novos do projeto.
+  static String _screenJava(AppProject p, AppScreen s) => [
+        for (final c in p.customBlocks) c.java,
+        for (final a in CodeGen.actionsOf(s)) ...[
+          if (a.type == ActionType.java) a.code,
+          if (a.block case final Block b) ..._blockStrings(b),
+        ],
+      ].join('\n');
+
+  static Iterable<String> _blockStrings(Block b) sync* {
+    for (final x in b.params) {
+      if (x is String && x.contains(RegExp(r'[(.;]'))) yield x;
+      if (x is Block) yield* _blockStrings(x);
+    }
+    for (final a in [...b.sub1, ...b.sub2]) {
+      if (a.block != null) yield* _blockStrings(a.block!);
+    }
+  }
+
+  /// Põe na tela os imports que o código Java dela usa (para compilar no Criador e no Sketchware Pro).
+  static List<String> autoImports(AppProject p) {
+    final notes = <String>[];
+    final own = {for (final k in p.javaFiles.keys) k.substring(0, k.length - 5), for (final s in p.screens) s.activity};
+    final ax = CodeGen.usesAndroidx(p);
+    for (final s in p.screens) {
+      final code = _screenJava(p, s);
+      if (code.trim().isEmpty) continue;
+      final added = <String>[];
+      for (final e in {...autoImportClasses, if (ax) ...autoImportAndroidx}.entries) {
+        if (own.contains(e.key) || s.imports.contains(e.value)) continue;
+        // usado pelo nome curto (não "java.net.URL", que já vem completo)
+        if (!RegExp(r'(?<![\w.])' + e.key + r'\b(?=\s*[.(<\[]|\s+\w)').hasMatch(code)) continue;
+        s.imports.add(e.value);
+        added.add(e.key);
+      }
+      if (added.isNotEmpty) notes.add('${s.name}: imports acrescentados para o código Java (${added.join(', ')}).');
+    }
+    return notes;
+  }
+
+  /// Manifesto e imports do app inteiro: imports das telas, permissões que o código usa e
+  /// Activities/serviços/receivers das classes Java. Devolve o que foi feito.
+  static List<String> completeManifest(AppProject p) {
+    final notes = autoImports(p);
+    final fromCode = CodeGen.permissionsFromCode(p).difference(p.permissions.toSet());
+    if (fromCode.isNotEmpty) {
+      notes.add('Permissões no manifesto pelo que o código usa: ${fromCode.map((x) => x.split('.').last).join(', ')}.');
+    }
+    final comps = CodeGen.manifestComponents(p);
+    if (comps.isNotEmpty) {
+      p.manifestApp = [p.manifestApp.trim(), comps].where((x) => x.isNotEmpty).join('\n');
+      notes.add('Manifesto: ${'android:name='.allMatches(comps).length} classe(s) Java registradas (activity/service/receiver).');
+    }
+    return notes;
+  }
+
+  /// Nome da biblioteca de fora que o código usa (null = nenhuma).
+  static String? externalLib(String code) => _externalLib.firstMatch(code)?.group(1);
+
   /// Completa o projeto. Devolve o que foi acrescentado (para mostrar ao criador).
   /// [known]: telas e listas que já existiam (o assistente só liga/preenche as novas).
   static List<String> complete(AppProject p, {bool reportIdle = true, AppProject? known}) {

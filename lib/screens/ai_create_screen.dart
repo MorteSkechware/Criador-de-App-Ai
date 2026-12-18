@@ -7,6 +7,7 @@ import '../services/codegen.dart';
 import '../services/storage.dart';
 import '../services/local_materials.dart';
 import '../services/ai_app_builder.dart';
+import '../services/ai_project_check.dart';
 import '../widgets/ai_assistant.dart';
 import '../widgets/phone_preview.dart';
 import 'ai_settings_screen.dart';
@@ -30,6 +31,13 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
   /// Usar arquivos do aparelho (Download, Documentos, Sketchware, .zip de código aberto) como material.
   bool _materials = Storage.instance.settings['aiMaterials'] == true;
   String? _status;
+
+  /// Tipo de projeto (APK do Criador ou Sketchware Pro) e tema Material 3: o criador escolhe.
+  AppTarget _target = AppTarget.from(Storage.instance.settings['aiTarget']);
+  bool _material3 = Storage.instance.settings['aiMaterial3'] == true;
+
+  /// Diagnóstico final do app criado (vazio = pronto para compilar/exportar).
+  List<String> _check = const [];
   List<MaterialSuggestion> _suggested = const [];
   final _chosen = <MaterialSuggestion>{};
 
@@ -72,13 +80,18 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
         if (all != null) offered = LocalMaterials.relevant(all, LocalMaterials.wantedForCreate(_desc.text), max: 25, projects: 6);
       }
       if (mounted) setState(() => _status = offered.isEmpty ? null : '${offered.length} arquivo(s) parecido(s) vão junto para a IA avaliar.');
-      final r = await AiService.instance.run(AiTask.createApp, _desc.text, context: await LocalMaterials.describe(offered));
+      final ask = '${_desc.text}\n\n${AiService.targetRules(_target, material3: _material3)}';
+      final r = await AiService.instance.run(AiTask.createApp, ask, context: await LocalMaterials.describe(offered));
       final notes = <String>[];
       final suggested = LocalMaterials.suggestions(offered, r['materials']);
       // o que a IA já usou dos materiais sugeridos fica até você decidir
-      final draft = AiService.projectFrom(r, notes: notes, keep: {for (final x in suggested) ...x.names});
+      final draft = AiService.projectFrom(r, notes: notes, keep: {for (final x in suggested) ...x.names})
+        ..target = _target
+        ..material3 = _material3;
+      final check = AiProjectCheck.run(draft);
       setState(() {
         _draft = draft;
+        _check = check;
         _summary = '${r['summary'] ?? ''}';
         _notes = notes;
         _page = 0;
@@ -141,6 +154,34 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
           title: const Text('Sugestões de arquivos da IA'),
           subtitle: const Text('A IA procura em Download, Documentos, .swb e .zip telas, blocos e recursos que servem, diz por que usar e você confirma cada um.'),
         ),
+        const SizedBox(height: 4),
+        const Text('Tipo de projeto', style: TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        SegmentedButton<AppTarget>(
+          key: const ValueKey('createTarget'),
+          segments: [for (final t in AppTarget.values) ButtonSegment(value: t, label: Text(t.label, style: const TextStyle(fontSize: 12)))],
+          selected: {_target},
+          onSelectionChanged: _busy
+              ? null
+              : (v) {
+                  setState(() => _target = v.first);
+                  Storage.instance.setSetting('aiTarget', v.first == AppTarget.apk ? null : v.first.name);
+                },
+        ),
+        Padding(padding: const EdgeInsets.only(top: 4), child: Text(_target.help, style: const TextStyle(fontSize: 12))),
+        SwitchListTile(
+          key: const ValueKey('createMaterial3'),
+          contentPadding: EdgeInsets.zero,
+          value: _material3,
+          onChanged: _busy
+              ? null
+              : (v) {
+                  setState(() => _material3 = v);
+                  Storage.instance.setSetting('aiMaterial3', v ? true : null);
+                },
+          title: const Text('Material 3'),
+          subtitle: const Text('Tema Material 3 (AppCompat ligado), igual ao do Sketchware Pro.'),
+        ),
         if (_status != null) Text(_status!, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 12),
         FilledButton.icon(
@@ -164,6 +205,25 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
               title: Text('${_notes.length} ajuste(s) feitos para o app ficar completo', style: const TextStyle(fontSize: 13)),
               children: [for (final n in _notes) ListTile(dense: true, leading: const Icon(Icons.check, size: 16), title: Text(n))],
             ),
+          Card(
+            key: const ValueKey('createCheck'),
+            color: (_check.isEmpty ? Colors.green : Colors.orange).withValues(alpha: 0.12),
+            child: ExpansionTile(
+              leading: Icon(_check.isEmpty ? Icons.verified_outlined : Icons.report_outlined),
+              title: Text(
+                _check.isEmpty
+                    ? 'Diagnóstico: nenhum erro${d.target == AppTarget.sketchware ? ' (pronto para exportar ao Sketchware Pro)' : ' (pronto para gerar o APK)'}'
+                    : 'Diagnóstico: ${_check.length} ponto(s) para arrumar',
+                style: const TextStyle(fontSize: 13),
+              ),
+              subtitle: Text(
+                '${d.target.label}${d.material3 ? ' · Material 3' : ''} · ${CodeGen.permissionsOf(d).length} permissão(ões) · '
+                '${d.customViews.length} Custom View(s) · ${d.javaFiles.length} classe(s) Java',
+                style: const TextStyle(fontSize: 12),
+              ),
+              children: [for (final n in _check) ListTile(dense: true, leading: const Icon(Icons.error_outline, size: 16), title: Text(n))],
+            ),
+          ),
           const SizedBox(height: 8),
           Text('${d.screens.length} tela(s) · ${_blockCount(d)} bloco(s) de lógica · revise antes de salvar', style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),

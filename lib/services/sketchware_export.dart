@@ -198,8 +198,10 @@ class SketchwareExport {
         images['data/files/assets/${e.key}'] = base64Decode(e.value);
       } catch (_) {}
     }
-    if (p.manifestApp.trim().isNotEmpty) {
-      images['data/Injection/androidmanifest/app_components.txt'] = Uint8List.fromList(utf8.encode(p.manifestApp.trim()));
+    // trechos do AndroidManifest Manager + Activities/serviços/receivers das classes Java (o Pro não acha sozinho)
+    final comps = [p.manifestApp.trim(), CodeGen.manifestComponents(p)].where((x) => x.isNotEmpty).join('\n');
+    if (comps.isNotEmpty) {
+      images['data/Injection/androidmanifest/app_components.txt'] = Uint8List.fromList(utf8.encode(comps));
     }
     if (p.manifestTop.trim().isNotEmpty) {
       notes.add('O trecho do manifesto "dentro de <manifest>" não tem lugar no Sketchware Pro e ficou de fora.');
@@ -232,7 +234,19 @@ class SketchwareExport {
           else
             // AppCompat e Design: o Sketchware precisa dela ligada para CardView, RecyclerView, ViewPager etc.
             // (sem ela, o aapt dá "attribute contentPadding not found").
-            '@${e.key}\n${jsonEncode({'adUnits': [], 'data': '', 'libType': e.value, 'reserved1': '', 'reserved2': '', 'reserved3': '', 'testDevices': [], 'useYn': e.key == 'compat' && _needsCompat(p) ? 'Y' : 'N'})}',
+            '@${e.key}\n${jsonEncode({
+              'adUnits': [],
+              'data': '',
+              'libType': e.value,
+              'reserved1': '',
+              'reserved2': '',
+              'reserved3': '',
+              'testDevices': [],
+              'useYn': e.key == 'compat' && _needsCompat(p) ? 'Y' : 'N',
+              // Material 3 do Sketchware Pro fica nas configurações da AppCompat
+              if (e.key == 'compat' && p.material3)
+                'configurations': {'material3': true, 'dynamic_colors': false, 'theme': p.darkTheme ? 'Dark' : 'Light'},
+            })}',
       ].join('\n');
 
   /// No Sketchware, CardView (tipo 36) e os widgets do AndroidX só compilam com AppCompat e Design ligada.
@@ -925,8 +939,14 @@ class _Screen {
         events['_${v.name}_${e.key}'] = _Chain(s).lines(e.value);
       }
     }
+    // imports da tela: evento "Import" do Sketchware Pro com um bloco customImport por linha
+    final imps = CodeGen.extraImports(p, s);
+    if (imps.isNotEmpty) {
+      evLines.add(jsonEncode({'eventName': 'Import', 'eventType': 3, 'targetId': 'Import', 'targetType': 0}));
+      events['_Import_Import'] = _Chain(s).lines([for (final i in imps) AppAction.ofBlock(Block(op: 'customImport', params: [i]))]);
+    }
     for (final e in s.activityEvents.entries) {
-      if (e.value.isEmpty) continue;
+      if (e.value.isEmpty || e.key == 'Import') continue;
       evLines.add(jsonEncode({'eventName': e.key, 'eventType': 3, 'targetId': e.key, 'targetType': 0}));
       events['_${e.key}_${e.key}'] = _Chain(s).lines(e.value);
     }

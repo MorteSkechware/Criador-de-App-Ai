@@ -487,6 +487,8 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
   var dark = p.darkTheme;
   var free = p.freeLayout;
   var compat = p.useAndroidx;
+  var m3 = p.material3;
+  var target = p.target;
   var crash = p.crashScreen;
   final fbUrl = TextEditingController(text: p.firebaseUrl);
   final fbKey = TextEditingController(text: p.firebaseApiKey);
@@ -562,6 +564,23 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
                 value: free,
                 onChanged: (v) => set(() => free = v),
               ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<AppTarget>(
+                key: const ValueKey('projectTarget'),
+                initialValue: target,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: 'Tipo de projeto', helperText: target.help, helperMaxLines: 2),
+                items: [for (final t in AppTarget.values) DropdownMenuItem(value: t, child: Text(t.label))],
+                onChanged: (v) => set(() => target = v ?? target),
+              ),
+              SwitchListTile(
+                key: const ValueKey('material3'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Material 3'),
+                subtitle: const Text('Tema Material 3, como no Library Manager do Sketchware Pro. Liga o AppCompat junto.', style: TextStyle(fontSize: 12)),
+                value: m3,
+                onChanged: (v) => set(() => m3 = v),
+              ),
               SwitchListTile(
                 key: const ValueKey('useAndroidx'),
                 contentPadding: EdgeInsets.zero,
@@ -632,6 +651,8 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
     ..darkTheme = dark
     ..freeLayout = free
     ..useAndroidx = compat
+    ..material3 = m3
+    ..target = target
     ..crashScreen = crash
     ..firebaseUrl = fbUrl.text.trim()
     ..firebaseApiKey = fbKey.text.trim()

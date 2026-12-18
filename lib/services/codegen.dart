@@ -253,6 +253,7 @@ class CodeGen {
         if (b.op == 'removePermission') perms.remove(BlockJava.fullPermission(b.params.firstOrNull));
       }
     }
+    perms.addAll(permissionsFromCode(p));
     perms.remove('');
     final b = StringBuffer()
       ..writeln('<?xml version="1.0" encoding="utf-8"?>')
@@ -297,10 +298,110 @@ class CodeGen {
         ..writeln('        </provider>');
     }
     if (p.manifestApp.trim().isNotEmpty) b.writeln(_indent(p.manifestApp, '        '));
+    final extra = manifestComponents(p);
+    if (extra.isNotEmpty) b.writeln(_indent(extra, '        '));
     b
       ..writeln('    </application>')
       ..writeln('</manifest>');
     return b.toString();
+  }
+
+  /// Todo o código Java escrito à mão no projeto (ações Java, código direto, blocos novos e classes Java).
+  static Iterable<String> javaTexts(AppProject p) sync* {
+    for (final c in p.customBlocks) {
+      yield c.java;
+    }
+    yield* p.javaFiles.values;
+    for (final s in [...p.screens, ...p.customViews]) {
+      for (final a in actionsOf(s)) {
+        if (a.type == ActionType.java) yield a.code;
+        final b = a.block;
+        if (b != null) {
+          for (final x in b.params) {
+            if (x is String && x.contains('(')) yield x;
+          }
+        }
+      }
+    }
+  }
+
+  static const _codePermissions = <String, List<String>>{
+    r'MediaStore\.ACTION_IMAGE_CAPTURE|MediaStore\.ACTION_VIDEO_CAPTURE|android\.hardware\.Camera\b|CameraManager|CameraDevice': ['android.permission.CAMERA'],
+    r'\bVibrator\b|VIBRATOR_SERVICE|VibratorManager': ['android.permission.VIBRATE'],
+    r'ConnectivityManager|NetworkInfo|NetworkCapabilities': ['android.permission.ACCESS_NETWORK_STATE'],
+    r'HttpURLConnection|HttpsURLConnection|new\s+(java\.net\.)?URL\s*\(|java\.net\.Socket|\bWebView\b': ['android.permission.INTERNET'],
+    r'WifiManager': ['android.permission.ACCESS_WIFI_STATE'],
+    r'LocationManager|FusedLocation': ['android.permission.ACCESS_FINE_LOCATION', 'android.permission.ACCESS_COARSE_LOCATION'],
+    r'MediaRecorder|AudioRecord\b|SpeechRecognizer': ['android.permission.RECORD_AUDIO'],
+    r'Environment\.getExternalStorage(Directory|PublicDirectory)|getExternalStoragePublicDirectory': [
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+    ],
+    r'NotificationManager|NotificationCompat|Notification\.Builder': ['android.permission.POST_NOTIFICATIONS'],
+    r'BluetoothAdapter|BluetoothManager': ['android.permission.BLUETOOTH', 'android.permission.BLUETOOTH_CONNECT'],
+    r'TYPE_APPLICATION_OVERLAY|Settings\.canDrawOverlays': ['android.permission.SYSTEM_ALERT_WINDOW'],
+    r'FLASH_MODE_TORCH|setTorchMode': ['android.permission.FLASHLIGHT'],
+    r'TelephonyManager': ['android.permission.READ_PHONE_STATE'],
+    r'Intent\.ACTION_CALL\b': ['android.permission.CALL_PHONE'],
+    r'SmsManager': ['android.permission.SEND_SMS'],
+    r'WakeLock|PowerManager\.(PARTIAL|FULL|SCREEN)_': ['android.permission.WAKE_LOCK'],
+    r'startForeground\s*\(': ['android.permission.FOREGROUND_SERVICE'],
+    r'ACTION_BOOT_COMPLETED': ['android.permission.RECEIVE_BOOT_COMPLETED'],
+    r'REQUEST_INSTALL_PACKAGES|ACTION_INSTALL_PACKAGE|application/vnd\.android\.package-archive': ['android.permission.REQUEST_INSTALL_PACKAGES'],
+  };
+
+  /// Permissões que o código Java do projeto precisa (o app não trava por falta delas):
+  /// as escritas no código ("android.permission.X" / Manifest.permission.X) e as das classes usadas.
+  static Set<String> permissionsFromCode(AppProject p) {
+    final out = <String>{};
+    final all = javaTexts(p).join('\n');
+    if (all.isEmpty) return out;
+    for (final m in RegExp(r'(?:android\.)?Manifest\.permission\.([A-Z][A-Z0-9_]+)').allMatches(all)) {
+      out.add('android.permission.${m[1]}');
+    }
+    for (final m in RegExp(r'"(android\.permission\.[A-Z][A-Z0-9_]+)"').allMatches(all)) {
+      out.add(m[1]!);
+    }
+    for (final e in _codePermissions.entries) {
+      if (RegExp(e.key).hasMatch(all)) out.addAll(e.value);
+    }
+    return out;
+  }
+
+  static final _classDecl = RegExp(r'\bclass\s+([A-Z]\w*)\s+extends\s+([\w.]+)');
+
+  /// Activities, serviços e receivers das classes Java do projeto que ainda não estão no manifesto
+  /// (sem a linha no manifesto, abrir uma delas trava o app).
+  static String manifestComponents(AppProject p) {
+    final b = StringBuffer();
+    final have = '${p.manifestApp}\n${p.screens.map((s) => s.activity).join('\n')}';
+    for (final e in p.javaFiles.entries) {
+      final m = _classDecl.firstMatch(e.value);
+      if (m == null || !e.value.contains(RegExp(r'public\s+(final\s+)?class\s+' + m[1]! + r'\b'))) continue;
+      final name = m[1]!;
+      final base = m[2]!.split('.').last;
+      if (RegExp(r'[".]' + name + r'"').hasMatch(have) || RegExp(r'^' + name + r'$', multiLine: true).hasMatch(have)) continue;
+      final pkg = RegExp(r'^\s*package\s+([\w.]+)\s*;', multiLine: true).firstMatch(e.value)?.group(1);
+      final full = pkg == null || pkg == p.packageName ? '.$name' : '$pkg.$name';
+      switch (base) {
+        case 'Activity' || 'AppCompatActivity' || 'FragmentActivity' || 'ComponentActivity':
+          if (base != 'Activity' && !usesAndroidx(p)) continue;
+          b.writeln('<activity android:name="$full" android:exported="false" />');
+        case 'Service' || 'IntentService' || 'JobIntentService':
+          b.writeln('<service android:name="$full" android:exported="false" />');
+        case 'BroadcastReceiver':
+          final boot = e.value.contains('BOOT_COMPLETED');
+          if (boot) {
+            b
+              ..writeln('<receiver android:name="$full" android:exported="true">')
+              ..writeln('    <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>')
+              ..writeln('</receiver>');
+          } else {
+            b.writeln('<receiver android:name="$full" android:exported="false" />');
+          }
+      }
+    }
+    return b.toString().trim();
   }
 
   /// Todas as permissões do app (automáticas + escolhidas), em ordem.
@@ -325,6 +426,7 @@ class CodeGen {
   /// O app gerado leva AppCompat/Material (AndroidX)?
   static bool usesAndroidx(AppProject p) =>
       p.useAndroidx ||
+      p.material3 ||
       p.screens.any((s) => s.drawer.isNotEmpty) ||
       [...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type.needsAndroidx));
 
@@ -332,6 +434,21 @@ class CodeGen {
   static bool hasDrawer(AppProject p, AppScreen s) => s.drawer.isNotEmpty && p.customView(s.drawer) != null;
 
   static String styles(AppProject p) {
+    if (p.material3) {
+      // Material 3 (como o Library Manager do Sketchware Pro): cores do tema a partir da cor do app
+      final parent = p.darkTheme ? 'Theme.Material3.Dark' : 'Theme.Material3.Light';
+      final on = _onColor(p.color);
+      return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+          '    <style name="AppTheme" parent="$parent">\n'
+          '        <item name="colorPrimary">${hex(p.color)}</item>\n'
+          '        <item name="colorOnPrimary">$on</item>\n'
+          '        <item name="colorPrimaryContainer">${hex(p.darkTheme ? darken(p.color) : lighten(p.color))}</item>\n'
+          '        <item name="colorPrimaryDark">${hex(darken(p.color))}</item>\n'
+          '        <item name="colorSecondary">${hex(p.color)}</item>\n'
+          '        <item name="colorAccent">${hex(p.color)}</item>\n'
+          '        <item name="android:statusBarColor">${hex(darken(p.color))}</item>\n'
+          '    </style>\n</resources>\n';
+    }
     if (usesAndroidx(p)) {
       final parent = p.darkTheme ? 'Theme.MaterialComponents' : 'Theme.MaterialComponents.Light.DarkActionBar';
       return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
@@ -1009,6 +1126,22 @@ class CodeGen {
   static int darken(int argb) {
     int ch(int shift) => (((argb >> shift) & 0xFF) * 0.8).round() << shift;
     return (argb & 0xFF000000) | ch(16) | ch(8) | ch(0);
+  }
+
+  /// Cor clara da mesma família (fundo de "container" do Material 3).
+  static int lighten(int argb) {
+    int ch(int shift) {
+      final v = (argb >> shift) & 0xFF;
+      return (v + ((255 - v) * 0.75)).round() << shift;
+    }
+
+    return 0xFF000000 | ch(16) | ch(8) | ch(0);
+  }
+
+  /// Branco ou preto, o que ler melhor por cima de [argb].
+  static String _onColor(int argb) {
+    final r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 160 ? '#FF000000' : '#FFFFFFFF';
   }
 
   /// Imagens + drawables XML do projeto (nomes que valem em @drawable/…), e "@tipo/nome" dos outros recursos XML.

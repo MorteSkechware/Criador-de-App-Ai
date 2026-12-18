@@ -389,6 +389,11 @@ class SketchwareImport {
       if (i >= 0 && RegExp(r'"useYn"\s*:\s*"Y"').hasMatch(t.substring(i, (t.indexOf('@', i + 1) < 0 ? t.length : t.indexOf('@', i + 1))))) {
         p.useAndroidx = true;
         notes.add('AppCompat e Material (AndroidX) ligados, como no projeto original.');
+        final part = t.substring(i, (t.indexOf('\n@', i + 1) < 0 ? t.length : t.indexOf('\n@', i + 1)));
+        if (RegExp(r'"material3"\s*:\s*true').hasMatch(part)) {
+          p.material3 = true;
+          notes.add('Material 3 ligado, como no projeto original.');
+        }
       }
       // Firebase do Library Manager: URL do banco (data) e chave da web (reserved2)
       final f = t.indexOf('@firebaseDB');
