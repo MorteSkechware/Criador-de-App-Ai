@@ -8,6 +8,7 @@ import '../models/blocks.dart';
 import '../models/widget_collection.dart';
 import 'collection_manager_page.dart';
 import '../services/project_translator.dart';
+import '../services/ai_blueprint.dart';
 import '../services/ai_service.dart';
 import '../services/codegen.dart';
 import '../services/storage.dart';
@@ -1979,8 +1980,13 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
         context: 'App "${p.name}". Telas existentes: $others.\nTela atual (JSON):\n${jsonEncode(s.toJson())}',
       );
       final draft = AiService.screenFrom(r['screen'] as Map)..name = s.name;
+      // gabarito: confere (e corrige, se ligado em Configurações) a tela que a IA devolveu
+      final checked = AiBlueprint.applyScreen(draft);
       if (!mounted) return;
-      final ok = await _review(draft, '${r['summary'] ?? ''}');
+      final ok = await _review(draft, [
+        '${r['summary'] ?? ''}',
+        if (checked.isNotEmpty) '${AiBlueprint.autoFix ? 'Corrigido pelo gabarito' : 'Fora do gabarito'}:\n${checked.map((x) => '• $x').join('\n')}',
+      ].where((x) => x.trim().isNotEmpty).join('\n\n'));
       if (ok == true) {
         s
           ..title = draft.title.isEmpty ? s.title : draft.title

@@ -5,6 +5,7 @@ import 'dart:convert';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
+import 'ai_blueprint.dart';
 import 'ai_service.dart';
 import 'codegen.dart';
 import 'local_materials.dart';
@@ -176,7 +177,7 @@ class AiAssistant {
     // telas que os botões abrem e variáveis Intent que faltaram
     final added = perm.screens ? AiAppBuilder.complete(q, reportIdle: false, known: p) : const <String>[];
     // conserta enganos comuns nos blocos (e a IA aprende com eles)
-    final repaired = AiAppBuilder.repairBlocks(q);
+    final repaired = [...AiAppBuilder.repairBlocks(q), ...AiBlueprint.apply(q)];
     unawaited(AiMemory.instance.learnFromNotes(repaired));
     // fotos fictícias dos cards (o desenho entra já; a foto de exemplo vem depois, em ask)
     final pics = SampleImage.listFrom(r['images']).where((x) => !p.images.containsKey(x.name)).toList();

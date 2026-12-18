@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../models/app_project.dart';
 import '../../models/blocks.dart';
+import '../../services/ai_blueprint.dart';
 import '../../services/block_java.dart';
 import '../../services/codegen.dart';
 import '../../services/missing_blocks.dart';
@@ -239,6 +240,14 @@ class SketchwareDiagnosis {
     final probs = CodeGen.problems(p).where((x) => !x.contains('código desativado na importação')).toList();
     if (probs.isNotEmpty) {
       issues.add(CompatIssue(CompatLevel.warning, '${probs.length} aviso(s) do gerador de código', probs.take(_maxExamples).toList()));
+    }
+
+    // 6) Gabarito (ids repetidos, palavras do Java, widgets dentro de widget comum…): com a correção automática
+    // ligada vira aviso, porque é corrigido ao gerar o APK
+    final gab = AiBlueprint.validate(p, fix: false).blockers;
+    if (gab.isNotEmpty) {
+      issues.add(CompatIssue(AiBlueprint.autoFix ? CompatLevel.warning : CompatLevel.blocker,
+          'Fora do gabarito${AiBlueprint.autoFix ? ' (a correção automática arruma ao gerar)' : ''}', _few(gab.map((i) => i.note))));
     }
 
     issues.sort((a, b) => b.level.index - a.level.index);
