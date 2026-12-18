@@ -1,5 +1,7 @@
+import 'androidx_attrs.dart';
 import 'bluetooth_lite.dart';
 import 'floating_menu_lite.dart';
+import 'glide_lite.dart';
 import 'firebase_lite.dart';
 import 'gson_lite.dart';
 import 'dart:convert';
@@ -107,6 +109,7 @@ class CodeGen {
       final (path, code) = javaFile(p, e.key, e.value);
       files[path] = code;
     }
+    if (usesGlideLite(files)) files['src/$pkgPath/Glide.java'] = glideLiteJava.replaceFirst('package PKG;', 'package ${p.packageName};');
     files.addAll(sketchwareSupportFiles(p.packageName, files));
     files.addAll(crashScreenFiles(p));
     // valores que o projeto já define em res/values (ex.: AppTheme, colorPrimary) valem no lugar dos gerados,
@@ -146,9 +149,17 @@ class CodeGen {
         if (e.key.startsWith('layout')) continue;
         path = path.replaceFirst(RegExp(r'\.xml$'), '_projeto.xml');
       }
-      files[path] = e.value;
+      files[path] = _mipmapRefs(e.value, files);
     }
     return files;
+  }
+
+  /// "@mipmap/x" de um recurso do projeto quando as imagens mipmap do Sketchware viraram imagens do projeto
+  /// (res/drawable…): aponta para "@drawable/x", senão o aapt2 para com "resource mipmap/x not found".
+  static String _mipmapRefs(String xml, Map<String, Object> files) {
+    if (!xml.contains('@mipmap/')) return xml;
+    bool has(String dir, String n) => files.keys.any((k) => k.startsWith('res/$dir') && k.substring(k.lastIndexOf('/') + 1).split('.').first == n);
+    return xml.replaceAllMapped(RegExp(r'@mipmap/([a-z0-9_]+)'), (m) => !has('mipmap', m[1]!) && has('drawable', m[1]!) ? '@drawable/${m[1]}' : m[0]!);
   }
 
   /// Nomes definidos nos arquivos res/values/*.xml do projeto (sem qualificador).
@@ -916,7 +927,7 @@ class CodeGen {
     for (final e in c.customAttrs.entries) {
       // o id não pode ser trocado por aqui (os blocos dependem dele)
       if (!AppComponent.validAttr.hasMatch(e.key) || e.key == 'android:id') continue;
-      if (e.key.startsWith('app:') && !images.contains('?attr')) continue; // sem AndroidX não existem
+      if (e.key.startsWith('app:') && !appAttrOk(e.key.substring(4), images)) continue; // sem AndroidX não existem
       if (!resourceOk(e.value, images)) continue; // avisado em problems()
       put(e.key, attrValue(e.value));
     }
@@ -1166,6 +1177,10 @@ class CodeGen {
       }
     }
   }
+
+  /// `app:<nome>` existe no app gerado: só com AndroidX/Material e só se a biblioteca declara o atributo
+  /// (civ_*, ticker_*… de bibliotecas que o Criador não tem quebram o aapt2; a view já virou um widget comum).
+  static bool appAttrOk(String name, Set<String> images) => images.contains('?attr') && AndroidxAttrs.has(name);
 
   /// Referência de recurso num atributo personalizado que o app gerado tem.
   static bool resourceOk(String v, Set<String> images) {
@@ -2754,29 +2769,6 @@ class _JavaScreen {
     b
       ..writeln('    }')
       ..writeln();
-    for (final f in s.funcs) {
-      if (f.problem != null) continue;
-      final (a, ty) = CodeGen.funcArgs(f);
-      _event(a, types: ty, returns: f.returns);
-      final params = [for (final (k, n) in f.params) 'final ${ScreenFunc.javaParamType(k)} _$n'];
-      b.writeln('    // More Block: ${f.spec.replaceAll('\n', ' ')}');
-      b.writeln('    public ${f.javaReturn} _${f.name}(${params.join(', ')}) {');
-      actions(b, f.actions, 8);
-      if (f.returns.isNotEmpty) b.writeln('        return ${f.defaultReturn};');
-      b
-        ..writeln('    }')
-        ..writeln();
-      _event(const {});
-    }
-    for (final c in lists) {
-      b
-        ..writeln('    private void _salvarLista_${c.id}() {')
-        ..writeln(c.saveItems
-            ? '        _prefs.edit().putString("lista_${c.id}", TextUtils.join("\\n", ${c.id}_itens)).apply();'
-            : '        // lista não é guardada no aparelho')
-        ..writeln('    }')
-        ..writeln();
-    }
     _activityResult(b);
     _event(const {});
     final drawer = CodeGen.hasDrawer(p, s);
@@ -2829,6 +2821,31 @@ class _JavaScreen {
         ..writeln('    }')
         ..writeln();
     }
+    // mesma ordem do Sketchware Pro: initializeLogic, onActivityResult, eventos da tela e só depois os More Blocks
+    // (código colado que fecha um método e abre um comentário /* … */ entre eles conta com essa ordem)
+    for (final f in s.funcs) {
+      if (f.problem != null) continue;
+      final (a, ty) = CodeGen.funcArgs(f);
+      _event(a, types: ty, returns: f.returns);
+      final params = [for (final (k, n) in f.params) 'final ${ScreenFunc.javaParamType(k)} _$n'];
+      b.writeln('    // More Block: ${f.spec.replaceAll('\n', ' ')}');
+      b.writeln('    public ${f.javaReturn} _${f.name}(${params.join(', ')}) {');
+      actions(b, f.actions, 8);
+      if (f.returns.isNotEmpty) b.writeln('        return ${f.defaultReturn};');
+      b
+        ..writeln('    }')
+        ..writeln();
+      _event(const {});
+    }
+    for (final c in lists) {
+      b
+        ..writeln('    private void _salvarLista_${c.id}() {')
+        ..writeln(c.saveItems
+            ? '        _prefs.edit().putString("lista_${c.id}", TextUtils.join("\\n", ${c.id}_itens)).apply();'
+            : '        // lista não é guardada no aparelho')
+        ..writeln('    }')
+        ..writeln();
+    }
     b.write(_helpers);
     b.write(_netHelpers);
     b.write(_moreHelpers);
@@ -2862,7 +2879,7 @@ class _JavaScreen {
         ..writeln('    }');
     }
     b.writeln('}');
-    return _androidxImports(_sketchwareHelpers(_rootField(_toolbar(b.toString()))));
+    return _androidxImports(_sketchwareHelpers(_rootField(_firebaseFields(_proRootFields(_toolbar(b.toString()))))));
   }
 
   /// Métodos auxiliares que toda Activity do Sketchware tem; o código Java colado costuma usá-los.
@@ -2945,13 +2962,129 @@ class _JavaScreen {
     'ContextCompat': 'androidx.core.content.ContextCompat',
   };
 
-  /// Põe o import das classes do AndroidX citadas pelo nome curto (só quando o app leva AndroidX).
+  /// Classes do Android/Java que o código colado do Sketchware Pro usa pelo nome curto e que não estão
+  /// nos imports fixos da tela (android.media.MediaRecorder, android.telephony.TelephonyManager…).
+  static const _androidSimple = {
+    'MediaRecorder': 'android.media.MediaRecorder',
+    'AudioRecord': 'android.media.AudioRecord',
+    'MediaMetadataRetriever': 'android.media.MediaMetadataRetriever',
+    'ThumbnailUtils': 'android.media.ThumbnailUtils',
+    'MediaScannerConnection': 'android.media.MediaScannerConnection',
+    'RingtoneManager': 'android.media.RingtoneManager',
+    'Ringtone': 'android.media.Ringtone',
+    'AudioAttributes': 'android.media.AudioAttributes',
+    'TelephonyManager': 'android.telephony.TelephonyManager',
+    'SmsManager': 'android.telephony.SmsManager',
+    'InputMethodManager': 'android.view.inputmethod.InputMethodManager',
+    'EditorInfo': 'android.view.inputmethod.EditorInfo',
+    'GradientDrawable': 'android.graphics.drawable.GradientDrawable',
+    'RippleDrawable': 'android.graphics.drawable.RippleDrawable',
+    'ColorDrawable': 'android.graphics.drawable.ColorDrawable',
+    'BitmapDrawable': 'android.graphics.drawable.BitmapDrawable',
+    'Drawable': 'android.graphics.drawable.Drawable',
+    'LayerDrawable': 'android.graphics.drawable.LayerDrawable',
+    'StateListDrawable': 'android.graphics.drawable.StateListDrawable',
+    'ColorStateList': 'android.content.res.ColorStateList',
+    'Configuration': 'android.content.res.Configuration',
+    'Settings': 'android.provider.Settings',
+    'MediaStore': 'android.provider.MediaStore',
+    'OpenableColumns': 'android.provider.OpenableColumns',
+    'DocumentsContract': 'android.provider.DocumentsContract',
+    'Animation': 'android.view.animation.Animation',
+    'AnimationUtils': 'android.view.animation.AnimationUtils',
+    'TranslateAnimation': 'android.view.animation.TranslateAnimation',
+    'AlphaAnimation': 'android.view.animation.AlphaAnimation',
+    'ScaleAnimation': 'android.view.animation.ScaleAnimation',
+    'RotateAnimation': 'android.view.animation.RotateAnimation',
+    'AnimationSet': 'android.view.animation.AnimationSet',
+    'LinearInterpolator': 'android.view.animation.LinearInterpolator',
+    'DecelerateInterpolator': 'android.view.animation.DecelerateInterpolator',
+    'AccelerateInterpolator': 'android.view.animation.AccelerateInterpolator',
+    'AccelerateDecelerateInterpolator': 'android.view.animation.AccelerateDecelerateInterpolator',
+    'OvershootInterpolator': 'android.view.animation.OvershootInterpolator',
+    'BounceInterpolator': 'android.view.animation.BounceInterpolator',
+    'ForegroundColorSpan': 'android.text.style.ForegroundColorSpan',
+    'BackgroundColorSpan': 'android.text.style.BackgroundColorSpan',
+    'StyleSpan': 'android.text.style.StyleSpan',
+    'ClickableSpan': 'android.text.style.ClickableSpan',
+    'URLSpan': 'android.text.style.URLSpan',
+    'RelativeSizeSpan': 'android.text.style.RelativeSizeSpan',
+    'UnderlineSpan': 'android.text.style.UnderlineSpan',
+    'StrikethroughSpan': 'android.text.style.StrikethroughSpan',
+    'TypefaceSpan': 'android.text.style.TypefaceSpan',
+    'LinkMovementMethod': 'android.text.method.LinkMovementMethod',
+    'ScrollingMovementMethod': 'android.text.method.ScrollingMovementMethod',
+    'PasswordTransformationMethod': 'android.text.method.PasswordTransformationMethod',
+    'HideReturnsTransformationMethod': 'android.text.method.HideReturnsTransformationMethod',
+    'Cipher': 'javax.crypto.Cipher',
+    'SecretKeySpec': 'javax.crypto.spec.SecretKeySpec',
+    'IvParameterSpec': 'javax.crypto.spec.IvParameterSpec',
+    'MessageDigest': 'java.security.MessageDigest',
+    'WifiManager': 'android.net.wifi.WifiManager',
+    'BluetoothAdapter': 'android.bluetooth.BluetoothAdapter',
+    'BluetoothDevice': 'android.bluetooth.BluetoothDevice',
+    'LocationManager': 'android.location.LocationManager',
+    'Geocoder': 'android.location.Geocoder',
+    'SensorManager': 'android.hardware.SensorManager',
+    'SensorEvent': 'android.hardware.SensorEvent',
+    'SensorEventListener': 'android.hardware.SensorEventListener',
+    'PackageManager': 'android.content.pm.PackageManager',
+    'PackageInfo': 'android.content.pm.PackageInfo',
+    'ApplicationInfo': 'android.content.pm.ApplicationInfo',
+    'ResolveInfo': 'android.content.pm.ResolveInfo',
+    'HttpURLConnection': 'java.net.HttpURLConnection',
+    'URLEncoder': 'java.net.URLEncoder',
+    'URLDecoder': 'java.net.URLDecoder',
+    'StandardCharsets': 'java.nio.charset.StandardCharsets',
+    'ExecutorService': 'java.util.concurrent.ExecutorService',
+    'Executors': 'java.util.concurrent.Executors',
+    'TimeUnit': 'java.util.concurrent.TimeUnit',
+    'AtomicInteger': 'java.util.concurrent.atomic.AtomicInteger',
+    'BigDecimal': 'java.math.BigDecimal',
+    'BigInteger': 'java.math.BigInteger',
+    'PreferenceManager': 'android.preference.PreferenceManager',
+    'ClipboardManager': 'android.content.ClipboardManager', // android.text.* também tem um (fica ambíguo)
+    'OnClickListener': 'android.view.View.OnClickListener',
+    'GLES20': 'android.opengl.GLES20',
+    'WifiInfo': 'android.net.wifi.WifiInfo',
+    'Files': 'java.nio.file.Files',
+    'Paths': 'java.nio.file.Paths',
+  };
+
+  /// Imports das classes do AndroidX citadas pelo nome curto, nos projetos que levam AndroidX.
+  static const _axSimpleExtra = {
+    'NonNull': 'androidx.annotation.NonNull',
+    'Nullable': 'androidx.annotation.Nullable',
+    'NotificationCompat': 'androidx.core.app.NotificationCompat',
+    'ActivityCompat': 'androidx.core.app.ActivityCompat',
+    'FileProvider': 'androidx.core.content.FileProvider',
+    'SwipeRefreshLayout': 'androidx.swiperefreshlayout.widget.SwipeRefreshLayout',
+    'ViewPager': 'androidx.viewpager.widget.ViewPager',
+    'TabLayout': 'com.google.android.material.tabs.TabLayout',
+    'TextInputLayout': 'com.google.android.material.textfield.TextInputLayout',
+    'TextInputEditText': 'com.google.android.material.textfield.TextInputEditText',
+    'FloatingActionButton': 'com.google.android.material.floatingactionbutton.FloatingActionButton',
+    'MaterialAlertDialogBuilder': 'com.google.android.material.dialog.MaterialAlertDialogBuilder',
+    'MaterialCardView': 'com.google.android.material.card.MaterialCardView',
+    'BottomNavigationView': 'com.google.android.material.bottomnavigation.BottomNavigationView',
+    'Chip': 'com.google.android.material.chip.Chip',
+    'ActionBarDrawerToggle': 'androidx.appcompat.app.ActionBarDrawerToggle',
+    'AppBarLayout': 'com.google.android.material.appbar.AppBarLayout',
+    'CoordinatorLayout': 'androidx.coordinatorlayout.widget.CoordinatorLayout',
+    'ChipGroup': 'com.google.android.material.chip.ChipGroup',
+  };
+
+  /// Põe o import das classes citadas pelo nome curto: Android/Java sempre; AndroidX só quando o app leva AndroidX.
   String _androidxImports(String code) {
-    if (!CodeGen.usesAndroidx(p)) return code;
+    final ax = CodeGen.usesAndroidx(p);
+    final own = {for (final f in p.javaFiles.keys) f.replaceAll(RegExp(r'\.java$'), '')};
     final add = <String>[];
-    for (final e in _axSimple.entries) {
+    // nomes dentro de textos ("Settings") e comentários não contam
+    final bare = code.replaceAll(RegExp(r'"(?:[^"\\\n]|\\.)*"'), '""').replaceAll(RegExp(r'//[^\n]*'), '');
+    for (final e in [..._androidSimple.entries, if (ax) ..._axSimple.entries, if (ax) ..._axSimpleExtra.entries]) {
       final n = e.key;
-      if (!RegExp('(?<![\\w.])$n\\b').hasMatch(code)) continue;
+      if (own.contains(n)) continue; // classe do projeto com o mesmo nome
+      if (!RegExp('(?<![\\w.])$n\\b').hasMatch(bare)) continue;
       if (RegExp('import\\s+[\\w.]+\\.$n\\s*;').hasMatch(code)) continue; // já importado (talvez de outro pacote)
       if (RegExp('\\b(class|interface)\\s+$n\\b').hasMatch(code)) continue; // classe com o mesmo nome no código
       add.add('import ${e.value};');
@@ -2974,6 +3107,36 @@ class _JavaScreen {
     return code
         .replaceFirst('    private SharedPreferences _prefs;', '    private SharedPreferences _prefs;\n    private LinearLayout $r;')
         .replaceFirst('        setContentView(R.layout.${s.name});', '        setContentView(R.layout.${s.name});\n        $r = (LinearLayout) findViewById(R.id.raiz);');
+  }
+
+  /// Campos que o Sketchware Pro declara em toda tela com Firebase e que o código colado usa direto.
+  String _firebaseFields(String code) {
+    if (!usesFirebase(p)) return code;
+    for (final (n, decl) in const [
+      ('_firebase', 'private FirebaseDatabase _firebase = FirebaseDatabase.getInstance();'),
+      ('_firebase_storage', 'private FirebaseStorage _firebase_storage = FirebaseStorage.getInstance();'),
+    ]) {
+      if (!RegExp('\\b$n\\b').hasMatch(code) || RegExp('\\s$n\\s*[;=]').hasMatch(code)) continue;
+      code = code.replaceFirst('    private SharedPreferences _prefs;', '    private SharedPreferences _prefs;\n    $decl');
+    }
+    return code;
+  }
+
+  /// Campos `_coordinator` e `_app_bar` das telas do Sketchware Pro: aqui são a área de conteúdo da tela e a barra do app.
+  String _proRootFields(String code) {
+    final pkg = CodeGen.usesAndroidx(p) ? 'getPackageName()' : '"android"';
+    for (final (n, decl, init) in [
+      ('_coordinator', 'private ViewGroup _coordinator;', '_coordinator = (ViewGroup) findViewById(android.R.id.content);'),
+      ('_app_bar', 'private View _app_bar;',
+          '{ View _ab = getWindow().getDecorView().findViewById(getResources().getIdentifier("action_bar_container", "id", $pkg));\n'
+              '          _app_bar = _ab != null ? _ab : new View(this); }'),
+    ]) {
+      if (!RegExp('\\b$n\\b').hasMatch(code) || RegExp('\\s$n\\s*;').hasMatch(code)) continue;
+      code = code
+          .replaceFirst('    private SharedPreferences _prefs;', '    private SharedPreferences _prefs;\n    $decl')
+          .replaceFirst('        setContentView(R.layout.${s.name});', '        setContentView(R.layout.${s.name});\n        $init');
+    }
+    return code;
   }
 
   /// O Sketchware tem um campo `_toolbar` (a barra do app) que o código Java colado costuma usar.

@@ -79,7 +79,9 @@ class BlockJava {
       throw _Bad('adicione o componente ${comp.name[0].toUpperCase()}${comp.name.substring(1)} nesta tela (aba Componente)');
     }
     final values = _params(b, d);
-    final u = '${_u++}';
+    // "repeat" importado do Sketchware Pro com o id do bloco: a variável fica _repeat<id> (_r + epeat<id>),
+    // como no Pro, para o código Java colado dentro do laço continuar achando ela
+    final u = b.op == 'repeat' && RegExp(r'^\d+$').hasMatch(b.spec) ? 'epeat${b.spec}' : '${_u++}';
     final pad = _pad(ind);
     // {s1}/{s2} já vêm recuados; o que vem depois deles (ex.: "}") fica no recuo do bloco
     final body = d.java
