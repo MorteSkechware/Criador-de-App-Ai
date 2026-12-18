@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/app_project.dart';
+import '../services/ai_blueprint.dart';
 import '../services/storage.dart';
 import '../widgets/block_translation_page.dart';
 import '../widgets/sw_design.dart';
@@ -54,6 +55,13 @@ class SettingsScreen extends StatelessWidget {
                 'Memória da IA',
                 'O que a IA aprendeu a cada app, conserto e build',
                 () => go(const AiMemoryPage()),
+              ),
+              item(
+                'set:aiBlueprint',
+                Icons.checklist_rtl,
+                'Gabarito da IA',
+                'Etapas que a IA segue e correção automática',
+                () => go(const AiBlueprintPage()),
               ),
             ],
           ),
@@ -256,6 +264,12 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
                   'Botão da IA que você arrasta pela tela. Toque para escrever ou falar o pedido; segure para falar e mandar direto.',
                   st.settings['aiFloating'] != false,
                 ),
+                _switch(
+                  AiBlueprint.settingKey,
+                  'Correção automática da IA',
+                  'Confere pelo gabarito o que a IA montou (Linear, tamanhos, ids, eventos) e corrige sozinho. Desligada, só avisa.',
+                  AiBlueprint.autoFix,
+                ),
               ],
             ),
           ],
@@ -301,6 +315,59 @@ class LibrariesPage extends StatelessWidget {
             title: const Text('E as dependências delas'),
             subtitle: const Text('core, lifecycle, fragment, activity, collection, kotlin-stdlib… (56 no total)'),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Gabarito da IA: as etapas que ela segue e a tabela de widgets, com a chave da correção automática.
+class AiBlueprintPage extends StatefulWidget {
+  const AiBlueprintPage({super.key});
+
+  @override
+  State<AiBlueprintPage> createState() => _AiBlueprintPageState();
+}
+
+class _AiBlueprintPageState extends State<AiBlueprintPage> {
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final small = TextStyle(color: cs.onSurfaceVariant, fontSize: 13);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Gabarito da IA')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          SwitchListTile(
+            key: const ValueKey('opt:aiAutoFix'),
+            title: const Text('Correção automática'),
+            subtitle: const Text('Ligada: a IA confere o que montou pelo gabarito e corrige sozinha. Desligada: só mostra os avisos.'),
+            value: AiBlueprint.autoFix,
+            onChanged: (v) async {
+              await Storage.instance.setSetting(AiBlueprint.settingKey, v ? null : false);
+              setState(() {});
+            },
+          ),
+          const Divider(),
+          for (final (t, d) in AiBlueprint.steps)
+            ListTile(dense: true, title: Text(t), subtitle: Text(d)),
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Text('Widgets: guarda outros dentro e eventos aceitos', style: Theme.of(context).textTheme.titleSmall),
+          ),
+          for (final t in CompType.values)
+            ListTile(
+              dense: true,
+              leading: Icon(t.isContainer ? Icons.view_agenda_outlined : Icons.widgets_outlined, size: 20),
+              title: Text('${t.label} (${t.name})'),
+              subtitle: Text(
+                '${t.isContainer ? 'Guarda widgets' : 'Sem widgets dentro'} · '
+                '${t.events.isEmpty ? 'sem eventos' : t.events.map((e) => e.label).join(', ')}',
+                style: small,
+              ),
+            ),
         ],
       ),
     );

@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
+import 'ai_blueprint.dart';
 import 'ai_examples.dart';
 import 'sample_images.dart';
 import 'ai_blocks.dart';
@@ -434,8 +435,8 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
   static Map<String, dynamic> debugSchema(AiTask t) => _schema(t);
 
   String _rules(AiTask t) => switch (t) {
-        AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
-        AiTask.editScreen => '$_model\n'
+        AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
+        AiTask.editScreen => '$_model\n${AiBlueprint.forPrompt}\n'
             'Devolva a tela inteira já melhorada conforme o pedido (mesmo name), mantendo o que já funciona. '
             'summary: o que mudou.',
         AiTask.javaCode => 'Escreva Java 8 para colar numa ação "Código Java" de uma Activity Android '
@@ -449,7 +450,7 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
             'Monte os blocos (em ordem) que fazem o pedido no evento indicado no contexto. Prefira os blocos existentes; '
             'se faltar algum, crie em newBlocks (mesmas regras de bloco novo) e use pelo name. '
             'Variáveis/componentes não visuais que precisar e não existirem: crie em newVars. summary: o que os blocos fazem.',
-        AiTask.assistant => '$_assistantRules\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
+        AiTask.assistant => '$_assistantRules\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
         AiTask.translate => 'Traduza cada texto para o idioma pedido, natural e curto como num app de celular. '
             'Mantenha iguais: {marcações}, %s, %d, números, emojis, nomes próprios e quebras \\n. '
             'Responda os textos no idioma pedido (não em português, a menos que seja o pedido). '
@@ -864,6 +865,8 @@ $_newBlockRules''';
     }
     issues.addAll(AiAppBuilder.complete(p));
     issues.addAll(AiAppBuilder.sanitize(p, keep: keep));
+    // gabarito: confere (e, se ligado em Configurações, corrige) o que a IA montou
+    issues.addAll(AiBlueprint.apply(p));
     // a IA aprende com os próprios enganos que o Criador consertou
     unawaited(AiMemory.instance.learnFromNotes(issues));
     return p;
