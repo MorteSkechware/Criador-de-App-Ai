@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../services/ai_blueprint.dart';
 import '../services/ai_memory.dart';
 import '../services/missing_blocks.dart';
 import '../widgets/my_blocks.dart';
@@ -93,6 +94,21 @@ class _BuildScreenState extends State<BuildScreen> {
     ApkBuilder.instance.onLog = _add;
     final sw = Stopwatch()..start();
     try {
+      // gabarito antes do aapt2 → ECJ → D8 → assinatura: corrige (se a chave estiver ligada) e trava o que quebra
+      final rep = AiBlueprint.validate(p);
+      if (rep.fixed.isNotEmpty) {
+        _add('Gabarito: ${rep.fixed.length} correção(ões) automática(s)');
+        for (final i in rep.fixed) {
+          _add('  • ${i.note}');
+        }
+        await Storage.instance.save(p);
+      }
+      if (!rep.isValid) {
+        setState(() => _error = 'A build parou antes de compilar: ${rep.blockers.length} erro(s) do gabarito.\n'
+            '${rep.blockers.map((i) => '• ${i.note}').join('\n')}\n'
+            'Ligue "Correção automática da IA" em Configurações ou arrume no editor.');
+        return;
+      }
       _add('Gerando código de ${p.screens.length} tela(s)…');
       final f = await ApkBuilder.instance.build(p);
       _add('Pronto em ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s · ${(f.lengthSync() / 1024).round()} KB');
@@ -189,7 +205,12 @@ class _BuildScreenState extends State<BuildScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final probs = CodeGen.problems(p);
+    final probs = [
+      ...CodeGen.problems(p),
+      // o que o gabarito trava (com a correção automática ligada, é corrigido ao gerar)
+      for (final i in AiBlueprint.validate(p, fix: false).blockers)
+        '${i.note}${AiBlueprint.autoFix ? ' (corrigido ao gerar)' : ''}',
+    ];
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(

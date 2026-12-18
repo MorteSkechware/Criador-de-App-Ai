@@ -56,6 +56,21 @@ void main() {
     expect(s.find('nome')!.events, isEmpty);
     expect(CodeGen.problems(p), isEmpty);
     expect(AiBlueprint.apply(p, fix: true), isEmpty, reason: 'já está no gabarito');
+    expect(AiBlueprint.validate(p, fix: false).isValid, isTrue);
+  });
+
+  test('bloco de mentira trava a build; bloco desconhecido e Java vazio só avisam', () {
+    final p = AppProject(id: 'f', name: 'Fake', packageName: 'com.teste.fake');
+    final s = p.screens.first;
+    s.onOpen.addAll([
+      AppAction.ofBlock(Block(op: 'stub_salvar')),
+      AppAction.ofBlock(Block(op: 'blocoQueNaoExiste')),
+      AppAction(type: ActionType.java, code: '// TODO'),
+    ]);
+    final rep = AiBlueprint.validate(p, fix: true);
+    expect(rep.blockers.map((i) => i.code), ['FAKE_EVENT_ACTION']);
+    expect(rep.warnings.map((i) => i.code), containsAll(['UNIMPLEMENTED_ACTION', 'FAKE_EVENT_ACTION']));
+    expect(rep.blockers.first.toString(), startsWith('[BLOCK] FAKE_EVENT_ACTION @ main'));
   });
 
   test('desligada, só avisa e não muda nada', () {
@@ -63,7 +78,10 @@ void main() {
     final before = p.toJson().toString();
     final notes = AiBlueprint.apply(p, fix: false);
     expect(notes, isNotEmpty);
-    expect(notes.every((n) => n.contains('(aviso)')), isTrue);
+    expect(notes.every((n) => n.contains('(aviso)') || n.contains('(erro)')), isTrue);
+    final rep = AiBlueprint.validate(p, fix: false);
+    expect(rep.isValid, isFalse);
+    expect(rep.blockers.map((i) => i.code), containsAll(['CHILDREN_IN_WIDGET', 'DUPLICATE_VIEW_ID', 'INVALID_VIEW_ID']));
     expect(p.toJson().toString(), before);
   });
 }
