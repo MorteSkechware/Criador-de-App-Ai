@@ -37,8 +37,14 @@ void main() {
     final btn = find.byKey(const ValueKey('aiFloatingButton'));
     final before = t.getTopLeft(btn);
     await t.drag(btn, const Offset(-120, 80));
-    await t.pump();
-    expect(t.getTopLeft(btn), isNot(before));
+    await t.pumpAndSettle();
+    // soltou do lado direito: encosta na direita, mais para baixo
+    expect(t.getTopLeft(btn).dy, greaterThan(before.dy + 40));
+    expect(t.getTopLeft(btn).dx, greaterThanOrEqualTo(before.dx));
+    // arrastou para a esquerda: encosta na esquerda
+    await t.drag(btn, const Offset(-600, 0));
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(btn).dx, lessThan(10));
     await t.tap(btn);
     await t.pump();
     expect(find.byKey(const ValueKey('aiFloatingPanel')), findsOneWidget);

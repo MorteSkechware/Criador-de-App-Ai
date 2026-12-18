@@ -167,7 +167,7 @@ class AiService extends ChangeNotifier {
       : {
           'content-type': 'application/json',
           if (key.isNotEmpty) 'authorization': 'Bearer $key',
-          if (provider == AiProvider.openrouter) 'x-title': 'Criador de Apps IA',
+          if (provider == AiProvider.openrouter) 'x-title': 'Criador de Apps IA Prime',
         };
 
   /// Mensagem de erro da empresa (formato OpenAI, Anthropic ou Google).
@@ -253,7 +253,7 @@ class AiService extends ChangeNotifier {
         ..writeln('>>>');
     }
     if (model.trim().isEmpty) throw AiException('Escolha o modelo em Configurar IA.');
-    final system = 'Você é o assistente do "Criador de Apps IA", que gera apps Android nativos (Java, sem bibliotecas extras) '
+    final system = 'Você é o assistente do "Criador de Apps IA Prime", que gera apps Android nativos (Java, sem bibliotecas extras) '
         'a partir de telas, componentes e ações visuais. O app gerado já traz, sem biblioteca extra: um Gson simplificado '
         '(com.google.gson.Gson com toJson/fromJson e com.google.gson.reflect.TypeToken, para listas e mapas), o FirebaseLite '
         '(FirebaseDatabase/FirebaseAuth) e os métodos _jsonMap, _jsonListMap e _listMapJson. Não diga que eles faltam. '

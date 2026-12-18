@@ -244,6 +244,13 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
                   },
                 ),
                 _switch(
+                  'aiMaterials',
+                  'Sugestões de arquivos da IA',
+                  'A IA sugere telas, blocos e recursos dos seus .swb, .zip e pastas, com o porquê. Nada entra sem você confirmar.',
+                  st.settings['aiMaterials'] == true,
+                  def: false,
+                ),
+                _switch(
                   'aiFloating',
                   'IA flutuante no editor',
                   'Botão da IA que você arrasta pela tela. Toque para escrever ou falar o pedido; segure para falar e mandar direto.',

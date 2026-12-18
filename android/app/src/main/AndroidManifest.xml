@@ -8,7 +8,7 @@
     <application
         android:usesCleartextTraffic="true"
         android:requestLegacyExternalStorage="true"
-        android:label="Criador de Apps IA"
+        android:label="Criador de Apps IA Prime"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

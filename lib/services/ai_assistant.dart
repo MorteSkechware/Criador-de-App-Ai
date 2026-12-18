@@ -95,7 +95,7 @@ class AiAssistant {
   static Future<AiProposal> ask(AppProject p, String request, AiPermissions perm, {String? buildLog, List<LocalMaterial>? materials}) async {
     final offered = materials == null
         ? const <LocalMaterial>[]
-        : LocalMaterials.relevant(materials, LocalMaterials.wanted(request, buildLog, CodeGen.problems(p)));
+        : LocalMaterials.relevant(materials, {...LocalMaterials.wanted(request, buildLog, CodeGen.problems(p)), ...LocalMaterials.wantedForCreate(request)}, projects: 4);
     final r = await AiService.instance.run(
       AiTask.assistant,
       '${request.trim()}\n\n${perm.describe()}',
@@ -116,6 +116,8 @@ class AiAssistant {
     if (chosen.isEmpty) return prop;
     final brought = await LocalMaterials.bringChosen(prop.project, chosen);
     if (brought.isEmpty) return prop;
+    // telas novas que vieram de outro projeto: ligadas às telas deste
+    AiAppBuilder.complete(prop.project, reportIdle: false, known: p);
     useProjectBlocks(prop.project.customBlocks);
     final problems = CodeGen.problems(prop.project);
     useProjectBlocks(p.customBlocks);

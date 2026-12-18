@@ -69,7 +69,7 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
         final all = await scanDeviceMaterials((t) {
           if (mounted) setState(() => _status = t);
         });
-        if (all != null) offered = LocalMaterials.relevant(all, LocalMaterials.wantedForCreate(_desc.text), max: 25);
+        if (all != null) offered = LocalMaterials.relevant(all, LocalMaterials.wantedForCreate(_desc.text), max: 25, projects: 6);
       }
       if (mounted) setState(() => _status = offered.isEmpty ? null : '${offered.length} arquivo(s) parecido(s) vão junto para a IA avaliar.');
       final r = await AiService.instance.run(AiTask.createApp, _desc.text, context: await LocalMaterials.describe(offered));
@@ -102,6 +102,8 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
     final got = _chosen.isEmpty ? const <String>[] : await LocalMaterials.bringChosen(d, _chosen.toList());
     // o que você não marcou sai das telas (senão o APK procuraria um arquivo que não existe)
     final left = AiAppBuilder.dropMissingRefs(d, only: {for (final x in _suggested) ...x.names});
+    // telas trazidas de outros projetos entram ligadas às outras (e as telas que elas abrem também)
+    if (got.isNotEmpty) left.addAll(AiAppBuilder.complete(d, reportIdle: false));
     _chosen.clear();
     _suggested = const [];
     if (mounted) setState(() => _notes = [..._notes, for (final x in got) 'Do aparelho: $x', ...left]);
@@ -136,8 +138,8 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
                   setState(() => _materials = v);
                   Storage.instance.setSetting('aiMaterials', v ? true : null);
                 },
-          title: const Text('Usar arquivos do aparelho como material'),
-          subtitle: const Text('Download, Documentos, Sketchware e .zip de código aberto. A IA sugere e você confirma cada um.'),
+          title: const Text('Sugestões de arquivos da IA'),
+          subtitle: const Text('A IA procura em Download, Documentos, .swb e .zip telas, blocos e recursos que servem, diz por que usar e você confirma cada um.'),
         ),
         if (_status != null) Text(_status!, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 12),

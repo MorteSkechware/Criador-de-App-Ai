@@ -48,8 +48,10 @@ public class FloatingMenu {
         root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         bubble = new TextView(ctx);
-        int s = dp(52);
-        bubble.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        int s = dp(56);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(s, s);
+        blp.setMargins(dp(6), dp(6), dp(6), dp(6));
+        bubble.setLayoutParams(blp);
         bubble.setGravity(Gravity.CENTER);
         bubble.setTextColor(Color.WHITE);
         bubble.setTextSize(20);
@@ -77,6 +79,7 @@ public class FloatingMenu {
                 switch (e.getAction()) {
                     case MotionEvent.ACTION_DOWN:
                         x0 = lp.x; y0 = lp.y; rx = e.getRawX(); ry = e.getRawY(); moved = false;
+                        v.animate().scaleX(1.12f).scaleY(1.12f).setDuration(120).start();
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         int dx = (int) (e.getRawX() - rx), dy = (int) (e.getRawY() - ry);
@@ -85,7 +88,16 @@ public class FloatingMenu {
                         if (showing) wm.updateViewLayout(root, lp);
                         return true;
                     case MotionEvent.ACTION_UP:
-                        if (!moved) toggle();
+                    case MotionEvent.ACTION_CANCEL:
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                        if (!moved) {
+                            if (e.getAction() == MotionEvent.ACTION_UP) toggle();
+                        } else {
+                            // solta: encosta no lado mais perto da tela (fica fácil de achar e não tapa o meio)
+                            int w = activity.getResources().getDisplayMetrics().widthPixels;
+                            lp.x = lp.x + bubble.getWidth() / 2 < w / 2 ? dp(4) : w - bubble.getWidth() - dp(4);
+                            if (showing) wm.updateViewLayout(root, lp);
+                        }
                         return true;
                 }
                 return false;

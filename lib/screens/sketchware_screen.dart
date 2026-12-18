@@ -162,7 +162,7 @@ class _SketchwareScreenState extends State<SketchwareScreen> with WidgetsBinding
                 Text('Liberar pastas do aparelho', style: TextStyle(fontWeight: FontWeight.bold, color: cs.onTertiaryContainer)),
                 const SizedBox(height: 4),
                 Text('Para achar sozinho os projetos (.sketchware) e backups (.swb), ative "Permitir acesso a todos os arquivos" '
-                    'para o Criador de Apps IA. O Criador só lê; nada do Sketchware é alterado.',
+                    'para o Criador de Apps IA Prime. O Criador só lê; nada do Sketchware é alterado.',
                     style: TextStyle(color: cs.onTertiaryContainer)),
                 const SizedBox(height: 8),
                 FilledButton.icon(

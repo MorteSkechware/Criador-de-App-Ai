@@ -88,4 +88,38 @@ void main() {
     expect(p.resFiles['drawable/fundo_loja.xml'], contains('corners'));
     expect(p.images, isEmpty);
   });
+
+  test('.swb: a IA vê telas e More Blocks e a tela escolhida vem inteira', () async {
+    final swbs = Directory('/mnt/project-files/uploads/hearth').existsSync()
+        ? Directory('/mnt/project-files/uploads/hearth').listSync().whereType<File>().where((f) {
+            try {
+              final z = ZipDecoder().decodeBytes(f.readAsBytesSync());
+              return z.files.any((e) => e.name == 'data/view' || e.name.startsWith('data/logic'));
+            } catch (_) {
+              return false;
+            }
+          }).toList()
+        : <File>[];
+    if (swbs.isEmpty) return; // sem .swb de exemplo nesta máquina
+    final root = Directory.systemTemp.createTempSync('matswb');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final f = swbs.first.copySync('${root.path}/projeto.swb');
+    final all = await LocalMaterials.scan(dirs: [root.path]);
+    final proj = all.firstWhere((m) => m.kind == 'project');
+    final rel = LocalMaterials.relevant(all, const {}, projects: 3);
+    expect(rel, contains(proj));
+    final text = await LocalMaterials.describe(rel);
+    expect(text, contains('${f.path}!screen:'));
+    final src = (await LocalMaterials.swbProject(f.path))!;
+    final s = src.screens.first;
+    final sug = LocalMaterials.suggestions(rel, [
+      {'ref': '${f.path}!screen:${s.name}', 'as': s.name, 'why': 'Tela pronta.'},
+    ]);
+    expect(sug.single.material.kind, 'screen');
+    final q = AppProject(id: 'q', name: 'Q', packageName: 'com.q.app');
+    final got = await LocalMaterials.bringChosen(q, sug);
+    expect(got.single, contains('tela'));
+    expect(q.screens.length, 2);
+    expect(q.screens.last.all.length, s.all.length);
+  });
 }

@@ -19,7 +19,7 @@ class CriadorApp extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
         valueListenable: Storage.instance.settingsRevision,
         builder: (context, _, _) => MaterialApp(
-          title: 'Criador de Apps IA',
+          title: 'Criador de Apps IA Prime',
           debugShowCheckedModeBanner: false,
           theme: buildTheme(Brightness.light),
           darkTheme: buildTheme(Brightness.dark),

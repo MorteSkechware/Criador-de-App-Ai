@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:path/path.dart' as pth;
 
 import '../models/app_project.dart';
+import 'codegen.dart';
 import 'prompt_sanitizer.dart';
 import 'sketchware_import.dart';
 
@@ -37,7 +38,12 @@ class LocalMaterial {
   }
 
   /// Nome do arquivo de onde veio (curto, para mostrar).
-  String get label => inSwb == null ? pth.basename(path) : '${pth.basename(inSwb!)} (dentro de ${pth.basename(path)})';
+  String get label => switch (kind) {
+        'project' => 'Projeto ${pth.basename(path)}',
+        'screen' => 'Tela "${inSwb!.substring(7)}" (do projeto ${pth.basename(path)})',
+        'moreblock' => 'More Block "${inSwb!.substring(5).split('/').last}" (do projeto ${pth.basename(path)})',
+        _ => inSwb == null ? pth.basename(path) : '${pth.basename(inSwb!)} (dentro de ${pth.basename(path)})',
+      };
 }
 
 /// Material que a IA sugeriu usar, com o porquê. Só entra no projeto se o criador confirmar.
@@ -133,6 +139,8 @@ class LocalMaterials {
     try {
       final z = ZipDecoder().decodeBytes(await f.readAsBytes());
       return [
+        // o projeto inteiro: telas, lógica e More Blocks podem ser reaproveitados
+        LocalMaterial(path: f.path, name: _resName(pth.basenameWithoutExtension(f.path)), kind: 'project', size: await f.length()),
         for (final e in z.files)
           if (e.isFile && !secret(e.name) && e.size < _maxFile && e.size > 8)
             if (_swbKind(e.name) case final k?) LocalMaterial(path: f.path, name: _resName(pth.basename(e.name)), kind: k, size: e.size, inSwb: e.name),
@@ -212,7 +220,15 @@ class LocalMaterials {
       }..removeWhere((w) => w.length < 4);
 
   /// Os materiais que combinam com o que falta, melhores primeiro (no máximo [max]).
-  static List<LocalMaterial> relevant(List<LocalMaterial> all, Set<String> wanted, {int max = 20}) {
+  static List<LocalMaterial> relevant(List<LocalMaterial> all, Set<String> wanted, {int max = 20, int projects = 0}) {
+    if (wanted.isEmpty && projects == 0) return const [];
+    final picked = _relevant(all, wanted, max);
+    // projetos .swb do aparelho vão junto mesmo sem o nome bater (a IA olha as telas e os blocos de dentro)
+    final extra = all.where((m) => m.kind == 'project' && !picked.contains(m)).take(projects);
+    return [...picked, ...extra];
+  }
+
+  static List<LocalMaterial> _relevant(List<LocalMaterial> all, Set<String> wanted, int max) {
     if (wanted.isEmpty) return const [];
     int score(LocalMaterial m) {
       if (wanted.contains(m.name)) return 3;
@@ -235,6 +251,39 @@ class LocalMaterials {
 
   static String? _zPath;
   static Archive? _zArc;
+  static final _projects = <String, AppProject?>{};
+
+  /// Abre um .swb do aparelho como projeto do Criador (guardado enquanto o app está aberto).
+  static Future<AppProject?> swbProject(String path) async {
+    if (_projects.containsKey(path)) return _projects[path];
+    AppProject? p;
+    try {
+      p = SketchwareImport.convert(SketchwareImport.fromSwb(await File(path).readAsBytes(), path)).project;
+    } catch (_) {}
+    if (_projects.length > 8) _projects.remove(_projects.keys.first);
+    return _projects[path] = p;
+  }
+
+  /// Telas e More Blocks de um .swb, cada um com o seu ref, para a IA escolher o que reaproveitar.
+  static Future<int> _describeProject(StringBuffer b, LocalMaterial m, int budget) async {
+    final p = await swbProject(m.path);
+    if (p == null || budget <= 0) return 0;
+    final start = b.length;
+    b.writeln('- projeto ${pth.basename(m.path)} ("${p.name}"): telas e More Blocks que podem ser reaproveitados');
+    for (final s in p.screens) {
+      final kinds = <String>{for (final c in s.all) c.type.name};
+      final blocks = CodeGen.actionsOf(s).length;
+      final grad = s.all.any((c) => c.bgImage.isNotEmpty) || CodeGen.actionsOf(s).any((a) => a.block?.op == 'setGradientBackground');
+      b.writeln('  - ref: ${m.path}!screen:${s.name} | tela "${s.title.isEmpty ? s.name : s.title}" | ${s.all.length} widgets '
+          '(${kinds.take(10).join(', ')}) | $blocks bloco(s)${grad ? ' | fundo/degradê' : ''}'
+          '${s.vars.isEmpty ? '' : ' | componentes: ${s.vars.map((v) => v.kind.name).toSet().join(', ')}'}');
+      for (final f in s.funcs) {
+        b.writeln('  - ref: ${m.path}!func:${s.name}/${f.name} | More Block "${f.spec}" (${f.actions.length} bloco(s))');
+      }
+      if (b.length - start > budget) break;
+    }
+    return b.length - start;
+  }
 
   /// Bytes do material (lê o arquivo ou o item de dentro do .swb).
   static Future<Uint8List?> read(LocalMaterial m) async {
@@ -272,9 +321,16 @@ class LocalMaterials {
       ..writeln('Materiais achados no aparelho (Download, Documentos, Sketchware) que combinam com o que falta.')
       ..writeln('Se algum servir, SUGIRA no campo "materials" da resposta: {ref, as (nome no projeto: imagem/fonte = nome_minusculo,')
       ..writeln('xml = pasta/nome.xml, java = Classe.java), why (por que usar, em 1 frase simples)}. O criador confirma cada um')
-      ..writeln('antes de entrar no projeto, então o app precisa funcionar mesmo se ele recusar. Nunca invente ref.');
+      ..writeln('antes de entrar no projeto, então o app precisa funcionar mesmo se ele recusar. Nunca invente ref.')
+      ..writeln('Telas e More Blocks de projetos .swb: sugira o ref deles (…!screen:nome ou …!func:tela/nome) quando já fizerem')
+      ..writeln('o que o pedido quer (login, lista, chat, drawer, fundo com degradê…); a tela vem inteira, com widgets, lógica,')
+      ..writeln('Custom Views e imagens, e é ligada às outras telas. Em "why" diga o que ela já traz pronto.');
     var budget = textBudget;
     for (final m in ms) {
+      if (m.kind == 'project') {
+        budget -= await _describeProject(b, m, budget);
+        continue;
+      }
       b.writeln('- ref: ${m.ref} | tipo: ${m.kind} | nome: ${m.name}${m.resFolder == null ? '' : ' | pasta: ${m.resFolder}'} | ${(m.size / 1024).ceil()} KB');
       if ((m.kind == 'xml' || m.kind == 'java') && m.size < 8000 && budget > 0) {
         final bytes = await read(m);
@@ -290,6 +346,61 @@ class LocalMaterials {
     return b.toString();
   }
 
+  /// Copia uma tela (com Custom Views, imagens, fontes e blocos que ela usa) ou um More Block de um .swb.
+  static Future<String?> _bringFromProject(AppProject q, LocalMaterial m) async {
+    final src = await swbProject(m.path);
+    if (src == null) return null;
+    void bringBlocks() {
+      for (final c in src.customBlocks) {
+        if (!q.customBlocks.any((x) => x.name == c.name)) q.customBlocks.add(c);
+      }
+    }
+
+    if (m.kind == 'moreblock') {
+      final parts = m.inSwb!.substring(5).split('/');
+      final from = src.screen(parts.first);
+      final f = from?.funcs.where((x) => x.name == parts.last).firstOrNull;
+      if (f == null) return null;
+      final to = q.screen('main') ?? q.screens.first;
+      if (to.funcs.any((x) => x.name == f.name)) return null;
+      to.funcs.add(ScreenFunc.fromJson(jsonDecode(jsonEncode(f.toJson())) as Map<String, dynamic>));
+      bringBlocks();
+      return 'More Block "${f.name}" na tela ${to.name} (de ${pth.basename(m.path)})';
+    }
+    final s = src.screen(m.inSwb!.substring(7));
+    if (s == null) return null;
+    final copy = AppScreen.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>);
+    var name = copy.name;
+    for (var i = 2; q.screen(name) != null || q.customView(name) != null; i++) {
+      name = '${copy.name}_$i';
+    }
+    copy.name = name;
+    // o que a tela usa vem junto
+    for (final c in copy.all) {
+      for (final img in [c.text, c.bgImage]) {
+        if (img.isNotEmpty && src.images.containsKey(img) && !q.images.containsKey(img)) q.images[img] = src.images[img]!;
+      }
+      if (c.itemLayout.isNotEmpty && q.customView(c.itemLayout) == null) {
+        final v = src.customView(c.itemLayout);
+        if (v != null) q.customViews.add(AppScreen.fromJson(jsonDecode(jsonEncode(v.toJson())) as Map<String, dynamic>));
+      }
+    }
+    if (copy.drawer.isNotEmpty && q.customView(copy.drawer) == null) {
+      final v = src.customView(copy.drawer);
+      if (v != null) q.customViews.add(AppScreen.fromJson(jsonDecode(jsonEncode(v.toJson())) as Map<String, dynamic>));
+    }
+    for (final e in src.fonts.entries) {
+      q.fonts.putIfAbsent(e.key, () => e.value);
+    }
+    for (final e in src.resFiles.entries) {
+      q.resFiles.putIfAbsent(e.key, () => e.value);
+    }
+    bringBlocks();
+    q.screens.add(copy);
+    q.link();
+    return 'tela "$name" com ${copy.all.length} widgets e a lógica dela (de ${pth.basename(m.path)})';
+  }
+
   /// Sugestões da IA (só as que foram oferecidas), para o criador confirmar.
   static List<MaterialSuggestion> suggestions(List<LocalMaterial> offered, Object? asked) {
     if (asked is! List) return const [];
@@ -297,8 +408,21 @@ class LocalMaterials {
     final out = <MaterialSuggestion>[];
     for (final x in asked.take(20)) {
       if (x is! Map) continue;
-      final m = byRef['${x['ref'] ?? ''}'];
-      if (m == null || out.any((o) => o.material == m)) continue;
+      final ref = '${x['ref'] ?? ''}';
+      var m = byRef[ref];
+      // tela ou More Block de dentro de um projeto .swb oferecido
+      final sub = RegExp(r'^(.*)!(screen:[A-Za-z0-9_]+|func:[A-Za-z0-9_]+/[A-Za-z0-9_]+)$').firstMatch(ref);
+      if (m == null && sub != null && byRef[sub.group(1)]?.kind == 'project') {
+        final part = sub.group(2)!;
+        m = LocalMaterial(
+          path: sub.group(1)!,
+          name: _resName(part.split(RegExp('[:/]')).last),
+          kind: part.startsWith('screen:') ? 'screen' : 'moreblock',
+          size: 0,
+          inSwb: part,
+        );
+      }
+      if (m == null || m.kind == 'project' || out.any((o) => o.material.ref == m!.ref)) continue;
       final as = '${x['as'] ?? ''}'.trim();
       out.add(MaterialSuggestion(m, as.isEmpty ? m.name : as, '${x['why'] ?? ''}'.trim()));
     }
@@ -316,6 +440,11 @@ class LocalMaterials {
       final m = sg.material;
       final x = {'as': sg.as};
       var as = sg.as.trim().toLowerCase();
+      if (m.kind == 'screen' || m.kind == 'moreblock') {
+        final got = await _bringFromProject(q, m);
+        if (got != null) out.add(got);
+        continue;
+      }
       final bytes = await read(m);
       if (bytes == null) continue;
       switch (m.kind) {

@@ -1,4 +1,4 @@
-# Criador de Apps IA
+# Criador de Apps IA Prime
 
 [![Build APK](https://github.com/MorteSkechware/Criador-de-App-Ai/actions/workflows/build-apk.yml/badge.svg)](https://github.com/MorteSkechware/Criador-de-App-Ai/actions/workflows/build-apk.yml)
 [![Licença: GPL v3](https://img.shields.io/badge/licen%C3%A7a-GPL%20v3-blue.svg)](LICENSE)

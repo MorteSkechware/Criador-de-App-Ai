@@ -2832,7 +2832,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             item(Icons.error_outline, 'Último erro de compilação', 'Ver o erro do último build', () async => _lastError()),
             item(Icons.bookmark_outline, 'Collection Manager', 'Imagens, sons, fontes, widgets, blocos e More Blocks guardados',
                 () => _push(CollectionManagerPage(project: p, screen: s)), key: const ValueKey('drawerCollection')),
-            header('Criador de Apps IA'),
+            header('Criador de Apps IA Prime'),
             item(Icons.auto_fix_high, 'Assistente IA do projeto', 'Arrumar, ajustar, criar blocos, testar', () async => _assistant()),
             item(Icons.auto_awesome, 'Melhorar esta tela com IA', 'A IA refaz só esta tela', () async => _ai()),
             item(Icons.translate, 'Traduzir projeto', 'Textos do app no idioma do seu celular (com IA)', () async => _translate()),

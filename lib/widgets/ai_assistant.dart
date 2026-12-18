@@ -350,10 +350,10 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
             SwitchListTile(
               key: const ValueKey('aiMaterials'),
               dense: true,
-              title: const Text('Procurar materiais no aparelho'),
+              title: const Text('Sugestões de arquivos da IA'),
               subtitle: const Text(
-                'Se faltar imagem, fonte, drawable ou classe Java, a IA procura em Download, Documentos e '
-                'nas pastas e backups (.swb) do Sketchware e adapta ao projeto. Arquivos de chave ficam de fora.',
+                'A IA procura em Download, Documentos, .zip e backups (.swb) telas, blocos, imagens e classes que servem, '
+                'diz por que usar e você confirma cada um. Arquivos de chave ficam de fora.',
               ),
               value: _materials,
               onChanged: (v) => setState(() {

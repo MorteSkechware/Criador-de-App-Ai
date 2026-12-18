@@ -90,6 +90,38 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Faixa "Prime" do topo: nome do app e os atalhos principais.
+  Widget _primeBanner(ColorScheme cs) => Container(
+        key: const ValueKey('primeBanner'),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: LinearGradient(colors: [cs.primary, Color.lerp(cs.primary, cs.tertiary, 0.7)!], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Icon(Icons.workspace_premium, color: cs.onPrimary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('Criador de Apps IA Prime',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(color: cs.onPrimary, fontWeight: FontWeight.w800)),
+              ),
+            ]),
+            const SizedBox(height: 4),
+            Text('Apps Android nativos com blocos, telas e IA, direto no celular.',
+                style: TextStyle(color: cs.onPrimary.withValues(alpha: 0.9), fontSize: 13)),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.tonalIcon(onPressed: _aiCreate, icon: const Icon(Icons.auto_awesome, size: 18), label: const Text('Criar com IA')),
+              FilledButton.tonalIcon(onPressed: _sketchware, icon: const Icon(Icons.download, size: 18), label: const Text('Importar .swb')),
+            ]),
+          ],
+        ),
+      );
+
   Future<void> _sketchware() async {
     final p = await Navigator.push<AppProject>(context, MaterialPageRoute(builder: (_) => const SketchwareScreen()));
     if (p != null && mounted) await _open(p);
@@ -101,7 +133,7 @@ class _HomeScreenState extends State<HomeScreen> {
         await Storage.instance.save(p.duplicate());
       case 'share':
         final f = await Storage.instance.exportFile(p);
-        await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'Projeto ${p.name} (Criador de Apps IA)'));
+        await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'Projeto ${p.name} (Criador de Apps IA Prime)'));
       case 'del':
         final ok = await showDialog<bool>(
           context: context,
@@ -127,7 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Criador de Apps IA'),
+        title: const Text('Criador de Apps IA Prime'),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -168,7 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
           TextButton(
             onPressed: () => showLicensePage(
               context: ctx,
-              applicationName: 'Criador de Apps IA',
+              applicationName: 'Criador de Apps IA Prime',
               applicationLegalese:
                   '© 2026 Daniel (MorteSkechware). Licença GNU GPL v3.0.\nOs apps que você cria pertencem a você.\n'
                   'Visual, abas, blocos, cores e organização das telas baseados no Sketchware Pro (GPL v3.0, github.com/Sketchware-Pro/Sketchware-Pro), da equipe e colaboradores do Sketchware Pro e do Sketchware original (Besome).',
@@ -307,7 +339,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(width: 16),
                   Expanded(
-                    child: Text('Criador de Apps IA', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: cs.primary)),
+                    child: Text('Criador de Apps IA Prime', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: cs.primary)),
                   ),
                 ],
               ),
@@ -389,6 +421,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            if (_search.text.isEmpty) _primeBanner(cs),
             Row(
               children: [
                 const SizedBox(width: 4),

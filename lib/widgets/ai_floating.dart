@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/storage.dart';
@@ -32,6 +33,8 @@ class _AiFloatingState extends State<AiFloating> {
   final _text = TextEditingController();
 
   static const _size = 52.0;
+  static const _pad = 12.0; // área de toque extra em volta da bolinha
+  bool _dragging = false;
 
   @override
   void dispose() {
@@ -167,26 +170,55 @@ class _AiFloatingState extends State<AiFloating> {
               ),
             ),
           ),
-        Positioned(
-          left: pos.dx,
-          top: pos.dy,
+        // a bolinha tem uma área de toque maior que o desenho (fácil de pegar) e, ao soltar,
+        // encosta no lado mais perto da tela, como os menus flutuantes
+        AnimatedPositioned(
+          duration: _dragging ? Duration.zero : const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          left: pos.dx - _pad,
+          top: pos.dy - _pad,
           child: GestureDetector(
             key: const ValueKey('aiFloatingButton'),
+            behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
             onTap: () => setState(() {
               _open = !_open;
               _error = null;
             }),
             // segurar: já começa a ouvir e manda o pedido falado direto para a IA
             onLongPress: _listening ? null : () => _voice(sendNow: true),
-            onPanUpdate: (d) => setState(() => _pos = _lastPos = _clamp(pos + d.delta, area)),
-            child: Material(
-              elevation: 6,
-              shape: const CircleBorder(),
-              color: _listening ? cs.tertiary : cs.primary,
-              child: SizedBox(
-                width: _size,
-                height: _size,
-                child: Icon(_listening ? Icons.mic : Icons.auto_awesome, color: _listening ? cs.onTertiary : cs.onPrimary),
+            // usa a posição guardada (não a do último desenho): eventos rápidos chegam antes do próximo quadro
+            onPanStart: (_) => setState(() {
+              _dragging = true;
+              _pos = pos;
+            }),
+            onPanUpdate: (d) => setState(() => _pos = _lastPos = _clamp((_pos ?? pos) + d.delta, area)),
+            onPanEnd: (_) => setState(() {
+              _dragging = false;
+              final cur = _pos ?? pos;
+              final mid = cur.dx + _size / 2;
+              _pos = _lastPos = _clamp(Offset(mid < area.width / 2 ? 4 : area.width - _size - 4, cur.dy), area);
+            }),
+            child: Padding(
+              padding: const EdgeInsets.all(_pad),
+              child: AnimatedScale(
+                scale: _dragging ? 1.12 : 1,
+                duration: const Duration(milliseconds: 120),
+                child: AnimatedOpacity(
+                  opacity: _dragging || _open || _listening ? 1 : 0.85,
+                  duration: const Duration(milliseconds: 150),
+                  child: Material(
+                    elevation: _dragging ? 10 : 6,
+                    shape: const CircleBorder(),
+                    color: _listening ? cs.tertiary : cs.primary,
+                    child: SizedBox(
+                      width: _size,
+                      height: _size,
+                      child: Icon(_listening ? Icons.mic : (_dragging ? Icons.open_with : Icons.auto_awesome),
+                          color: _listening ? cs.onTertiary : cs.onPrimary),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
