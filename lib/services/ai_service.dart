@@ -143,7 +143,11 @@ class AiService extends ChangeNotifier {
     try {
       res = await _http.get(Uri.parse('$baseUrl/models'), headers: _headers(key)).timeout(const Duration(seconds: 30));
     } on SocketException {
-      throw AiException('Sem conexão com ${Uri.tryParse(baseUrl)?.host ?? baseUrl}.');
+      throw AiException(offlineMessage(baseUrl));
+    } on HandshakeException {
+      throw AiException(offlineMessage(baseUrl));
+    } on http.ClientException {
+      throw AiException(offlineMessage(baseUrl));
     } on TimeoutException {
       throw AiException('Demorou demais para responder.');
     } on FormatException {
@@ -264,6 +268,13 @@ class AiService extends ChangeNotifier {
     return isClaude ? _runClaude(task, key, system, user.toString()) : _runOpenAi(task, key, system, user.toString());
   }
 
+  /// Aviso quando a IA não alcança o servidor (sem internet, Wi-Fi sem sinal, servidor local desligado).
+  static String offlineMessage(String url) {
+    final host = Uri.tryParse(url)?.host ?? url;
+    return 'Sem conexão com $host. A IA precisa de internet (ou do computador ligado, se for IA local). '
+        'Criar, editar e gerar o APK continuam funcionando sem internet.';
+  }
+
   Future<http.Response> _post(String url, String key, String body) async {
     if (PromptSanitizer.containsSecret(body)) {
       throw AiException('Envio bloqueado: o pedido parecia conter uma senha, token ou chave. Remova-a do texto.');
@@ -284,7 +295,11 @@ class AiService extends ChangeNotifier {
         return res;
       }
     } on SocketException {
-      throw AiException('Sem conexão com ${Uri.tryParse(url)?.host ?? url}.');
+      throw AiException(offlineMessage(url));
+    } on HandshakeException {
+      throw AiException(offlineMessage(url));
+    } on http.ClientException {
+      throw AiException(offlineMessage(url));
     } on TimeoutException {
       throw AiException('A IA demorou demais. Tente um pedido menor.');
     } on FormatException {

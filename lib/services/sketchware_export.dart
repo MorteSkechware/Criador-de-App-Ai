@@ -198,6 +198,11 @@ class SketchwareExport {
         images['data/files/assets/${e.key}'] = base64Decode(e.value);
       } catch (_) {}
     }
+    for (final e in p.nativeLibs.entries) {
+      try {
+        if (AppProject.validNativeLib.hasMatch(e.key)) images['data/files/native_libs/${e.key}'] = base64Decode(e.value);
+      } catch (_) {}
+    }
     // trechos do AndroidManifest Manager + Activities/serviços/receivers das classes Java (o Pro não acha sozinho)
     final comps = [p.manifestApp.trim(), CodeGen.manifestComponents(p)].where((x) => x.isNotEmpty).join('\n');
     if (comps.isNotEmpty) {

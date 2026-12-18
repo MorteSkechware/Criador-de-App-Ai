@@ -42,6 +42,7 @@ class SwSource {
       rel == 'Injection/androidmanifest/app_components.txt' ||
       (rel.startsWith('files/java/') && rel.endsWith('.java')) ||
       rel.startsWith('files/assets/') ||
+      (rel.startsWith('files/native_libs/') && rel.endsWith('.so')) ||
       rel == 'view_root' ||
       rel == 'library' ||
       rel == 'local_library' ||
@@ -357,6 +358,10 @@ class SketchwareImport {
         } else if (AppProject.validAsset.hasMatch(rel) && !rel.contains('..')) {
           p.assets[rel] = base64Encode(e.value);
         }
+      } else if (k.startsWith('files/native_libs/')) {
+        // Native Library Manager do Pro: files/native_libs/<abi>/libnome.so
+        final rel = k.substring('files/native_libs/'.length);
+        if (AppProject.validNativeLib.hasMatch(rel)) p.nativeLibs[rel] = base64Encode(e.value);
       } else if (k.startsWith('files/resource/')) {
         final rel = k.substring('files/resource/'.length);
         final base = pth.basenameWithoutExtension(rel).toLowerCase();

@@ -135,6 +135,18 @@ public final class LvlBuilder {
                 "--auto-add-overlay",
                 "-o", resApk.getAbsolutePath()));
         File assets = new File(c.projectDir, "assets");
+        // assets das bibliotecas locais entram junto (antes ficavam de fora do APK); os do app têm a palavra final
+        List<File> libAssets = new ArrayList<>();
+        for (File lib : c.libs) {
+            File a = new File(lib, "assets");
+            if (a.isDirectory()) libAssets.add(a);
+        }
+        if (!libAssets.isEmpty()) {
+            File merged = new File(c.workDir, "assets_all");
+            for (File a : libAssets) copyTree(a, merged);
+            if (assets.isDirectory()) copyTree(assets, merged);
+            assets = merged;
+        }
         if (assets.isDirectory()) {
             link.add("-A"); // fontes e arquivos extras (Assets)
             link.add(assets.getAbsolutePath());
@@ -237,6 +249,17 @@ public final class LvlBuilder {
                     }
                 }
             }
+            // bibliotecas nativas (.so): do projeto (jniLibs/<abi>) e das bibliotecas locais (jni/ ou jniLibs/)
+            java.util.Map<String, File> natives = new java.util.LinkedHashMap<>();
+            for (File lib : c.libs) {
+                collectNative(new File(lib, "jni"), natives);
+                collectNative(new File(lib, "jniLibs"), natives);
+            }
+            collectNative(new File(c.projectDir, "jniLibs"), natives); // o projeto tem a palavra final
+            for (java.util.Map.Entry<String, File> ne : natives.entrySet()) {
+                putEntry(zos, ne.getKey(), readFile(ne.getValue()), false);
+            }
+            if (!natives.isEmpty()) log.line("  " + natives.size() + " biblioteca(s) nativa(s) (.so) no APK");
             // dex já prontos das bibliotecas: classes2.dex, classes3.dex… (minSdk 21 carrega todos)
             for (File lib : c.libs) {
                 File[] ds = lib.listFiles((dir, name) -> name.matches("classes\\d*\\.dex"));
@@ -281,6 +304,33 @@ public final class LvlBuilder {
         int code = p.waitFor();
         if (sb.length() > 0) log.line(sb.toString().trim());
         if (code != 0) throw new BuildException("aapt2 falhou (código " + code + ").");
+    }
+
+    private static final java.util.Set<String> ABIS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "arm64-v8a", "armeabi-v7a", "armeabi", "x86", "x86_64"));
+
+    /** Junta pasta/<abi>/*.so em "lib/<abi>/nome.so". */
+    static void collectNative(File dir, java.util.Map<String, File> out) {
+        File[] abis = dir.listFiles(File::isDirectory);
+        if (abis == null) return;
+        for (File abi : abis) {
+            if (!ABIS.contains(abi.getName())) continue;
+            File[] sos = abi.listFiles((d, n) -> n.endsWith(".so"));
+            if (sos == null) continue;
+            for (File so : sos) out.put("lib/" + abi.getName() + "/" + so.getName(), so);
+        }
+    }
+
+    /** Copia a árvore [from] para dentro de [to] (substitui arquivos iguais). */
+    static void copyTree(File from, File to) throws IOException {
+        File[] list = from.listFiles();
+        if (list == null) return;
+        to.mkdirs();
+        for (File f : list) {
+            File t = new File(to, f.getName());
+            if (f.isDirectory()) copyTree(f, t);
+            else java.nio.file.Files.copy(f.toPath(), t.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     private static void putEntry(ZipOutputStream zos, String name, byte[] data, boolean store) throws IOException {
