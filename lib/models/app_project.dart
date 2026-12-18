@@ -1002,6 +1002,21 @@ class AppScreen {
   }
 }
 
+/// Tipo de projeto: o que a IA e o diagnóstico levam em conta.
+enum AppTarget {
+  /// APK gerado pelo próprio Criador: pode usar tudo que o Criador compila (classes Java, AndroidX, Material 3…).
+  apk('APK do Criador', 'Sem as limitações do Sketchware: compila direto no Criador.'),
+
+  /// Projeto para abrir no Sketchware Pro (.swb): a IA só usa o que o Sketchware Pro entende.
+  sketchware('Sketchware Pro (.swb)', 'Tudo no formato do Sketchware Pro, para exportar e rodar lá sem erro.');
+
+  const AppTarget(this.label, this.help);
+  final String label;
+  final String help;
+
+  static AppTarget from(Object? v) => values.where((t) => t.name == '$v').firstOrNull ?? apk;
+}
+
 class AppProject {
   AppProject({
     required this.id,
@@ -1013,6 +1028,8 @@ class AppProject {
     this.darkTheme = false,
     this.freeLayout = false,
     this.useAndroidx = false,
+    this.material3 = false,
+    this.target = AppTarget.apk,
     this.crashScreen = true,
     this.number = 0,
     List<AppScreen>? screens,
@@ -1070,6 +1087,14 @@ class AppProject {
 
   /// Usa AppCompat e Material (bibliotecas AndroidX) mesmo sem widgets que precisem.
   bool useAndroidx;
+
+  /// Tema Material 3 (Theme.Material3, como o "Material 3" do Library Manager do Sketchware Pro).
+  /// Liga o AppCompat/Material junto.
+  bool material3;
+
+  /// Para onde o projeto vai: APK direto pelo Criador (sem as limitações do Sketchware)
+  /// ou projeto compatível com o Sketchware Pro (.swb).
+  AppTarget target;
 
   /// Tela de erro amigável: se o app gerado travar, abre uma tela que explica o erro (em vez de fechar).
   bool crashScreen;
@@ -1211,6 +1236,8 @@ class AppProject {
       darkTheme: j['darkTheme'] == true,
       freeLayout: j['freeLayout'] == true,
       useAndroidx: j['useAndroidx'] == true,
+      material3: j['material3'] == true,
+      target: AppTarget.from(j['target']),
       crashScreen: j['crashScreen'] != false,
       number: (j['number'] as num?)?.toInt() ?? 0,
       screens: (j['screens'] as List? ?? const []).whereType<Map>().map((m) => AppScreen.fromJson(Map<String, dynamic>.from(m))).toList(),
@@ -1277,6 +1304,8 @@ class AppProject {
     'darkTheme': darkTheme,
     if (freeLayout) 'freeLayout': true,
     if (useAndroidx) 'useAndroidx': true,
+    if (material3) 'material3': true,
+    if (target != AppTarget.apk) 'target': target.name,
     if (!crashScreen) 'crashScreen': false,
     'screens': screens.map((s) => s.toJson()).toList(),
     'updatedAt': updatedAt.toIso8601String(),

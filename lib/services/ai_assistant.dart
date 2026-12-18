@@ -290,10 +290,11 @@ class AiAssistant {
         ..manifestTop = p.manifestTop;
     }
     if (!perm.layout) {
-      if (mj(p.resFiles) != mj(q.resFiles) || p.useAndroidx != q.useAndroidx) layoutUndone = true;
+      if (mj(p.resFiles) != mj(q.resFiles) || p.useAndroidx != q.useAndroidx || p.material3 != q.material3) layoutUndone = true;
       q
         ..resFiles = Map.of(p.resFiles)
-        ..useAndroidx = p.useAndroidx;
+        ..useAndroidx = p.useAndroidx
+        ..material3 = p.material3;
       for (final qs in q.screens) {
         final ps = p.screen(qs.name);
         if (ps == null) continue;
@@ -460,6 +461,7 @@ class AiAssistant {
       ..manifestApp = q.manifestApp
       ..manifestTop = q.manifestTop
       ..useAndroidx = q.useAndroidx
+      ..material3 = q.material3
       ..images = q.images
       ..sounds = q.sounds // antes ficavam de fora: sons e assets trazidos pela IA sumiam
       ..fonts = q.fonts

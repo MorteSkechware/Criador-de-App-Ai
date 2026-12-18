@@ -15,6 +15,8 @@ import 'ai_blueprint.dart';
 import 'ai_examples.dart';
 import 'sample_images.dart';
 import 'ai_blocks.dart';
+import 'block_java.dart';
+import 'codegen.dart';
 import 'prompt_sanitizer.dart';
 
 enum AiTask {
@@ -528,8 +530,39 @@ APP COMPLETO (obrigatório):
   java (Java 8 com {0}, {1}… no lugar de cada campo e {s1} para os blocos de dentro; comando termina com ";",
   valor é uma expressão só)}] e use {op: name} nos blocos. Eles vão para
   "Meus blocos" e exportam para o Sketchware Pro. Nada de biblioteca de fora no java.
+- PROJETO INTEIRO, PRONTO PARA RODAR (como um projeto do Sketchware Pro completo):
+  * More Blocks: lógica repetida vira "funcs" da tela [{name, spec (ex.: "salvarItem %s.nome"), returns, blocks}] e é chamada
+    com definedFunc; dentro do corpo leia os parâmetros com "=arg:nome".
+  * Eventos da tela em "activityEvents" [{event: onBackPressed|onResume|onPause|onDestroy|onActivityResult…, blocks}].
+  * "imports" da tela: as classes que o Java da tela usa fora dos imports padrão (ex.: "java.util.concurrent.Executors",
+    "android.provider.MediaStore"). O Criador confere e completa.
+  * "javaFiles" [{name: "Nome.java", code}] para classes próprias (Service, BroadcastReceiver, utilitários); sem "package"
+    usa o pacote do app. Activities/serviços/receivers delas entram sozinhos no manifesto.
+  * "permissions": todas as permissões que o app usa (câmera, armazenamento, localização, notificação…), em
+    android.permission.NOME; o Criador também acrescenta as que o código pedir.
+  * "manifestApp": XML extra dentro de <application> (meta-data, provider, intent-filter de serviço), ou "".
+  * "useAndroidx": true só quando usar widgets/temas do AndroidX/Material.
+  * Custom Views (customViews) para TODO item de lista/grade/carrossel, menu lateral e painéis; cada uma ligada a quem usa.
+  * Nada falso: nenhum bloco ou código de mentira (stub, TODO, "em breve", ação vazia). Se algo não puder funcionar de
+    verdade, diga no summary em vez de fingir.
 - Use campos vazios ("", 0, false, []) quando não se aplicarem.
 - summary: o que o app faz e quais telas tem, em 2 ou 3 frases.''';
+
+  /// Texto que vai junto do pedido do "Criar app com IA": tipo de projeto e tema escolhidos pelo criador.
+  static String targetRules(AppTarget target, {bool material3 = false}) => [
+        switch (target) {
+          AppTarget.sketchware => 'TIPO DE PROJETO: Sketchware Pro (.swb). O projeto será exportado e aberto no Sketchware Pro, '
+              'então use só o que o Sketchware Pro entende: componentes e blocos da lista (inclusive os do Pro), More Blocks, '
+              'Custom Views, variáveis/componentes, javaFiles, resFiles, imports, permissions e manifestApp. '
+              'Não use "manifestTop" nem bibliotecas que o Sketchware não tem.',
+          AppTarget.apk => 'TIPO DE PROJETO: APK do Criador. Compila direto no Criador, sem as limitações do Sketchware: '
+              'pode usar classes Java próprias (javaFiles), AndroidX/Material, recursos XML, manifestApp e o que mais precisar, '
+              'desde que compile com o Android SDK e as bibliotecas que o Criador já leva.',
+        },
+        if (material3)
+          'TEMA: Material 3 (Theme.Material3). Use visual Material 3: cantos arredondados 12-16, botões cheios, cartões com elevação baixa, '
+              'cores da paleta do app; materialButton, textInputLayout e card combinam com esse tema.',
+      ].join('\n');
 
   static String get _assistantRules => '''
 $_model
@@ -704,6 +737,18 @@ $_newBlockRules''';
           'event': {'type': 'string', 'enum': _logicEvents},
           'blocks': _arr(_stmt(2)),
         })),
+        // More Blocks da tela, eventos da Activity e imports: o projeto vai inteiro (como no Sketchware Pro)
+        'funcs': _arr(_obj({
+          'name': _s,
+          'spec': _s,
+          'returns': {'type': 'string', 'enum': ['', 'b', 'd', 's']},
+          'blocks': _arr(_stmt(2)),
+        })),
+        'activityEvents': _arr(_obj({
+          'event': {'type': 'string', 'enum': AppScreen.activityEventNames.keys.toList()},
+          'blocks': _arr(_stmt(2)),
+        })),
+        'imports': _arr(_s),
       };
 
   /// Eventos dos widgets + eventos dos componentes (onResponse, onTimer…), sem repetir.
@@ -723,6 +768,10 @@ $_newBlockRules''';
             'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),
             'newBlocks': _arr(_obj(_blockProps)),
             'resFiles': _arr(_obj({'path': _s, 'content': _s})),
+            'javaFiles': _arr(_obj({'name': _s, 'code': _s})),
+            'permissions': _arr(_s),
+            'manifestApp': _s,
+            'useAndroidx': _b,
             'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
           }),
         AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
@@ -775,6 +824,9 @@ $_newBlockRules''';
 
   static AppScreen screenFrom(Map raw) {
     final m = Map<String, dynamic>.from(raw);
+    // More Blocks e eventos da tela vêm no formato da IA (listas com blocos): o projectFrom monta
+    if (m['funcs'] is List) m.remove('funcs');
+    if (m['activityEvents'] is List) m.remove('activityEvents');
     m['components'] = (m['components'] as List? ?? const []).whereType<Map>().map(_cleanComp).toList();
     return AppScreen.fromJson(m);
   }
@@ -820,6 +872,32 @@ $_newBlockRules''';
       final content = '${m['content'] ?? ''}'.trim();
       if (AppProject.validResFile.hasMatch(path) && content.startsWith('<')) p.resFiles[path] = content;
     }
+    // classes Java, permissões e manifesto (Java/Permission/AndroidManifest Manager do Sketchware Pro)
+    for (final m in (d['javaFiles'] as List? ?? const []).whereType<Map>()) {
+      var n = '${m['name'] ?? ''}'.trim();
+      if (n.isNotEmpty && !n.endsWith('.java')) n = '$n.java';
+      final code = '${m['code'] ?? ''}'.trim();
+      if (!AppProject.validJavaFile.hasMatch(n) || code.isEmpty) continue;
+      if (AiAppBuilder.externalLib(code) case final String lib) {
+        issues.add('Classe $n usa biblioteca de fora ($lib) e ficou de fora.');
+        continue;
+      }
+      p.javaFiles[n] = code;
+    }
+    for (final x in (d['permissions'] as List? ?? const [])) {
+      final v = BlockJava.fullPermission('$x'.trim());
+      if (v != null && !p.permissions.contains(v)) p.permissions.add(v);
+    }
+    final man = '${d['manifestApp'] ?? ''}'.trim();
+    if (man.isNotEmpty) {
+      final bad = CodeGen.manifestXmlProblem(man);
+      if (bad == null) {
+        p.manifestApp = man;
+      } else {
+        issues.add('Trecho do manifesto da IA ignorado: $bad');
+      }
+    }
+    if (d['useAndroidx'] == true) p.useAndroidx = true;
     final savedDefs = Map.of(customBlockDefs);
     for (final c in p.customBlocks) {
       customBlockDefs[c.name] = c.def;
@@ -830,6 +908,27 @@ $_newBlockRules''';
       final raw = raws[i];
       s.vars.removeWhere((v) => !ScreenVar.validName.hasMatch(v.name) || s.all.any((c) => c.id == v.name));
       s.onOpen.addAll(AiBlocks.statements(raw['onOpenBlocks'], s, issues));
+      for (final f in (raw['funcs'] as List? ?? const []).whereType<Map>()) {
+        final fn = ScreenFunc(
+          name: '${f['name'] ?? ''}'.trim(),
+          spec: '${f['spec'] ?? ''}'.trim(),
+          returns: const {'', 'b', 'd', 's'}.contains(f['returns']) ? '${f['returns']}' : '',
+        );
+        if (fn.spec.isEmpty) fn.spec = fn.name;
+        final bad = fn.problem;
+        if (bad != null || s.funcs.any((x) => x.name == fn.name)) {
+          issues.add('${s.name}: More Block "${fn.name}" ignorado (${bad ?? 'nome repetido'}).');
+          continue;
+        }
+        fn.actions.addAll(AiBlocks.statements(f['blocks'], s, issues));
+        s.funcs.add(fn);
+      }
+      for (final e in (raw['activityEvents'] as List? ?? const []).whereType<Map>()) {
+        final n = '${e['event'] ?? ''}';
+        if (!AppScreen.activityEventNames.containsKey(n)) continue;
+        final blocks = AiBlocks.statements(e['blocks'], s, issues);
+        if (blocks.isNotEmpty) (s.activityEvents[n] ??= []).addAll(blocks);
+      }
       for (final l in (raw['logic'] as List? ?? const []).whereType<Map>()) {
         final id = '${l['target'] ?? ''}'.trim().toLowerCase();
         final c = s.all.where((c) => c.id == id).firstOrNull;
@@ -865,6 +964,7 @@ $_newBlockRules''';
     }
     issues.addAll(AiAppBuilder.complete(p));
     issues.addAll(AiAppBuilder.sanitize(p, keep: keep));
+    issues.addAll(AiAppBuilder.completeManifest(p));
     // gabarito: confere (e, se ligado em Configurações, corrige) o que a IA montou
     issues.addAll(AiBlueprint.apply(p));
     // a IA aprende com os próprios enganos que o Criador consertou
