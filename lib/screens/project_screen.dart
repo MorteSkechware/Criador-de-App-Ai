@@ -20,6 +20,7 @@ import '../widgets/phone_preview.dart';
 import '../widgets/project_resources.dart';
 import '../widgets/save_action.dart';
 import 'build_screen.dart';
+import 'package_analyzer_page.dart';
 import 'screen_editor.dart';
 
 const appColors = [
@@ -324,6 +325,10 @@ class _ProjectScreenState extends State<ProjectScreen> {
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mudança da IA desfeita.')));
                 }
               }
+              if (v == 'pack' && context.mounted) {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => PackageAnalyzerPage(project: p)));
+                if (context.mounted) setState(() {});
+              }
               if (v == 'blocks' && context.mounted) {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => MyBlocksPage(project: p)));
                 setState(() {});
@@ -346,6 +351,10 @@ class _ProjectScreenState extends State<ProjectScreen> {
               const PopupMenuItem(
                 value: 'blocks',
                 child: ListTile(leading: Icon(Icons.extension), title: Text('Meus blocos')),
+              ),
+              const PopupMenuItem(
+                value: 'pack',
+                child: ListTile(leading: Icon(Icons.inventory_2_outlined), title: Text('Analisar pacote (ZIP/APK)')),
               ),
             ],
           ),
