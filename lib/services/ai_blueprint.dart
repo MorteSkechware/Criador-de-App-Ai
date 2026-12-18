@@ -21,6 +21,9 @@ class AiBlueprint {
 
   /// Etapas do funil, na ordem (também aparecem na página "Gabarito da IA").
   static const steps = <(String, String)>[
+    ('0. Referência', 'Código do Sketchware Pro (ou de .swb/.zip) serve só para entender o padrão. Reescreva a lógica usando '
+        'estritamente os types desta tabela, os blocos da lista e os componentes/variáveis do projeto; nunca copie classes, '
+        'bibliotecas ou ids de lá.'),
     ('1. Telas', 'Liste as telas (a primeira é "main", nomes minúsculos com _). Cada botão que leva a outro lugar abre uma tela que existe.'),
     ('2. Estrutura', 'Monte a árvore: só os layouts da tabela guardam "children". Widget comum nunca tem children.'),
     ('3. Tamanhos', 'Na Linear (H) e Scroll (H) a largura vem do conteúdo: para dividir o espaço use weight (nunca width "match"). '
@@ -29,7 +32,7 @@ class AiBlueprint {
     ('4. Ids', 'Ids únicos na tela, minúsculos, começando com letra, sem palavras do Java (new, class, switch, default…).'),
     ('5. Eventos', 'Cada widget só recebe os eventos da tabela. Lógica de lista vai na lista; de botão, no botão.'),
     ('6. Blocos', 'Use só blocos da lista e componentes/variáveis que existem na tela. Lista e posição na ordem do bloco.'),
-    ('7. Conferir', 'Antes de responder, revise as etapas 2 a 6 e corrija o que fugiu do gabarito.'),
+    ('7. Conferir', 'Antes de responder, revise as etapas 0 e 2 a 6 e corrija o que fugiu do gabarito.'),
   ];
 
   /// Linha da tabela: tipo, se guarda outros dentro e eventos aceitos.
