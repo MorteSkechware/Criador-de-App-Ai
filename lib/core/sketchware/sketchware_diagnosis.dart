@@ -87,7 +87,9 @@ class SketchwareDiagnosis {
         // o Criador faz Firebase sem biblioteca (FirebaseLite): banco, login e arquivos
         issues.add(CompatIssue(CompatLevel.info, 'Firebase (banco, login e arquivos) funciona pelo FirebaseLite, sem biblioteca do Google'));
       } else {
-        issues.add(CompatIssue(CompatLevel.blocker, '$label está ligado no Library Manager e precisa de biblioteca do Google, que o Criador ainda não tem'));
+        // só o interruptor ligado não impede: componentes e código que usam a biblioteca são conferidos abaixo
+        issues.add(CompatIssue(CompatLevel.warning,
+            '$label está ligado no Library Manager, mas o Criador não tem essa biblioteca do Google: o app compila sem ${key == 'admob' ? 'os anúncios' : 'o mapa'}'));
       }
     }
 

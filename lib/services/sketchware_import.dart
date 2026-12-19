@@ -346,6 +346,7 @@ class SketchwareImport {
       if (p.permissions.isNotEmpty) notes.add('${p.permissions.length} permissão(ões) importada(s).');
     }
     var secrets = 0;
+    final drawableFonts = <String>{};
     for (final e in src.dataFiles.entries) {
       final k = e.key;
       if (k.startsWith('files/java/')) {
@@ -371,6 +372,11 @@ class SketchwareImport {
           if (e.value.length > 8 && e.value.length < 3 * 1024 * 1024) {
             if (binary.group(1)!.startsWith('t') || binary.group(1) == 'otf') {
               if (rel.startsWith('font/') && AppProject.validFont.hasMatch(base)) p.fonts.putIfAbsent(base, () => base64Encode(e.value));
+              // fonte guardada em drawable/ (alguns projetos do Pro): vira fonte e "@drawable/nome" vira "@font/nome"
+              if (rel.startsWith('drawable') && AppProject.validFont.hasMatch(base)) {
+                p.fonts.putIfAbsent(base, () => base64Encode(e.value));
+                drawableFonts.add(base);
+              }
             } else if ((rel.startsWith('drawable') || rel.startsWith('mipmap')) && AppProject.validImage.hasMatch(base)) {
               p.images.putIfAbsent(base, () => base64Encode(e.value));
             }
@@ -382,6 +388,13 @@ class SketchwareImport {
       } else if (k == 'Injection/androidmanifest/app_components.txt') {
         p.manifestApp = utf8.decode(e.value, allowMalformed: true).trim();
         if (p.manifestApp.isNotEmpty) notes.add('Trecho do AndroidManifest (dentro de <application>) importado.');
+      }
+    }
+    for (final f in drawableFonts) {
+      if (p.images.containsKey(f)) continue;
+      final ref = RegExp('@drawable/$f\\b');
+      for (final k in p.resFiles.keys.toList()) {
+        p.resFiles[k] = p.resFiles[k]!.replaceAll(ref, '@font/$f');
       }
     }
     if (p.javaFiles.isNotEmpty) notes.add('${p.javaFiles.length} arquivo(s) Java importado(s).');
@@ -478,6 +491,7 @@ class SketchwareImport {
       notes.add('AppCompat e Material (AndroidX) ligados: o projeto usa o menu de baixo (BottomSheet) do Material.');
     }
     _androidxOn = p.useAndroidx;
+    _firebaseOn = _hasFirebase(src.texts['logic'] ?? '');
     _customBlocks(p, src, notes);
     _deviceCustomBlocks(p, src, notes);
     useProjectBlocks(p.customBlocks);
@@ -540,7 +554,7 @@ class SketchwareImport {
     for (final fileName in activities) {
       var sn = fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
       if (!RegExp(r'^[a-z]').hasMatch(sn)) sn = 'tela_$sn';
-      if (sn.length > 31) sn = sn.substring(0, 31);
+      if (sn.length > 60) sn = sn.substring(0, 60);
       while (!usedNames.add(sn)) {
         sn = '${sn}_2';
       }
@@ -557,7 +571,7 @@ class SketchwareImport {
       var sn = fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
       if (sn.startsWith('_drawer_')) sn = sn.substring(1); // "_drawer_main" -> "drawer_main"
       if (!RegExp(r'^[a-z]').hasMatch(sn)) sn = 'item_$sn';
-      if (sn.length > 31) sn = sn.substring(0, 31);
+      if (sn.length > 60) sn = sn.substring(0, 60);
       while (!usedNames.add(sn)) {
         sn = '${sn}_2';
       }
@@ -663,6 +677,7 @@ class SketchwareImport {
       return;
     }
     final logic = src.texts['logic'] ?? '';
+    final empty = <String>[];
     for (final m in list.whereType<Map>()) {
       final name = '${m['name'] ?? ''}';
       if (name.isEmpty || blockDefByOp.containsKey(name) || p.customBlocks.any((c) => c.name == name)) continue;
@@ -675,11 +690,37 @@ class SketchwareImport {
       if (type == 'f') type = ' ';
       if (const {'v', 'p', 'l', 'a'}.contains(type)) type = 's'; // view/objeto/lista/mapa: valor com o código como está
       if (!CustomBlock.types.containsKey(type) && type != 'e') type = ' ';
-      final spec = '${m['spec'] ?? name}';
+      var spec = '${m['spec'] ?? ''}';
+      // sem spec no custom_blocks: usa o que o bloco mostra na lógica (com os %s/%m dos parâmetros)
+      if (spec.trim().isEmpty) {
+        spec = RegExp('"opCode":${RegExp.escape(jsonEncode(name))}[^\n]*?"spec":"((?:[^"\\\\]|\\\\.)*)"').firstMatch(logic)?.group(1) ?? name;
+        if (spec.trim().isEmpty) spec = name;
+      }
       final n = BlockDef.specToken.allMatches(spec).length;
       final color = m['color'] is num ? (m['color'] as num).toInt() & 0xFFFFFFFF : myBlocksColor;
-      final java = SketchwareExport.fromFormat('${m['code'] ?? ''}', n, type);
+      var java = SketchwareExport.fromFormat('${m['code'] ?? ''}', n, type);
+      if (java.trim().isEmpty) {
+        // o .swb às vezes traz o bloco sem código (o código fica no Gerenciador de blocos do aparelho)
+        final dev = deviceBlocks.where((b) => b.name == name && b.java.trim().isNotEmpty).firstOrNull;
+        if (dev != null) {
+          java = dev.java;
+        } else if (const {'s', 'd', 'b'}.contains(type)) {
+          final used = spec;
+          // "push Key" (%m.firebase push getKey) é a chave nova do Firebase; o resto vira um valor neutro
+          java = used.contains('%m.firebase') && RegExp('push', caseSensitive: false).hasMatch('$name $used') && RegExp('key', caseSensitive: false).hasMatch('$name $used')
+              ? '{0}.push().getKey()'
+              : const {'s': '""', 'd': '0', 'b': 'false'}[type]!;
+          empty.add(name);
+        } else {
+          empty.add(name);
+        }
+      }
       p.customBlocks.add(CustomBlock(name: name, spec: spec, type: type == 'e' ? 'c' : type, java: java, color: color == 0 ? myBlocksColor : color));
+    }
+    final usedEmpty = empty.where((n) => logic.contains('"opCode":${jsonEncode(n)}')).toList();
+    if (usedEmpty.isNotEmpty) {
+      notes.add('${usedEmpty.length} bloco(s) personalizado(s) vieram sem código no backup (o Sketchware guarda no aparelho): '
+          '${usedEmpty.take(6).join(', ')}. Ficaram vazios (valor neutro) para o app compilar; complete em "Meus blocos".');
     }
     if (p.customBlocks.isNotEmpty) notes.add('${p.customBlocks.length} bloco(s) personalizado(s) importado(s) em "Meus blocos".');
   }
@@ -1207,6 +1248,34 @@ class SketchwareImport {
   /// Biblioteca externa citada no código Java (não vem no APK gerado).
   /// Com AppCompat/Material ligado, o código que usa androidx/Material compila e não é desativado.
   static bool _androidxOn = false;
+  static bool _firebaseOn = false;
+
+  static final _firebaseFqn = RegExp(
+      r'\b(?:com\.google\.firebase\.(?:database|auth|storage)|com\.google\.android\.gms\.tasks)\.'
+      r'(FirebaseDatabase|DatabaseReference|Query|DataSnapshot|DatabaseError|ValueEventListener|ChildEventListener|GenericTypeIndicator|'
+      r'FirebaseAuth|FirebaseUser|AuthResult|FirebaseStorage|StorageReference|Task|OnCompleteListener|OnSuccessListener|OnFailureListener)\b');
+
+  /// Com Firebase no projeto, "com.google.firebase.database.Query" (e outras classes que o FirebaseLite
+  /// do Criador tem) vira só "Query", que o app gerado acha no FirebaseLite; sem Firebase, fica igual.
+  static String firebaseToLite(String code) {
+    if (!_firebaseOn || !code.contains('com.google')) return code;
+    return code
+        .replaceAll(RegExp(r'^\s*import\s+(?:com\.google\.firebase|com\.google\.android\.gms\.tasks)\.[\w.]+;[ \t]*\r?\n?', multiLine: true), '')
+        .replaceAllMapped(_firebaseFqn, (m) => m[1]!);
+  }
+
+  /// O projeto tem componente do Firebase (banco 6, login 12, armazenamento 14): o FirebaseLite vai junto.
+  static bool _hasFirebase(String logic) {
+    var inComponents = false;
+    for (final l in logic.split('\n')) {
+      if (l.startsWith('@')) {
+        inComponents = l.trim().endsWith('_components');
+      } else if (inComponents && RegExp(r'"type"\s*:\s*(6|12|14)\s*[,}]').hasMatch(l)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   static String? _library(String code) {
     final hit = _libraryHit(code);
@@ -1231,6 +1300,7 @@ class SketchwareImport {
       } catch (_) {}
     }
     if (byId.isEmpty) return [];
+    final rawText = lines.join('\n');
     final referenced = <String>{};
     for (final b in byId.values) {
       for (final f in ['nextBlock', 'subStack1', 'subStack2']) {
@@ -1270,7 +1340,8 @@ class SketchwareImport {
         params[0] = (params.first as String).trim().replaceAll(RegExp(r';+$'), '');
       }
       if (op == 'addSourceDirectly' && params.isNotEmpty && params.first is String) {
-        final code = params.first as String;
+        final code = firebaseToLite(params.first as String);
+        params[0] = code;
         final hit = RegExp(r'\bbinding\.').hasMatch(code)
             ? 'binding'
             : (_library(code) ?? missing.where((m) => RegExp('\\b${RegExp.escape(m)}\\b').hasMatch(code)).firstOrNull);
@@ -1288,7 +1359,7 @@ class SketchwareImport {
       final cd = customBlockDefs[op];
       if (cd != null) {
         // bloco personalizado: desativa se o código cita peças que não vieram
-        var code = cd.java;
+        var code = firebaseToLite(cd.java);
         for (var i = 0; i < params.length; i++) {
           final v = params[i];
           code = code.replaceAll('{$i}', v is String ? v : '');
@@ -1308,6 +1379,8 @@ class SketchwareImport {
       final b = Block(op: op, params: params, spec: findBlockDef(op) != null ? '' : '${j['spec'] ?? ''}', type: findBlockDef(op) != null ? '' : '${j['type'] ?? ''}'.trim());
       b.sub1.addAll(listFrom(ptr(j['subStack1'])));
       b.sub2.addAll(listFrom(ptr(j['subStack2'])));
+      // código colado dentro do "repeat" usa a variável do Sketchware Pro (_repeat<id do bloco>): guarda o id
+      if (op == 'repeat' && RegExp('\\b_repeat${j['id']}\\b').hasMatch(rawText)) b.spec = '${j['id']}';
       return b;
     }
 

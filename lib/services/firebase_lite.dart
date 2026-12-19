@@ -19,8 +19,11 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
 import org.json.JSONArray;
@@ -391,7 +394,7 @@ public final class FirebaseLite {
                 @Override
                 public void run() {
                     try {
-                        final Object v = parse(http("GET", url(null), null, null));
+                        final Object v = filter(parse(http("GET", url(null), null, null)));
                         ui.post(new Runnable() {
                             @Override
                             public void run() {
@@ -463,7 +466,7 @@ public final class FirebaseLite {
                 public void run() {
                     while (!Thread.currentThread().isInterrupted()) {
                         try {
-                            final Object v = parse(http("GET", url(null), null, null));
+                            final Object v = filter(parse(http("GET", url(null), null, null)));
                             ui.post(new Runnable() {
                                 @Override
                                 public void run() {
@@ -495,6 +498,145 @@ public final class FirebaseLite {
         public void removeEventListener(Object l) {
             Thread t = listeners.remove(l);
             if (t != null) t.interrupt();
+        }
+
+        // ---------------------------------------------- consultas (orderByChild, equalTo, limitTo…)
+        // O REST devolve o caminho inteiro e o filtro/ordem é feito aqui, na mesma ordem do Firebase.
+        String order; // null = sem ordem; "$key"; "$value"; ou o caminho do filho
+        Object eq, start, end;
+        boolean hasEq, hasStart, hasEnd;
+        int first = -1, last = -1;
+
+        private Query copy() {
+            Query q = new Query(path);
+            q.order = order;
+            q.eq = eq;
+            q.start = start;
+            q.end = end;
+            q.hasEq = hasEq;
+            q.hasStart = hasStart;
+            q.hasEnd = hasEnd;
+            q.first = first;
+            q.last = last;
+            return q;
+        }
+
+        public Query orderByChild(String c) {
+            Query q = copy();
+            q.order = c;
+            return q;
+        }
+
+        public Query orderByKey() {
+            return orderByChild("$key");
+        }
+
+        public Query orderByValue() {
+            return orderByChild("$value");
+        }
+
+        private Query eq(Object v) {
+            Query q = copy();
+            q.eq = v;
+            q.hasEq = true;
+            return q;
+        }
+
+        public Query equalTo(String v) { return eq(v); }
+        public Query equalTo(double v) { return eq(v); }
+        public Query equalTo(boolean v) { return eq(v); }
+
+        private Query from(Object v) {
+            Query q = copy();
+            q.start = v;
+            q.hasStart = true;
+            return q;
+        }
+
+        public Query startAt(String v) { return from(v); }
+        public Query startAt(double v) { return from(v); }
+
+        private Query to(Object v) {
+            Query q = copy();
+            q.end = v;
+            q.hasEnd = true;
+            return q;
+        }
+
+        public Query endAt(String v) { return to(v); }
+        public Query endAt(double v) { return to(v); }
+
+        public Query limitToFirst(int n) {
+            Query q = copy();
+            q.first = n;
+            return q;
+        }
+
+        public Query limitToLast(int n) {
+            Query q = copy();
+            q.last = n;
+            return q;
+        }
+
+        Object filter(Object v) {
+            if (order == null && !hasEq && !hasStart && !hasEnd && first < 0 && last < 0) return v;
+            if (!(v instanceof Map)) return v;
+            final String o = order;
+            ArrayList<Map.Entry<?, ?>> keep = new ArrayList<>();
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) v).entrySet()) {
+                Object k = sortValue(o, e);
+                if (hasEq && compare(k, eq) != 0) continue;
+                if (hasStart && compare(k, start) < 0) continue;
+                if (hasEnd && compare(k, end) > 0) continue;
+                keep.add(e);
+            }
+            Collections.sort(keep, new Comparator<Map.Entry<?, ?>>() {
+                @Override
+                public int compare(Map.Entry<?, ?> a, Map.Entry<?, ?> b) {
+                    int c = o == null || "$key".equals(o) ? 0 : DatabaseReference.compare(sortValue(o, a), sortValue(o, b));
+                    return c != 0 ? c : String.valueOf(a.getKey()).compareTo(String.valueOf(b.getKey()));
+                }
+            });
+            if (first >= 0 && keep.size() > first) keep = new ArrayList<>(keep.subList(0, first));
+            if (last >= 0 && keep.size() > last) keep = new ArrayList<>(keep.subList(keep.size() - last, keep.size()));
+            LinkedHashMap<Object, Object> out = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : keep) out.put(e.getKey(), e.getValue());
+            return out;
+        }
+
+        static Object sortValue(String o, Map.Entry<?, ?> e) {
+            if ("$key".equals(o)) return String.valueOf(e.getKey());
+            Object v = e.getValue();
+            if (o == null || "$value".equals(o)) return v;
+            for (String part : o.split("/")) {
+                if (!(v instanceof Map)) return null;
+                v = ((Map<?, ?>) v).get(part);
+            }
+            return v;
+        }
+
+        // ordem do Firebase: null < false < true < números < textos < objetos
+        private static int rank(Object o) {
+            if (o == null) return 0;
+            if (o instanceof Boolean) return ((Boolean) o) ? 2 : 1;
+            if (o instanceof Number) return 3;
+            if (o instanceof String) return 4;
+            return 5;
+        }
+
+        static int compare(Object a, Object b) {
+            int ra = rank(a), rb = rank(b);
+            if (ra != rb) return ra < rb ? -1 : 1;
+            if (ra == 3) return Double.compare(((Number) a).doubleValue(), ((Number) b).doubleValue());
+            if (ra == 4) return ((String) a).compareTo((String) b);
+            return 0;
+        }
+    }
+
+    /** Consulta do Firebase (orderByChild(...).equalTo(...)…): um caminho com filtro. */
+    public static class Query extends DatabaseReference {
+        Query(String path) {
+            super(path);
         }
     }
 

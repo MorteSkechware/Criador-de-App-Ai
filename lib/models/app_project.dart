@@ -824,7 +824,7 @@ class AppScreen {
 
   ScreenFunc? func(String name) => funcs.where((f) => f.name == name).firstOrNull;
 
-  static final validName = RegExp(r'^[a-z][a-z0-9_]{0,30}$');
+  static final validName = RegExp(r'^[a-z][a-z0-9_]{0,59}$');
   String get activity => '${name.split('_').map((s) => s.isEmpty ? '' : '${s[0].toUpperCase()}${s.substring(1)}').join()}Activity';
 
   factory AppScreen.fromJson(Map<String, dynamic> j) => AppScreen(
