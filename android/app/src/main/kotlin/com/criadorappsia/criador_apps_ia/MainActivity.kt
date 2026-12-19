@@ -187,50 +187,85 @@ class MainActivity : FlutterActivity() {
     private fun log(ch: MethodChannel, line: String) = main.post { ch.invokeMethod("log", line) }
 
     /**
-     * Bibliotecas AndroidX/Material (Apache 2.0, do Google Maven): extraídas dos assets na primeira vez.
-     * Cada pasta tem classes.jar (para o ECJ), classes.dex (já pronto), res/ e package.txt.
+     * Marca da versão instalada do Criador: muda a cada atualização, para refazer as pastas
+     * preparadas com os arquivos novos do APK (antes ficavam as da versão antiga).
      */
+    private fun installStamp(): String = try {
+        val pi = packageManager.getPackageInfo(packageName, 0)
+        "${pi.lastUpdateTime}"
+    } catch (_: Exception) { "0" }
+
+    /**
+     * Bibliotecas AndroidX/Material (Apache 2.0, do Google Maven): já vêm dentro do Criador e são
+     * extraídas dos assets sem internet. Cada pasta tem classes.jar (para o ECJ), classes.dex (já pronto),
+     * res/ e package.txt. Extrai numa pasta temporária e só troca no fim: se o celular desligar
+     * ou faltar espaço no meio, a próxima vez começa de novo em vez de usar uma pasta pela metade.
+     */
+    @Synchronized
     private fun androidxLibs(log: (String) -> Unit): MutableList<File> {
-        val version = "androidx-1"
-        val dir = File(filesDir, "libs/$version")
+        val base = File(filesDir, "libs")
+        val dir = File(base, "androidx")
         val marker = File(dir, ".ok")
-        if (!marker.exists()) {
-            log("Preparando as bibliotecas AndroidX/Material (só na primeira vez)…")
-            File(filesDir, "libs").listFiles()?.forEach { LvlBuilder.deleteRecursive(it) } // versões antigas
-            dir.mkdirs()
-            val root = dir.canonicalPath + File.separator
-            java.util.zip.ZipInputStream(assets.open("androidx_libs.zip").buffered()).use { zis ->
-                while (true) {
-                    val e = zis.nextEntry ?: break
-                    val out = File(dir, e.name)
-                    // nada fora da pasta (zip com "../")
-                    if (!out.canonicalPath.startsWith(root)) throw SecurityException("entrada inválida: ${e.name}")
-                    if (e.isDirectory) out.mkdirs() else {
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { zis.copyTo(it) }
+        val stamp = installStamp()
+        val ready = marker.exists() && marker.readText().trim() == stamp && File(dir, "order.txt").isFile
+        if (!ready) {
+            log("Preparando as bibliotecas AndroidX/Material (sem internet, só depois de instalar ou atualizar)…")
+            base.listFiles()?.forEach { LvlBuilder.deleteRecursive(it) } // versões antigas e restos
+            val tmp = File(base, "androidx.tmp")
+            tmp.mkdirs()
+            val root = tmp.canonicalPath + File.separator
+            try {
+                java.util.zip.ZipInputStream(assets.open("androidx_libs.zip").buffered()).use { zis ->
+                    while (true) {
+                        val e = zis.nextEntry ?: break
+                        val out = File(tmp, e.name)
+                        // nada fora da pasta (zip com "../")
+                        if (!out.canonicalPath.startsWith(root)) throw SecurityException("entrada inválida: ${e.name}")
+                        if (e.isDirectory) out.mkdirs() else {
+                            out.parentFile?.mkdirs()
+                            out.outputStream().use { zis.copyTo(it) }
+                        }
                     }
                 }
+            } catch (e: java.io.IOException) {
+                LvlBuilder.deleteRecursive(tmp)
+                throw IllegalStateException(
+                    if (e is java.io.FileNotFoundException) "Este APK do Criador veio sem as bibliotecas AndroidX. Atualize o Criador de Apps IA."
+                    else "Não deu para preparar as bibliotecas AndroidX (${e.message}). Veja se há espaço livre no celular e tente de novo."
+                )
             }
-            marker.writeText(version)
+            if (!tmp.renameTo(dir)) throw IllegalStateException("Não deu para preparar as bibliotecas AndroidX. Tente de novo.")
+            marker.writeText(stamp)
         }
         return File(dir, "order.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() }
             .map { File(dir, it) }.filter { it.isDirectory }.toMutableList()
     }
 
-    /** Copia o android.jar dos assets na primeira vez (é o classpath do compilador). */
+    /** Copia o android.jar dos assets (é o classpath do compilador). Sem internet; refeito a cada atualização. */
+    @Synchronized
     private fun androidJar(log: (String) -> Unit): File {
         val out = File(filesDir, "sdk/android.jar")
         val marker = File(filesDir, "sdk/android.jar.ok")
-        if (out.exists() && marker.exists()) return out
-        log("Preparando o SDK (só na primeira vez)…")
+        val stamp = installStamp()
+        if (out.isFile && out.length() > 0 && marker.exists() && marker.readText().trim() == stamp) return out
+        log("Preparando o SDK (sem internet, só depois de instalar ou atualizar)…")
         out.parentFile?.mkdirs()
+        marker.delete()
         val input = try {
             assets.open("android.jar")
         } catch (e: java.io.FileNotFoundException) {
             throw IllegalStateException("Este APK do Criador veio sem o android.jar. Atualize o Criador de Apps IA para a versão mais nova.")
         }
-        input.use { out.outputStream().use { o -> it.copyTo(o) } }
-        marker.writeText("34")
+        val tmp = File(out.parentFile, "android.jar.tmp")
+        try {
+            input.use { tmp.outputStream().use { o -> it.copyTo(o) } }
+        } catch (e: java.io.IOException) {
+            tmp.delete()
+            throw IllegalStateException("Não deu para preparar o SDK (${e.message}). Veja se há espaço livre no celular e tente de novo.")
+        }
+        out.delete()
+        if (!tmp.renameTo(out)) throw IllegalStateException("Não deu para preparar o SDK. Tente de novo.")
+        marker.writeText(stamp)
         return out
     }
 }

@@ -102,6 +102,12 @@ class CodeGen {
         if (AppProject.validAsset.hasMatch(e.key) && !e.key.contains('..')) files['assets/${e.key}'] = base64Decode(e.value);
       } catch (_) {}
     }
+    // bibliotecas nativas (.so): o compilador do aparelho põe em lib/<abi>/ no APK
+    for (final e in p.nativeLibs.entries) {
+      try {
+        if (AppProject.validNativeLib.hasMatch(e.key)) files['jniLibs/${e.key}'] = base64Decode(e.value);
+      } catch (_) {}
+    }
     for (final e in p.javaFiles.entries) {
       if (!AppProject.validJavaFile.hasMatch(e.key)) continue;
       final (path, code) = javaFile(p, e.key, e.value);

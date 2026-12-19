@@ -1050,7 +1050,9 @@ class AppProject {
     this.firebaseApiKey = '',
     this.firebaseBucket = '',
     List<String>? localLibs,
+    Map<String, String>? nativeLibs,
   }) : localLibs = localLibs ?? [],
+       nativeLibs = nativeLibs ?? {},
        customBlocks = customBlocks ?? [],
        fonts = fonts ?? {},
        assets = assets ?? {},
@@ -1112,6 +1114,14 @@ class AppProject {
 
   /// Bibliotecas locais ligadas neste projeto (nomes das pastas, como o local_library do Sketchware Pro).
   List<String> localLibs;
+
+  /// Bibliotecas nativas (Native Library Manager do Sketchware Pro): "abi/libnome.so" -> base64.
+  /// Viram lib/`abi`/libnome.so dentro do APK (System.loadLibrary("nome")).
+  Map<String, String> nativeLibs;
+
+  /// Arquiteturas aceitas para as bibliotecas nativas.
+  static const nativeAbis = ['arm64-v8a', 'armeabi-v7a', 'armeabi', 'x86', 'x86_64'];
+  static final validNativeLib = RegExp(r'^(arm64-v8a|armeabi-v7a|armeabi|x86|x86_64)/[A-Za-z0-9_][A-Za-z0-9_.\-]{0,80}\.so$');
 
   /// Primeiro número dado a um projeto (igual ao Sketchware).
   static const firstNumber = 601;
@@ -1285,6 +1295,10 @@ class AppProject {
       firebaseApiKey: '${j['firebaseApiKey'] ?? ''}'.trim(),
       firebaseBucket: '${j['firebaseBucket'] ?? ''}'.trim(),
       localLibs: [for (final x in (j['localLibs'] as List? ?? const [])) '$x'],
+      nativeLibs: {
+        for (final e in ((j['nativeLibs'] as Map?) ?? const {}).entries)
+          if (validNativeLib.hasMatch('${e.key}')) '${e.key}': '${e.value}',
+      },
     );
     if (!p.screens.any((s) => s.name == 'main')) {
       p.screens.insert(0, AppScreen(name: 'main', title: p.name));
@@ -1325,6 +1339,7 @@ class AppProject {
     if (firebaseApiKey.isNotEmpty) 'firebaseApiKey': firebaseApiKey,
     if (firebaseBucket.isNotEmpty) 'firebaseBucket': firebaseBucket,
     if (localLibs.isNotEmpty) 'localLibs': localLibs,
+    if (nativeLibs.isNotEmpty) 'nativeLibs': nativeLibs,
   };
 
   AppProject duplicate() => AppProject.fromJson({...toJson(), 'id': newId(), 'name': '$name (cópia)', 'packageName': '$packageName.copia'});

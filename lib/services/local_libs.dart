@@ -204,6 +204,7 @@ class LocalLibs {
     if (c == null) throw const FormatException('Use o formato grupo:artefato:versão (ex.: com.airbnb.android:lottie:6.4.0)');
     final (g, a, v) = c;
     final cl = client ?? http.Client();
+    var answered = false; // algum servidor respondeu (senão é falta de internet)
     try {
       for (final repo in repos) {
         for (final ext in const ['aar', 'jar']) {
@@ -214,6 +215,7 @@ class LocalLibs {
           } catch (_) {
             continue;
           }
+          answered = true;
           if (r.statusCode == 200 && r.bodyBytes.length > 4 && r.bodyBytes[0] == 0x50 && r.bodyBytes[1] == 0x4B) {
             return await importBytes('$a-$v.$ext', r.bodyBytes);
           }
@@ -221,6 +223,9 @@ class LocalLibs {
       }
     } finally {
       if (client == null) cl.close();
+    }
+    if (!answered) {
+      throw Exception('Sem internet: baixar do Maven precisa de rede. Sem internet, importe o .aar/.jar que já está no celular.');
     }
     throw Exception('Não achei $a $v no Maven Central, Google Maven ou JitPack.');
   }

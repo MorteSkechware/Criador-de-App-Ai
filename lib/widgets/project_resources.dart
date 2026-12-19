@@ -76,6 +76,8 @@ class ProjectResourcesCard extends StatelessWidget {
             FontsPage(project: p)),
         tile(Icons.folder_zip_outlined, 'Assets (arquivos extras)', p.assets.isEmpty ? 'Nenhum' : '${p.assets.length} arquivo(s)',
             AssetsPage(project: p)),
+        tile(Icons.memory_outlined, 'Bibliotecas nativas (.so)',
+            p.nativeLibs.isEmpty ? 'Nenhuma' : '${p.nativeLibs.length} arquivo(s)', NativeLibsPage(project: p)),
         tile(Icons.coffee_outlined, 'Arquivos Java', p.javaFiles.isEmpty ? 'Nenhuma classe extra' : '${p.javaFiles.length} classe(s)',
             JavaFilesPage(project: p)),
         tile(Icons.verified_user_outlined, 'Permissões', extraPerms == 0 ? 'Só as automáticas' : '+$extraPerms escolhida(s)',
@@ -271,6 +273,104 @@ class _AssetsPageState extends State<AssetsPage> {
                       onPressed: () async {
                         if (!await _confirm(context, 'Remover "$n"?', 'O arquivo sai do APK.')) return;
                         p.assets.remove(n);
+                        await _save(p);
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                ),
+            ]),
+    );
+  }
+}
+
+// ============================================================================
+// Bibliotecas nativas (Native Library Manager do Sketchware Pro)
+// ============================================================================
+class NativeLibsPage extends StatefulWidget {
+  const NativeLibsPage({super.key, required this.project});
+  final AppProject project;
+
+  @override
+  State<NativeLibsPage> createState() => _NativeLibsPageState();
+}
+
+class _NativeLibsPageState extends State<NativeLibsPage> {
+  AppProject get p => widget.project;
+
+  /// Arquivo .so de verdade (cabeçalho ELF).
+  static bool isElf(List<int> b) => b.length > 4 && b[0] == 0x7F && b[1] == 0x45 && b[2] == 0x4C && b[3] == 0x46;
+
+  /// Arquitetura gravada no cabeçalho ELF (e_machine), ou null se não reconhecer.
+  static String? abiOf(List<int> b) {
+    if (!isElf(b) || b.length < 20) return null;
+    final m = b[18] | (b[19] << 8);
+    return switch (m) { 183 => 'arm64-v8a', 40 => 'armeabi-v7a', 3 => 'x86', 62 => 'x86_64', _ => null };
+  }
+
+  Future<void> _add() async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.any, withData: true, allowMultiple: true);
+    if (r == null || !mounted) return;
+    var added = 0;
+    for (final f in r.files) {
+      final bytes = f.bytes;
+      if (bytes == null) continue;
+      if (!f.name.toLowerCase().endsWith('.so') || !isElf(bytes)) {
+        _snack(context, '"${f.name}" não é uma biblioteca nativa (.so).');
+        continue;
+      }
+      if (bytes.length > maxAssetBytes) {
+        _snack(context, '"${f.name}" é grande demais (máx. 8 MB).');
+        continue;
+      }
+      var name = f.name.replaceAll(RegExp(r'[^A-Za-z0-9_.\-]'), '_');
+      if (!name.startsWith('lib')) name = 'lib$name';
+      final abi = abiOf(bytes) ?? await _pickAbi(name);
+      if (abi == null || !mounted) continue;
+      p.nativeLibs['$abi/$name'] = base64Encode(bytes);
+      added++;
+    }
+    if (added > 0) await _save(p);
+    if (mounted) setState(() {});
+  }
+
+  Future<String?> _pickAbi(String name) => showDialog<String>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text('Arquitetura de $name'),
+          children: [
+            for (final a in AppProject.nativeAbis) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, a), child: Text(a)),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final names = p.nativeLibs.keys.toList()..sort();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Bibliotecas nativas'), actions: [SaveAction(project: p)]),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _add,
+        icon: const Icon(Icons.add),
+        label: const Text('Adicionar .so'),
+      ),
+      body: names.isEmpty
+          ? _empty(Icons.memory_outlined,
+              'Arquivos .so (C/C++) que vão em lib/<arquitetura>/ dentro do APK, como no Sketchware Pro. '
+              'No Java: System.loadLibrary("nome") para libnome.so. A arquitetura é lida do próprio arquivo.')
+          : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: [
+              for (final n in names)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.memory_outlined),
+                    title: Text(n.substring(n.indexOf('/') + 1)),
+                    subtitle: Text('${n.substring(0, n.indexOf('/'))} · ${_kb(p.nativeLibs[n]!)}'),
+                    trailing: IconButton(
+                      tooltip: 'Remover',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        if (!await _confirm(context, 'Remover "$n"?', 'O arquivo sai do APK.')) return;
+                        p.nativeLibs.remove(n);
                         await _save(p);
                         if (mounted) setState(() {});
                       },
