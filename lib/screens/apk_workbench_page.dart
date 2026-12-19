@@ -11,6 +11,8 @@ import 'package:share_plus/share_plus.dart';
 import '../services/ai_service.dart';
 import '../services/apk_builder.dart';
 import '../services/apk_workbench.dart';
+import '../services/build_doctor.dart';
+import '../widgets/install_report_card.dart';
 
 /// "Oficina de APK": abre um APK pronto, mostra o manifesto legível, o DEX e as assinaturas,
 /// deixa editar/trocar/apagar arquivos (com desfazer), pede à IA um plano em passos
@@ -25,6 +27,10 @@ class ApkWorkbenchPage extends StatefulWidget {
 class _ApkWorkbenchPageState extends State<ApkWorkbenchPage> {
   ApkEditSession? _s;
   ApkOverview? _o;
+  InstallReport? _report;
+
+  /// Nota do último APK gerado aqui.
+  InstallReport? _newReport;
   bool _busy = false;
   String _busyText = '';
   String _search = '';
@@ -80,7 +86,10 @@ class _ApkWorkbenchPageState extends State<ApkWorkbenchPage> {
       final bytes = f.bytes ?? (f.path == null ? null : await File(f.path!).readAsBytes());
       if (bytes == null) throw const FormatException('Não consegui abrir o arquivo.');
       if (bytes.length > ApkEditSession.maxBytes) throw const FormatException('APK grande demais (máximo 200 MB).');
-      final o = await Isolate.run(() => ApkOverview.read(bytes));
+      final (o, rep) = await Isolate.run(() {
+        final o = ApkOverview.read(bytes);
+        return (o, InstallDoctor.analyze(bytes, o));
+      });
       final s = ApkEditSession(f.name, bytes);
       if (!s.paths.contains('AndroidManifest.xml')) {
         throw const FormatException('Este arquivo não é um APK (falta o AndroidManifest.xml). Use "Analisar pacote" para ZIPs.');
@@ -89,6 +98,8 @@ class _ApkWorkbenchPageState extends State<ApkWorkbenchPage> {
       setState(() {
         _s = s;
         _o = o;
+        _report = rep;
+        _newReport = null;
         _plan = null;
         _aiFile = null;
         _search = '';
@@ -237,6 +248,11 @@ class _ApkWorkbenchPageState extends State<ApkWorkbenchPage> {
     });
     if (apk == null || !mounted) return;
     setState(() => _lastApk = apk);
+    try {
+      final (rep, _) = await checkApkFile(apk);
+      if (mounted) setState(() => _newReport = rep);
+    } catch (_) {}
+    if (!mounted) return;
     await _showApk(apk);
   }
 
@@ -601,6 +617,25 @@ class _ApkWorkbenchPageState extends State<ApkWorkbenchPage> {
             isThreeLine: true,
           ),
         ),
+        if (_newReport != null) ...[
+          const SizedBox(height: 8),
+          Text('APK novo (gerado aqui)', style: t.titleSmall),
+          InstallReportCard(report: _newReport!),
+        ],
+        if (_report != null) ...[
+          const SizedBox(height: 8),
+          Text(_newReport != null ? 'APK original' : 'Diagnóstico', style: t.titleSmall),
+          Builder(
+            builder: (ctx) => InstallReportCard(
+              report: _report!,
+              permissions: PermissionInfo.fromManifest(o.manifest),
+              onAskAi: () {
+                _askCtrl.text = _report!.aiPrompt();
+                DefaultTabController.of(ctx).animateTo(3);
+              },
+            ),
+          ),
+        ],
         if (o.madeWith.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text('Feito com', style: t.titleSmall),

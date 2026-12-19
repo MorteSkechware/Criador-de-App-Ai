@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -9,6 +11,7 @@ import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../services/ai_service.dart';
 import '../services/apk_builder.dart';
+import '../services/cloud_build.dart';
 import '../services/missing_blocks.dart';
 import '../services/logo.dart';
 import '../services/sketchware_export.dart';
@@ -628,6 +631,32 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
                 subtitle: const Text('Banco online, login e arquivos, como no Library Manager do Sketchware', style: TextStyle(fontSize: 12)),
                 initiallyExpanded: p.firebaseUrl.isNotEmpty,
                 children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.upload_file, size: 18),
+                      label: const Text('Preencher com o google-services.json'),
+                      onPressed: () async {
+                        final r = await FilePicker.platform.pickFiles(type: FileType.any, withData: true);
+                        final b = r?.files.single.bytes;
+                        if (b == null || !ctx.mounted) return;
+                        try {
+                          final g = GoogleServicesInfo.parse(utf8.decode(b, allowMalformed: true), package: pkg.text.trim());
+                          set(() {
+                            if (g.databaseUrl.isNotEmpty) fbUrl.text = g.databaseUrl;
+                            if (g.apiKey.isNotEmpty) fbKey.text = g.apiKey;
+                            if (g.bucket.isNotEmpty) fbBucket.text = g.bucket;
+                          });
+                          ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                            content: Text('Firebase "${g.projectId}" lido.'
+                                '${g.databaseUrl.isEmpty ? ' Este projeto ainda não tem Realtime Database: crie no console e cole a URL.' : ''}'),
+                          ));
+                        } on FormatException catch (e) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.message)));
+                        }
+                      },
+                    ),
+                  ),
                   TextField(
                     controller: fbUrl,
                     decoration: const InputDecoration(labelText: 'URL do Realtime Database', hintText: 'meuapp-default-rtdb.firebaseio.com'),

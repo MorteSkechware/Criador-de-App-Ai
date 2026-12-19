@@ -13,9 +13,12 @@ import 'package:share_plus/share_plus.dart';
 import '../models/app_project.dart';
 import '../services/ai_service.dart';
 import '../services/apk_builder.dart';
+import '../services/build_doctor.dart';
 import '../services/codegen.dart';
 import '../services/storage.dart';
 import '../widgets/ai_assistant.dart';
+import '../widgets/install_report_card.dart';
+import 'cloud_build_page.dart';
 
 class BuildScreen extends StatefulWidget {
   /// Último erro de compilação de cada projeto (enquanto o app está aberto).
@@ -40,6 +43,8 @@ class _BuildScreenState extends State<BuildScreen> {
   String? _error;
   String? _aiAnswer;
   bool _aiBusy = false;
+  InstallReport? _report;
+  List<PermissionInfo> _perms = const [];
 
   @override
   void initState() {
@@ -58,6 +63,14 @@ class _BuildScreenState extends State<BuildScreen> {
     } else {
       _msg('Mudanças da IA aplicadas. Toque em Gerar APK para testar.');
     }
+  }
+
+  /// Manda à IA os problemas da nota "vai instalar?".
+  Future<void> _aiFixInstall() async {
+    final r = await openAiAssistant(context, p, buildLog: _report!.aiPrompt());
+    if (!mounted || r == null) return;
+    setState(() {});
+    if (r == AiAssistantResult.appliedAndTest) _build();
   }
 
   @override
@@ -83,12 +96,14 @@ class _BuildScreenState extends State<BuildScreen> {
 
   void _msg(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
-  Future<void> _build() async {
+  Future<void> _build({bool force = false, bool skipCheck = false}) async {
     setState(() {
       _busy = true;
       _apk = null;
+      _report = null;
       _error = null;
       _aiAnswer = null;
+      _precheck = const [];
       _log.clear();
     });
     ApkBuilder.instance.onLog = _add;
@@ -110,9 +125,24 @@ class _BuildScreenState extends State<BuildScreen> {
         return;
       }
       _add('Gerando código de ${p.screens.length} tela(s)…');
-      final f = await ApkBuilder.instance.build(p);
-      _add('Pronto em ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s · ${(f.lengthSync() / 1024).round()} KB');
+      final files = CodeGen.generate(p);
+      // checagem rápida (XML, manifesto, chaves do Java): acha em segundos o que faria a compilação falhar
+      final issues = SourceCheck.check(files).where((i) => i.isError).toList();
+      if (issues.isNotEmpty && !skipCheck) {
+        for (final i in issues) {
+          _add('  ✗ $i');
+        }
+        setState(() => _precheck = issues);
+        _error = 'Checagem rápida: ${issues.length} erro(s) no código gerado. A compilação ia falhar.\n'
+            '${issues.take(8).map((i) => '• ${i.title}${i.where.isEmpty ? '' : ' (${i.where})'}${i.detail.isEmpty ? '' : ': ${i.detail}'}').join('\n')}';
+        _keepError();
+        return;
+      }
+      _add('Checagem rápida: ok (${files.length} arquivos)');
+      final f = await ApkBuilder.instance.build(p, files: files, force: force);
+      _add('${ApkBuilder.instance.lastReused ? 'Reaproveitado' : 'Pronto'} em ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s · ${(f.lengthSync() / 1024).round()} KB');
       setState(() => _apk = f);
+      unawaited(_checkInstall(f));
       if (p.versionCode < 1) p.versionCode = 1;
       await Storage.instance.save(p);
       BuildScreen.lastErrors.remove(p.id);
@@ -127,6 +157,20 @@ class _BuildScreenState extends State<BuildScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  List<BuildIssue> _precheck = const [];
+
+  /// Nota "vai instalar?" do APK gerado.
+  Future<void> _checkInstall(File f) async {
+    try {
+      final (rep, o) = await checkApkFile(f);
+      if (!mounted) return;
+      setState(() {
+        _report = rep;
+        _perms = PermissionInfo.fromManifest(o.manifest);
+      });
+    } catch (_) {}
   }
 
   Future<void> _install() async {
@@ -255,6 +299,22 @@ class _BuildScreenState extends State<BuildScreen> {
           label: Text(_busy ? 'Gerando APK…' : 'Gerar APK'),
         ),
         const SizedBox(height: 4),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () => Navigator.push(context, MaterialPageRoute(builder: (_) => CloudBuildPage(project: p))),
+            icon: const Icon(Icons.cloud_outlined),
+            label: const Text('Compilar na nuvem'),
+          ),
+          if (_apk != null && ApkBuilder.instance.lastReused)
+            TextButton.icon(
+              onPressed: _busy ? null : () => _build(force: true),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Gerar do zero'),
+            ),
+        ]),
+        const SizedBox(height: 4),
         const Text('Tudo acontece no celular: aapt2, Java (ECJ), D8 e assinatura. O primeiro build demora mais.',
             style: TextStyle(fontSize: 12)),
         if (_apk != null) ...[
@@ -275,9 +335,15 @@ class _BuildScreenState extends State<BuildScreen> {
                   ),
                   OutlinedButton.icon(onPressed: _saveAs, icon: const Icon(Icons.save_alt), label: const Text('Salvar em…')),
                 ]),
+                if (ApkBuilder.instance.lastReused)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text('Nada mudou desde a última build: o mesmo APK foi reaproveitado na hora.', style: TextStyle(fontSize: 12)),
+                  ),
               ]),
             ),
           ),
+          if (_report != null) InstallReportCard(report: _report!, permissions: _perms, onAskAi: _busy ? null : _aiFixInstall),
         ],
         if (_error != null) ...[
           const SizedBox(height: 16),
@@ -295,6 +361,11 @@ class _BuildScreenState extends State<BuildScreen> {
                     icon: const Icon(Icons.auto_fix_high),
                     label: const Text('Pedir à IA para corrigir'),
                   ),
+                  if (_precheck.isNotEmpty)
+                    OutlinedButton(
+                      onPressed: _busy ? null : () => _build(skipCheck: true),
+                      child: const Text('Compilar mesmo assim'),
+                    ),
                   FilledButton.tonalIcon(
                     onPressed: _aiBusy ? null : _explain,
                     icon: _aiBusy
