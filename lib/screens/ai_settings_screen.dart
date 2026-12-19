@@ -184,17 +184,33 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ]),
           ),
         ],
-        if (p == AiProvider.claude) ...[
+        if (p == AiProvider.claude || p == AiProvider.gemini) ...[
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             initialValue: const ['low', 'medium', 'high'].contains(_effort) ? _effort : 'medium',
-            decoration: const InputDecoration(labelText: 'Esforço'),
+            decoration: InputDecoration(labelText: p == AiProvider.gemini ? 'Raciocínio' : 'Esforço'),
             items: const [
               DropdownMenuItem(value: 'low', child: Text('Rápido')),
               DropdownMenuItem(value: 'medium', child: Text('Equilibrado')),
               DropdownMenuItem(value: 'high', child: Text('Caprichado (mais lento)')),
             ],
             onChanged: (v) => _effort = v ?? 'medium',
+          ),
+        ],
+        if (p == AiProvider.gemini) ...[
+          const SizedBox(height: 8),
+          SwitchListTile(
+            key: const ValueKey('ai:webSearch'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.travel_explore),
+            title: const Text('Pesquisar na web (Google)'),
+            subtitle: const Text('O Gemini pesquisa no Google antes de responder: bom para bibliotecas, APIs e versões novas. '
+                'Fica um pouco mais lento e pode gastar mais da cota. Só no endereço oficial do Google.'),
+            value: ai.webSearch,
+            onChanged: (v) async {
+              await ai.saveSettings(webSearch: v);
+              setState(() {});
+            },
           ),
         ],
         const SizedBox(height: 8),

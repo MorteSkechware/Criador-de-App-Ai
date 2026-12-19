@@ -83,12 +83,30 @@ class AiService extends ChangeNotifier {
   /// Nada é aplicado sem o criador revisar.
   bool autoFill = true;
 
+  /// Gemini: pesquisa no Google antes de responder (dados atuais, documentação nova).
+  /// Usa a API "interactions" do Google com a ferramenta google_search.
+  bool webSearch = false;
+
   /// Chave de cada empresa guardada separada (a do Claude mantém o nome antigo).
   String _keyName(AiProvider p) => p == AiProvider.claude ? 'claude_api_key' : 'ai_key_${p.name}';
   String get _kKey => _keyName(provider);
 
   bool get isReady => hasKey || !provider.needsKey;
   bool get isClaude => provider == AiProvider.claude;
+
+  /// Gemini pelo endereço oficial do Google (onde existem pesquisa na web e a API "interactions").
+  bool get isGoogleGemini =>
+      provider == AiProvider.gemini && (testAnyGeminiHost || Uri.tryParse(baseUrl)?.host == 'generativelanguage.googleapis.com');
+  @visibleForTesting
+  static bool testAnyGeminiHost = false;
+
+  /// Limite de saída: o assistente e "Criar app" devolvem o projeto inteiro.
+  /// No Gemini vai até 65536 (o máximo dos modelos atuais); no Claude, 32000.
+  int _maxOut(AiTask task) {
+    final big = task == AiTask.assistant || task == AiTask.createApp;
+    if (provider == AiProvider.gemini) return big ? 65536 : 16384;
+    return big ? 32000 : 16000;
+  }
 
   /// Compatibilidade: endereço completo usado antes (Claude).
   String get endpoint => isClaude ? '$baseUrl/messages' : '$baseUrl/chat/completions';
@@ -102,6 +120,7 @@ class AiService extends ChangeNotifier {
     model = sp.getString('ai_model_${provider.name}') ?? (isClaude ? sp.getString('ai_model') ?? model : '');
     effort = sp.getString('ai_effort') ?? effort;
     autoFill = sp.getBool('ai_auto_fill') ?? true;
+    webSearch = sp.getBool('ai_web_search') ?? false;
     await _loadKey();
   }
 
@@ -124,9 +143,10 @@ class AiService extends ChangeNotifier {
     await _loadKey();
   }
 
-  Future<void> saveSettings({String? baseUrl, String? model, String? effort, bool? autoFill}) async {
+  Future<void> saveSettings({String? baseUrl, String? model, String? effort, bool? autoFill, bool? webSearch}) async {
     final sp = await SharedPreferences.getInstance();
     if (autoFill != null) await sp.setBool('ai_auto_fill', this.autoFill = autoFill);
+    if (webSearch != null) await sp.setBool('ai_web_search', this.webSearch = webSearch);
     if (baseUrl != null) {
       await sp.setString('ai_base_${provider.name}', this.baseUrl = baseUrl.trim().replaceFirst(RegExp(r'/+$'), ''));
     }
@@ -261,16 +281,19 @@ class AiService extends ChangeNotifier {
         '(com.google.gson.Gson com toJson/fromJson e com.google.gson.reflect.TypeToken, para listas e mapas), o FirebaseLite '
         '(FirebaseDatabase/FirebaseAuth) e os métodos _jsonMap, _jsonListMap e _listMapJson. Não diga que eles faltam. '
         'Responda só com o JSON pedido, em português do Brasil.';
-    return isClaude ? _runClaude(task, key, system, user.toString()) : _runOpenAi(task, key, system, user.toString());
+    if (isClaude) return _runClaude(task, key, system, user.toString());
+    if (isGoogleGemini && webSearch) return _runGeminiSearch(task, key, system, user.toString());
+    return _runOpenAi(task, key, system, user.toString());
   }
 
-  Future<http.Response> _post(String url, String key, String body) async {
+  Future<http.Response> _post(String url, String key, String body, {bool google = false}) async {
     if (PromptSanitizer.containsSecret(body)) {
       throw AiException('Envio bloqueado: o pedido parecia conter uma senha, token ou chave. Remova-a do texto.');
     }
     try {
       for (var tentativa = 0;; tentativa++) {
-        final res = await _http.post(Uri.parse(url), headers: _headers(key), body: body).timeout(const Duration(minutes: 8));
+        final headers = google ? {'content-type': 'application/json', 'x-goog-api-key': key} : _headers(key);
+        final res = await _http.post(Uri.parse(url), headers: headers, body: body).timeout(const Duration(minutes: 8));
         // limite por minuto: espera o tempo pedido pela empresa e tenta de novo (até 2 vezes)
         if (res.statusCode == 429 && tentativa < 2 && _limitKind(_apiMessage(res)) == 'rate') {
           final inMsg = RegExp(r'try again in ([0-9.]+)s').firstMatch(_apiMessage(res) ?? '');
@@ -297,7 +320,7 @@ class AiService extends ChangeNotifier {
     final body = jsonEncode({
       'model': model,
       // o assistente devolve o projeto inteiro: com 16000 projetos médios estouravam ("Resposta grande demais")
-      'max_tokens': task == AiTask.assistant || task == AiTask.createApp ? 32000 : 16000,
+      'max_tokens': _maxOut(task),
       'system': system,
       'messages': [
         {'role': 'user', 'content': user},
@@ -340,7 +363,11 @@ class AiService extends ChangeNotifier {
     ];
     String? lastError;
     final memo = '$baseUrl|$model';
-    for (final f in formats.skip((_formatOk[memo] ?? 0).clamp(0, formats.length - 1))) {
+    final gemini = provider == AiProvider.gemini;
+    for (var i = (_formatOk[memo] ?? 0).clamp(0, formats.length - 1); i < formats.length; i++) {
+      final f = formats[i];
+      // Gemini: limite de saída maior e nível de raciocínio (o "Esforço" da tela Configurar IA)
+      final thinking = gemini && !_noThinking.contains(memo);
       final body = jsonEncode({
         'model': model,
         'messages': [
@@ -348,8 +375,15 @@ class AiService extends ChangeNotifier {
           {'role': 'user', 'content': f != null && f['type'] == 'json_schema' ? user : withSchema},
         ],
         'response_format': ?f,
+        if (gemini) 'max_tokens': _maxOut(task),
+        if (thinking) 'reasoning_effort': effort,
       });
       final res = await _post('$baseUrl/chat/completions', key, body);
+      if (thinking && res.statusCode == 400 && RegExp(r'reasoning|thinking', caseSensitive: false).hasMatch(_apiMessage(res) ?? '')) {
+        _noThinking.add(memo); // modelo antigo sem raciocínio ajustável: repete sem ele
+        i--;
+        continue;
+      }
       if (res.statusCode == 400 || res.statusCode == 422) {
         lastError = _httpError(res);
         _formatOk[memo] = formats.indexOf(f) + 1; // não tenta mais este formato (menos pedidos = menos limite)
@@ -366,6 +400,62 @@ class AiService extends ChangeNotifier {
       return _fill(_json(text), schema);
     }
     throw AiException(lastError ?? 'A IA não aceitou o pedido.');
+  }
+
+  /// Modelos do Gemini que recusaram o nível de raciocínio.
+  static final _noThinking = <String>{};
+
+  /// Gemini com pesquisa no Google (API "interactions", ferramenta google_search).
+  /// O esquema vai no texto: alguns modelos não aceitam ferramenta junto com saída JSON forçada.
+  Future<Map<String, dynamic>> _runGeminiSearch(AiTask task, String key, String system, String user) async {
+    final schema = _schema(task);
+    final url = '${baseUrl.replaceFirst(RegExp(r'/openai/?$'), '')}/interactions';
+    final body = jsonEncode({
+      'model': model.startsWith('models/') ? model.substring(7) : model,
+      'system_instruction': '$system Pesquise na web quando precisar de dados atuais (versões, APIs, documentação) '
+          'e use o que encontrar, mas a resposta final continua sendo só o JSON.',
+      'input': '$user\n\nResponda SOMENTE com um objeto JSON neste esquema (JSON Schema):\n${jsonEncode(schema)}',
+      'tools': [
+        {'type': 'google_search'},
+      ],
+      'generation_config': {
+        'max_output_tokens': _maxOut(task),
+        'thinking_level': const ['low', 'medium', 'high'].contains(effort) ? effort : 'medium',
+      },
+      'store': false,
+    });
+    final res = await _post(url, key, body, google: true);
+    if (res.statusCode != 200) throw AiException(_httpError(res));
+    final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final text = geminiInteractionText(j);
+    if (j['status'] == 'incomplete' && text.trim().isEmpty) throw AiException('Resposta grande demais. Peça algo menor.');
+    if (text.trim().isEmpty) throw AiException('A IA não respondeu (status: ${j['status'] ?? 'desconhecido'}). Tente de novo.');
+    try {
+      return _fill(_json(text), schema);
+    } on AiException {
+      if (j['status'] == 'incomplete') throw AiException('Resposta grande demais. Peça algo menor.');
+      rethrow;
+    }
+  }
+
+  /// Texto final de uma resposta da API "interactions" (passos model_output; formato antigo: outputs).
+  @visibleForTesting
+  static String geminiInteractionText(Map<String, dynamic> j) {
+    final out = StringBuffer();
+    final steps = j['steps'];
+    if (steps is List) {
+      // só o último passo de resposta do modelo (antes dele podem vir pesquisas e rascunhos)
+      final last = steps.whereType<Map>().where((s) => s['type'] == 'model_output').lastOrNull;
+      for (final c in (last?['content'] as List? ?? const [])) {
+        if (c is Map && c['type'] == 'text') out.write(c['text'] ?? '');
+      }
+    }
+    if (out.isEmpty && j['outputs'] is List) {
+      for (final c in (j['outputs'] as List).whereType<Map>()) {
+        if (c['type'] == 'text') out.write(c['text'] ?? '');
+      }
+    }
+    return out.toString();
   }
 
   /// Aceita JSON puro ou dentro de ```json ... ```.
