@@ -628,7 +628,9 @@ class _PhonePreviewState extends State<PhonePreview> {
             widthFactor: 1,
             heightFactor: 1,
             child: Text(
-              shown.isNotEmpty ? shown : (c.hint.isEmpty ? ' ' : c.hint),
+              shown.isNotEmpty
+                  ? ((c.customAttrs['android:inputType'] ?? '').contains('Password') ? '•' * shown.length : shown)
+                  : (c.hint.isEmpty ? ' ' : c.hint),
               style: style.copyWith(color: shown.isEmpty ? fg.withValues(alpha: 0.45) : color),
               textAlign: align,
             ),
@@ -638,7 +640,9 @@ class _PhonePreviewState extends State<PhonePreview> {
         w = Row(
           mainAxisSize: c.width == 'match' ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            Icon(Icons.check_box_outline_blank, color: fg.withValues(alpha: 0.6)),
+            c.customAttrs['android:checked'] == 'true'
+                ? Icon(Icons.check_box, color: primary)
+                : Icon(Icons.check_box_outline_blank, color: fg.withValues(alpha: 0.6)),
             const SizedBox(width: 8),
             Flexible(child: Text(shown, style: style)),
           ],
@@ -647,7 +651,9 @@ class _PhonePreviewState extends State<PhonePreview> {
         w = Row(
           mainAxisSize: c.width == 'match' ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            Icon(Icons.radio_button_unchecked, color: fg.withValues(alpha: 0.6)),
+            c.customAttrs['android:checked'] == 'true'
+                ? Icon(Icons.radio_button_checked, color: primary)
+                : Icon(Icons.radio_button_unchecked, color: fg.withValues(alpha: 0.6)),
             const SizedBox(width: 8),
             Flexible(child: Text(shown, style: style)),
           ],
@@ -670,6 +676,12 @@ class _PhonePreviewState extends State<PhonePreview> {
                     ],
                   ),
                 ),
+        );
+      case CompType.progress when c.customAttrs['style'] == '?android:attr/progressBarStyle':
+        // estilo círculo (padrão do Pro)
+        w = Padding(
+          padding: const EdgeInsets.all(4),
+          child: SizedBox(width: 40, height: 40, child: CircularProgressIndicator(value: 0.7, color: primary)),
         );
       case CompType.progress:
         w = Padding(
@@ -770,7 +782,9 @@ class _PhonePreviewState extends State<PhonePreview> {
           mainAxisSize: c.width == 'match' ? MainAxisSize.max : MainAxisSize.min,
           children: [
             c.width == 'match' ? Expanded(child: Text(shown, style: style)) : Flexible(child: Text(shown, style: style)),
-            Icon(Icons.toggle_off, size: 36, color: fg.withValues(alpha: 0.5)),
+            c.customAttrs['android:checked'] == 'true'
+                ? Icon(Icons.toggle_on, size: 36, color: primary)
+                : Icon(Icons.toggle_off, size: 36, color: fg.withValues(alpha: 0.5)),
           ],
         );
       case CompType.include:

@@ -8,6 +8,7 @@ import 'package:pointycastle/export.dart';
 
 import '../models/app_project.dart';
 import '../models/blocks.dart';
+import '../models/pro_view_props.dart';
 import 'codegen.dart';
 import 'floating_menu_lite.dart';
 import 'logo.dart';
@@ -778,11 +779,12 @@ class _Screen {
       final w = switch (c.width) { 'match' => -1, 'wrap' => -2, _ => int.tryParse(c.width) };
       if (w != null) l['width'] = w;
     }
+    final inBean = ProViewProps.toBean(c, v); // inputType, checked, scaleType... vão para o campo do Pro
     final inject = [
       if (c.rotation != 0) 'android:rotation="${c.rotation}"',
       if (c.bgImage.isNotEmpty) 'android:background="@drawable/${CodeGen.drawableName(c.bgImage)}"',
       for (final e in c.customAttrs.entries)
-        if (AppComponent.validAttr.hasMatch(e.key) && e.key != 'android:id') '${e.key}="${CodeGen.attrValue(e.value)}"',
+        if (AppComponent.validAttr.hasMatch(e.key) && e.key != 'android:id' && !inBean.contains(e.key)) '${e.key}="${CodeGen.attrValue(e.value)}"',
     ];
     if (inject.isNotEmpty) v['inject'] = inject.join('\n');
     return v;

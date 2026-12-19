@@ -122,9 +122,7 @@ class MainActivity : FlutterActivity() {
                     // vibração da área de trabalho, igual ao Pro (Vibrator.vibrate(100) ao pegar um widget/bloco)
                     val ms = (call.argument<Int>("ms") ?: 100).coerceIn(1, 1000).toLong()
                     try {
-                        val v: Vibrator? = if (Build.VERSION.SDK_INT >= 31)
-                            (getSystemService(VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-                        else @Suppress("DEPRECATION") (getSystemService(VIBRATOR_SERVICE) as? Vibrator)
+                        val v = vibrator()
                         if (v == null || !v.hasVibrator()) { result.success(false); return@setMethodCallHandler }
                         v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
                         result.success(true)
@@ -213,6 +211,11 @@ class MainActivity : FlutterActivity() {
     private fun hasStorage(): Boolean =
         if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
         else checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    @Suppress("DEPRECATION")
+    private fun vibrator(): Vibrator? =
+        if (Build.VERSION.SDK_INT >= 31) (getSystemService(VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        else getSystemService(VIBRATOR_SERVICE) as? Vibrator
 
     private fun log(ch: MethodChannel, line: String) = main.post { ch.invokeMethod("log", line) }
 

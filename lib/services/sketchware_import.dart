@@ -10,6 +10,7 @@ import 'ai_app_builder.dart';
 import 'codegen.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
+import '../models/pro_view_props.dart';
 import 'logo.dart';
 import 'sketchware_export.dart';
 
@@ -1015,6 +1016,7 @@ class SketchwareImport {
     if (w == -2 && !CodeGen.freeWrap(c.type) && !const {CompType.rating, CompType.space, CompType.divider}.contains(c.type)) c.width = 'wrap';
     final bgRes = '${layout['backgroundResource'] ?? ''}'.trim();
     if (bgRes.isNotEmpty && bgRes != 'null' && RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(bgRes)) c.bgImage = bgRes;
+    ProViewProps.fromBean(c, v, text, layout); // inputType, checked, scaleType... do painel do Pro
     final inject = '${v['inject'] ?? ''}';
     for (final mm in RegExp(r'((?:android|app):[A-Za-z][A-Za-z0-9_]{0,60}|\bstyle)\s*=\s*"([^"]*)"').allMatches(inject)) {
       final k = mm.group(1)!, val = mm.group(2)!;

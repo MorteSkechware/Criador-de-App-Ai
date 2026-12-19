@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../models/app_project.dart';
 import '../models/blocks.dart';
+import '../models/pro_view_props.dart';
 import '../models/widget_collection.dart';
 import 'collection_manager_page.dart';
 import '../services/project_translator.dart';
@@ -829,6 +830,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
         ),
       // como o Pro: largura e altura primeiro (Linear, Scroll e todos)
       (Icons.code, 'Atributos personalizados', '${c.customAttrs.length}', () => _customAttrs(c)),
+      if (s.parentOf(c)?.type == CompType.relative)
+        (Icons.dashboard_customize_outlined, 'Regras do Relativo', ProViewProps.rulesOf(c), () => _relativeRules(c)),
       if (family != null) (Icons.swap_horiz, 'Converter', t.androidClass, () => _convert(c, family)),
       if (t != CompType.space && t != CompType.divider)
         (
@@ -1068,6 +1071,25 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
           colorName(c.background),
           () => _propColor(c, 'Cor de fundo', c.background, (v) => c.background = v),
         ),
+      // propriedades que o Pro tem como campo próprio (tipo de entrada, marcado, escala da imagem...)
+      for (final pp in ProViewProps.of(t))
+        (
+          _proPropIcon(pp.attr),
+          pp.label,
+          pp.shown(c),
+          () async {
+            if (pp.color) {
+              final cur = int.tryParse(pp.valueOf(c).replaceFirst('#', ''), radix: 16) ?? 0;
+              await _propColor(c, pp.label, cur, (v) => pp.set(c, v == 0 ? '' : CodeGen.hex(v)));
+            } else if (pp.number) {
+              final cur = double.tryParse(pp.valueOf(c).replaceAll('dp', '')) ?? 0;
+              await _propNum(c, pp.label, cur, 0, (v) => pp.set(c, v <= 0 ? '' : '${v.round()}${pp.unit}'), min: 0, max: 50, hardMax: 1000, unit: pp.unit, emptyLabel: 'padrão');
+            } else {
+              final v = await _choose(pp.label, pp.options, pp.valueOf(c));
+              if (v != null) pp.set(c, v);
+            }
+          },
+        ),
       (
         Icons.rotate_right,
         'Rotação',
@@ -1280,6 +1302,64 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   }
 
   /// "Custom attributes": atributos XML extras (só android:…).
+  /// Regras do RelativeLayout (below, alignParentEnd...), como o "parent_attr" do Sketchware Pro.
+  Future<void> _relativeRules(AppComponent c) async {
+    final siblings = [for (final x in s.parentOf(c)?.children ?? const <AppComponent>[]) if (!identical(x, c)) x.id];
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.8),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              children: [
+                Text('Regras do Relativo · ${c.id}', style: Theme.of(ctx).textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text(
+                  'Onde o widget fica dentro do RelativeLayout. Sem regras ele fica no canto de cima.',
+                  style: TextStyle(fontSize: 12, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+                ),
+                for (final r in ProViewProps.relativeFlags)
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(ProViewProps.ruleName(r)),
+                    value: c.customAttrs[r] == 'true',
+                    onChanged: (on) {
+                      set(() => on ? c.customAttrs[r] = 'true' : c.customAttrs.remove(r));
+                      _save();
+                    },
+                  ),
+                for (final r in ProViewProps.relativeIds)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(ProViewProps.ruleName(r)),
+                    trailing: DropdownButton<String>(
+                      value: siblings.contains(c.customAttrs[r]?.replaceFirst('@id/', '')) ? c.customAttrs[r]!.replaceFirst('@id/', '') : '',
+                      items: [
+                        const DropdownMenuItem(value: '', child: Text('nenhum')),
+                        for (final id in siblings) DropdownMenuItem(value: id, child: Text(id)),
+                      ],
+                      onChanged: (id) {
+                        set(() => (id == null || id.isEmpty) ? c.customAttrs.remove(r) : c.customAttrs[r] = '@id/$id');
+                        _save();
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   Future<void> _customAttrs(AppComponent c) async {
     final name = TextEditingController(text: 'android:');
     final value = TextEditingController();
@@ -1731,6 +1811,24 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   );
 
   static String _n(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
+
+  static IconData _proPropIcon(String attr) => switch (attr) {
+    'android:inputType' => Icons.keyboard_outlined,
+    'android:imeOptions' => Icons.keyboard_return,
+    'android:singleLine' => Icons.short_text,
+    'android:textColorHint' => Icons.format_color_text,
+    'android:checked' => Icons.check_box_outlined,
+    'android:scaleType' => Icons.aspect_ratio,
+    'android:spinnerMode' => Icons.arrow_drop_down_circle_outlined,
+    'android:dividerHeight' => Icons.horizontal_rule,
+    'style' => Icons.linear_scale,
+    'android:indeterminate' => Icons.autorenew,
+    'android:firstDayOfWeek' => Icons.calendar_today_outlined,
+    'android:weightSum' => Icons.functions,
+    'android:enabled' => Icons.power_settings_new,
+    'android:clickable' => Icons.touch_app_outlined,
+    _ => Icons.tune,
+  };
 
   static String? Function(String) _set(void Function(String) f) => (v) {
     f(v);
