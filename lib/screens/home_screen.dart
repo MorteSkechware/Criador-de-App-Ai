@@ -456,63 +456,116 @@ class _HomeScreenState extends State<HomeScreen> {
             else
               for (final p in list)
                 // linha de projeto como na lista do Sketchware Pro: ícone com o número embaixo, nome, app (versão) e pacote
-                InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => _open(p),
-                  onLongPress: () => _options(p),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
-                    child: Row(
-                      children: [
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Card(
-                              margin: EdgeInsets.zero,
-                              clipBehavior: Clip.antiAlias,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                              child: SizedBox(width: 60, height: 60, child: appLogo(p)),
+                _ProjectRow(project: p, onTap: () => _open(p), onOptions: () => _options(p)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Linha de projeto no mesmo molde do myprojects_item.xml do Sketchware Pro:
+/// altura fixa, ícone 60dp com o número por cima (embaixo, em branco sobre sombra),
+/// nome, app (versão) e pacote com 4dp entre as linhas, e a seta no fim.
+class _ProjectRow extends StatelessWidget {
+  const _ProjectRow({required this.project, required this.onTap, required this.onOptions});
+
+  final AppProject project;
+  final VoidCallback onTap;
+  final VoidCallback onOptions;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = project;
+    final cs = Theme.of(context).colorScheme;
+    final small = TextStyle(fontSize: 12.5, height: 1.2, color: cs.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        onLongPress: onOptions,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Card(
+                margin: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: cs.outlineVariant, width: 0.5),
+                ),
+                child: SizedBox(
+                  width: 60,
+                  height: 60,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      appLogo(p),
+                      if (p.number > 0) ...[
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.bottomCenter,
+                              end: Alignment.center,
+                              colors: [Color(0x99000000), Color(0x00000000)],
                             ),
-                            if (p.number > 0)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text('${p.number}', style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                p.name,
-                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${p.name} (${p.versionName}) · ${p.screens.length} tela(s)',
-                                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                p.packageName,
-                                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
                           ),
                         ),
-                        IconButton(tooltip: 'Opções do projeto', icon: const Icon(Icons.expand_more), onPressed: () => _options(p)),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 4,
+                          child: Text(
+                            '${p.number}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w500),
+                          ),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
-          ],
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      p.name,
+                      style: const TextStyle(fontSize: 16, height: 1.25, fontWeight: FontWeight.w600),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${p.name} (${p.versionName}) · ${p.screens.length} tela(s)',
+                      style: small,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(p.packageName, style: small, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 36,
+                height: 36,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  tooltip: 'Opções do projeto',
+                  icon: const Icon(Icons.expand_more),
+                  onPressed: onOptions,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
