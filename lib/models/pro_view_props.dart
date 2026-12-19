@@ -148,6 +148,40 @@ class ProViewProps {
     return r.isEmpty ? 'nenhuma' : r.join(', ');
   }
 
+  /// Sugestões de atributos para "Atributos personalizados" (populateAttributes do Pro).
+  static List<String> attrSuggestions(CompType t) {
+    final out = <String>[
+      'android:background', 'android:backgroundTint', 'android:alpha', 'android:visibility',
+      'android:padding', 'android:layout_margin', 'android:elevation', 'android:rotation',
+      'android:scaleX', 'android:scaleY', 'android:translationX', 'android:translationY',
+    ];
+    if (t.hasText) {
+      out.addAll(const [
+        'android:textSize', 'android:textColor', 'android:textStyle', 'android:fontFamily', 'android:typeface',
+        'android:lines', 'android:maxLines', 'android:singleLine', 'android:gravity', 'android:ellipsize',
+        'android:letterSpacing', 'android:lineSpacingExtra', 'android:textAllCaps',
+        'android:drawableLeft', 'android:drawableTop', 'android:drawableRight', 'android:drawableBottom',
+        'android:drawablePadding', 'android:drawableTint',
+      ]);
+    }
+    if (t.isInput) out.addAll(const ['android:hint', 'android:textColorHint', 'android:inputType', 'android:imeOptions', 'android:maxLength']);
+    if (t == CompType.image || t == CompType.circleImage) {
+      out.addAll(const ['android:src', 'android:scaleType', 'android:tint', 'android:adjustViewBounds', 'android:cropToPadding']);
+    }
+    if (t == CompType.linearH || t == CompType.linearV || t == CompType.radioGroup || t == CompType.card) {
+      out.addAll(const ['android:orientation', 'android:gravity', 'android:weightSum', 'android:baselineAligned']);
+    }
+    if (t.isContainer) out.addAll(const ['android:clipChildren', 'android:clipToPadding', 'android:animateLayoutChanges']);
+    if (t == CompType.progress || t == CompType.seek) {
+      out.addAll(const ['android:max', 'android:progress', 'android:indeterminate', 'android:indeterminateTint', 'android:progressTint']);
+    }
+    if (t == CompType.seek) out.add('android:thumbTint');
+    if (_checkable.contains(t)) out.addAll(const ['android:checked', 'android:button', 'android:buttonTint']);
+    if (t == CompType.list) out.addAll(const ['android:divider', 'android:dividerHeight', 'android:choiceMode', 'android:fastScrollEnabled']);
+    final seen = <String>{};
+    return [for (final x in out) if (seen.add(x)) x]..sort();
+  }
+
   static List<ProProp> of(CompType t) => [for (final p in all) if (p.appliesTo(t) && t != CompType.include) p];
 
   static const _inputTypeCodes = {

@@ -29,6 +29,9 @@ class Storage {
 
   bool get autoSave => settings['autoSave'] != false;
   bool get vibrate => settings['vibrate'] != false;
+  /// Atalhos de atributos salvos pelo usuário (como o attribute_shortcuts.json do Pro).
+  List<String> get attrShortcuts => [for (final x in (settings['attrShortcuts'] as List?) ?? const []) '$x'];
+
   bool get allPaletteBlocks => settings['allPaletteBlocks'] == true;
   bool get installAfterBuild => settings['installAfterBuild'] == true;
   /// 'system', 'light' ou 'dark'

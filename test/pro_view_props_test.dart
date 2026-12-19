@@ -114,4 +114,13 @@ void main() {
     expect(ProViewProps.rulesOf(c), 'below b, centerInParent');
     expect(ProViewProps.rulesOf(AppComponent(id: 'x', type: CompType.text)), 'nenhuma');
   });
+
+  test('atalhos de atributos por tipo (como no Pro)', () {
+    final img = ProViewProps.attrSuggestions(CompType.image);
+    expect(img, containsAll(['android:src', 'android:scaleType', 'android:background']));
+    expect(img, isNot(contains('android:inputType')));
+    final inp = ProViewProps.attrSuggestions(CompType.input);
+    expect(inp, containsAll(['android:inputType', 'android:maxLength', 'android:textSize']));
+    expect(inp.toSet().length, inp.length);
+  });
 }

@@ -1360,6 +1360,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     if (mounted) setState(() {});
   }
 
+  /// @string/…, @color/…, @dimen/…, @drawable/… que existem no projeto (para o valor de um atributo).
+  List<String> get _resRefs => [for (final r in CodeGen.drawables(p)) if (r.startsWith('@')) r]..sort();
+
   Future<void> _customAttrs(AppComponent c) async {
     final name = TextEditingController(text: 'android:');
     final value = TextEditingController();
@@ -1378,10 +1381,58 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
               Text('Atributos personalizados · ${c.id}', style: Theme.of(ctx).textTheme.titleMedium),
               const SizedBox(height: 4),
               Text(
-                'Vão direto no XML do componente (ex.: android:letterSpacing = 0.1). Só atributos android:.',
+                'Vão direto no XML do componente (ex.: android:letterSpacing = 0.1). Toque num atalho para escolher o atributo; ☆ salva o seu.',
                 style: TextStyle(fontSize: 12, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 8),
+              // atalhos de atributos (como no Pro): os salvos primeiro, depois os do tipo do widget
+              SizedBox(
+                height: 40,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final a in {...Storage.instance.attrShortcuts, ...ProViewProps.attrSuggestions(c.type)})
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: GestureDetector(
+                          onLongPress: Storage.instance.attrShortcuts.contains(a)
+                              ? () async {
+                                  await Storage.instance.setSetting('attrShortcuts', [...Storage.instance.attrShortcuts]..remove(a));
+                                  set(() {});
+                                }
+                              : null,
+                          child: ActionChip(
+                            avatar: Storage.instance.attrShortcuts.contains(a) ? const Icon(Icons.star, size: 16) : null,
+                            label: Text(a.replaceFirst('android:', ''), style: const TextStyle(fontSize: 12)),
+                            onPressed: () => set(() {
+                              name.text = a;
+                              value.text = c.customAttrs[a] ?? '';
+                            }),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              // recursos do projeto (@string, @color, @dimen, @drawable...) para o valor
+              if (_resRefs.isNotEmpty)
+                SizedBox(
+                  height: 40,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (final r in _resRefs)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ActionChip(
+                            avatar: const Icon(Icons.link, size: 16),
+                            label: Text(r, style: const TextStyle(fontSize: 12)),
+                            onPressed: () => set(() => value.text = r),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               for (final e in c.customAttrs.entries.toList())
                 ListTile(
                   dense: true,
@@ -1408,6 +1459,16 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                       controller: value,
                       decoration: const InputDecoration(labelText: 'Valor'),
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Salvar como atalho',
+                    icon: const Icon(Icons.star_outline),
+                    onPressed: () async {
+                      final n = name.text.trim();
+                      if (!AppComponent.validAttr.hasMatch(n) || Storage.instance.attrShortcuts.contains(n)) return;
+                      await Storage.instance.setSetting('attrShortcuts', [...Storage.instance.attrShortcuts, n]);
+                      set(() {});
+                    },
                   ),
                   IconButton.filled(
                     key: const ValueKey('addAttr'),
