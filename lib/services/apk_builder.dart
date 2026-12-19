@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/app_project.dart';
+import 'build_doctor.dart';
 import 'codegen.dart';
 import 'local_libs.dart';
 
@@ -22,9 +23,9 @@ class ApkBuilder {
 
   static String apkName(AppProject pr) => '${AppProject.slug(pr.name)}_v${pr.versionName.replaceAll(RegExp(r'[^0-9A-Za-z.]'), '')}.apk';
 
-  Future<Directory> writeProject(AppProject pr, Directory dir) async {
+  Future<Directory> writeProject(AppProject pr, Directory dir, {Map<String, Object>? files}) async {
     if (await dir.exists()) await dir.delete(recursive: true);
-    for (final e in CodeGen.generate(pr).entries) {
+    for (final e in (files ?? CodeGen.generate(pr)).entries) {
       final f = File(p.join(dir.path, e.key));
       await f.parent.create(recursive: true);
       final v = e.value;
@@ -37,21 +38,67 @@ class ApkBuilder {
     return dir;
   }
 
-  Future<File> build(AppProject pr) async {
+  /// A última build reaproveitou o APK anterior (nada tinha mudado).
+  bool lastReused = false;
+
+  /// Gera o APK. [files] = o código já gerado (CodeGen.generate), para não gerar duas vezes.
+  /// Quando nada mudou desde a última build que deu certo, devolve o mesmo APK na hora
+  /// (a não ser com [force]).
+  Future<File> build(AppProject pr, {Map<String, Object>? files, bool force = false}) async {
     if (!Platform.isAndroid) throw PlatformException(code: 'platform', message: 'Gerar APK funciona no Android.');
+    lastReused = false;
     final support = await getApplicationSupportDirectory();
-    final dir = await writeProject(pr, Directory(p.join(support.path, 'gen', pr.id)));
+    final gen = files ?? CodeGen.generate(pr);
+    final libs = await LocalLibs.dirsFor(pr.localLibs); // bibliotecas locais ligadas no projeto
+    final androidx = CodeGen.usesAndroidx(pr); // AppCompat/Material vão junto no APK
     final out = File(p.join(support.path, 'apks', apkName(pr)));
+    final fpFile = File(p.join(support.path, 'apks', '.${pr.id}.fp'));
+    var fp = '';
+    try {
+      final key = await keyInfo(); // trocar a chave também pede build nova
+      fp = BuildFingerprint.of(gen, {
+        'versionCode': pr.versionCode,
+        'versionName': pr.versionName,
+        'androidx': androidx,
+        'libs': [for (final l in libs) '$l:${_stamp(l)}'],
+        'key': '${key['sha256'] ?? key['alias'] ?? key}',
+        'out': out.path,
+      });
+      if (!force && out.existsSync() && fpFile.existsSync() && fpFile.readAsStringSync() == fp) {
+        lastReused = true;
+        onLog?.call('Nada mudou desde a última build: APK reaproveitado.');
+        return out;
+      }
+    } catch (_) {
+      fp = '';
+    }
+    if (fpFile.existsSync()) await fpFile.delete();
+    final dir = await writeProject(pr, Directory(p.join(support.path, 'gen', pr.id)), files: gen);
     await out.parent.create(recursive: true);
     final path = await _ch.invokeMethod<String>('build', {
       'projectDir': dir.path,
       'outApk': out.path,
       'versionCode': pr.versionCode,
       'versionName': pr.versionName,
-      'androidx': CodeGen.usesAndroidx(pr), // AppCompat/Material vão junto no APK
-      'libs': await LocalLibs.dirsFor(pr.localLibs), // bibliotecas locais ligadas no projeto
+      'androidx': androidx,
+      'libs': libs,
     });
-    return File(path ?? out.path);
+    final apk = File(path ?? out.path);
+    if (fp.isNotEmpty && apk.path == out.path) {
+      try {
+        await fpFile.writeAsString(fp);
+      } catch (_) {}
+    }
+    return apk;
+  }
+
+  /// Data de mudança de uma pasta de biblioteca (para notar quando ela é trocada).
+  static String _stamp(String dir) {
+    try {
+      return Directory(dir).statSync().modified.millisecondsSinceEpoch.toString();
+    } catch (_) {
+      return '';
+    }
   }
 
   Future<String?> install(File apk) => _ch.invokeMethod<String>('install', {'apk': apk.path});

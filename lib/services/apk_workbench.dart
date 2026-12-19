@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:path/path.dart' as pth;
 import 'package:pointycastle/export.dart';
 
+import 'build_doctor.dart';
 import 'package_analyzer.dart';
 
 // =============================================================================
@@ -796,6 +797,16 @@ class PatchStep {
     }
   }
 
+  /// Checagem do texto novo (XML/JSON/chaves do código) antes de aplicar.
+  /// Só recusa erro que o arquivo não tinha antes (não trava arquivo que já veio quebrado).
+  String? checkText(String text, {String? before}) {
+    final errs = SourceCheck.checkFile(path, text).where((i) => i.isError).toList();
+    if (errs.isEmpty) return null;
+    if (before != null && SourceCheck.checkFile(path, before).any((i) => i.isError)) return null;
+    final e = errs.first;
+    return 'A checagem recusou: ${e.title}${e.line > 0 ? ' (linha ${e.line})' : ''}${e.detail.isEmpty ? '' : ': ${e.detail}'}';
+  }
+
   /// Aplica na sessão. Devolve o erro (ou null quando deu certo).
   String? apply(ApkEditSession s) {
     final label = 'IA: ${action.label.toLowerCase()} $path';
@@ -812,13 +823,18 @@ class PatchStep {
               : 'Só arquivos de texto podem ser trocados pela IA.';
         }
         if (action == PatchStepAction.overwrite && b == null) return 'O arquivo não existe (use criar).';
+        final bad = checkText(content);
+        if (bad != null) return bad;
         s.putText(path, content, label: label);
       case PatchStepAction.replaceText:
         if (b == null) return 'O arquivo não existe.';
         if (!ApkEditSession.isEditableText(path, b)) return 'Só arquivos de texto podem ser editados.';
         final t = utf8.decode(b, allowMalformed: true);
         if (find.isEmpty || !t.contains(find)) return 'O trecho a trocar não foi achado no arquivo.';
-        s.putText(path, t.replaceFirst(find, content), label: label);
+        final after = t.replaceFirst(find, content);
+        final bad = checkText(after, before: t);
+        if (bad != null) return bad;
+        s.putText(path, after, label: label);
     }
     return null;
   }

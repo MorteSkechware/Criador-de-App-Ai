@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:criador_apps_ia/screens/apk_workbench_page.dart';
 import 'package:criador_apps_ia/services/ai_service.dart';
 import 'package:criador_apps_ia/services/apk_workbench.dart';
+import 'package:criador_apps_ia/services/build_doctor.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pointycastle/export.dart';
@@ -489,5 +490,61 @@ void main() {
     await t.pumpWidget(const MaterialApp(home: ApkWorkbenchPage()));
     expect(find.text('Oficina de APK'), findsOneWidget);
     expect(find.text('Abrir APK'), findsOneWidget);
+  });
+
+  group('Vai instalar? (ideias do ApkCraft)', () {
+    InstallReport check(Uint8List apk) => InstallDoctor.analyze(apk, ApkOverview.read(apk));
+    List<String> titles(InstallReport r, CheckLevel l) => [for (final c in r.checks) if (c.level == l) c.title];
+
+    test('lê o diretório central: compressão e onde começam os dados', () {
+      final arsc = List<int>.generate(64, (i) => i);
+      final apk = _zip({'AndroidManifest.xml': _axml(), 'resources.arsc': arsc, 'a.txt': utf8.encode('x' * 500)}, stored: {'resources.arsc'});
+      final e = {for (final x in InstallDoctor.zipEntries(apk)) x.name: x};
+      expect(e.keys, containsAll(['AndroidManifest.xml', 'resources.arsc', 'a.txt']));
+      expect(e['resources.arsc']!.stored, isTrue);
+      expect(e['a.txt']!.stored, isFalse);
+      final off = e['resources.arsc']!.dataOffset;
+      expect(apk.sublist(off, off + 64), arsc);
+    });
+
+    test('sem assinatura e sem DEX: não instala, com o motivo', () {
+      final r = check(_zip({'AndroidManifest.xml': _axml(), 'resources.arsc': [1, 2, 3, 4]}));
+      expect(r.canInstall, isFalse);
+      expect(titles(r, CheckLevel.error), containsAll(['Nenhum classes.dex', 'Sem assinatura']));
+      expect(titles(r, CheckLevel.ok), contains('Manifesto compilado'));
+      expect(r.score, lessThan(60));
+      expect(r.aiPrompt(), contains('Sem assinatura'));
+    });
+
+    test('manifesto em texto puro é erro', () {
+      final r = check(_zip({'AndroidManifest.xml': utf8.encode('<manifest package="com.a.b"><application/></manifest>'), 'classes.dex': _dex(['a.B'])}));
+      expect(titles(r, CheckLevel.error), contains('Manifesto em texto puro'));
+    });
+
+    test('assinado (v2) com DEX válido: instala', () {
+      final apk = _withSigningBlock(_zip({'AndroidManifest.xml': _axml(), 'classes.dex': _dex(['com.teste.app.Main'])}), [0x7109871a]);
+      final r = check(apk);
+      expect(titles(r, CheckLevel.error), isEmpty);
+      expect(r.canInstall, isTrue);
+      expect(titles(r, CheckLevel.ok), containsAll(['1 DEX válido(s)', 'Assinado com v2']));
+      expect(r.summary, startsWith('Instala'));
+    });
+
+    test('passo da IA que quebra o XML é recusado; arquivo que já vinha quebrado passa', () {
+      final s = ApkEditSession('app.apk', _zip({
+        'AndroidManifest.xml': _axml(),
+        'res/xml/ok.xml': utf8.encode('<a><b/></a>'),
+        'res/xml/ruim.xml': utf8.encode('<a><b></a>'),
+      }));
+      final bad = PatchStep(action: PatchStepAction.replaceText, path: 'res/xml/ok.xml', find: '<b/>', content: '<b>');
+      expect(bad.apply(s), contains('A checagem recusou'));
+      expect(s.changes, isEmpty);
+      final good = PatchStep(action: PatchStepAction.replaceText, path: 'res/xml/ok.xml', find: '<b/>', content: '<c/>');
+      expect(good.apply(s), isNull);
+      final old = PatchStep(action: PatchStepAction.replaceText, path: 'res/xml/ruim.xml', find: '<a>', content: '<x>');
+      expect(old.apply(s), isNull);
+      final json = PatchStep(action: PatchStepAction.create, path: 'assets/c.json', content: '{"a": }');
+      expect(json.apply(s), contains('JSON'));
+    });
   });
 }
