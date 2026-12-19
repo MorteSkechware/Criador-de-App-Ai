@@ -63,10 +63,26 @@ class Storage {
 
   bool isUnsaved(AppProject pr) => unsaved.contains(pr.id);
 
-  /// Pequena vibração ao soltar um widget/bloco (se ligada nas configurações).
-  void tick() {
-    if (vibrate) HapticFeedback.selectionClick();
+  static const _vibCh = MethodChannel('criadorapps/builder');
+
+  /// Vibração de verdade (serviço Vibrator do Android, como o Pro). Se o canal não existir
+  /// (testes, outro sistema), usa o retorno tátil do Flutter.
+  void _buzz(int ms) {
+    if (!vibrate) return;
+    try {
+      _vibCh.invokeMethod<bool>('vibrate', {'ms': ms}).then((ok) {
+        if (ok != true) HapticFeedback.mediumImpact();
+      }, onError: (_) {
+        HapticFeedback.mediumImpact();
+      });
+    } catch (_) {}
   }
+
+  /// Vibra ao SEGURAR um widget/bloco na área de trabalho (100 ms, igual ao ViewEditor do Pro).
+  void grab() => _buzz(100);
+
+  /// Vibra ao SOLTAR um widget/bloco na tela (mais curto).
+  void tick() => _buzz(40);
 
   /// Nome do arquivo de backup a partir do formato escolhido pelo usuário.
   String backupFileName(AppProject pr, [DateTime? now]) {

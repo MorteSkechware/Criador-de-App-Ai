@@ -148,9 +148,11 @@ class BlockView extends StatelessWidget {
           return LongPressDraggable<Object>(
             data: drag,
             delay: const Duration(milliseconds: 200),
-            hapticFeedbackOnStart: true,
             dragAnchorStrategy: pointerDragAnchorStrategy,
-            onDragStarted: () => h.onDragStart?.call(drag),
+            onDragStarted: () {
+              Storage.instance.grab(); // vibra ao segurar (como no Pro)
+              h.onDragStart?.call(drag);
+            },
             onDragEnd: (_) => h.onDragEnd?.call(),
             onDraggableCanceled: (_, _) => h.onDragEnd?.call(),
             feedback: Material(
@@ -664,6 +666,7 @@ class _PaletteState extends State<BlockPalette> {
           delay: const Duration(milliseconds: 150),
           data: b,
           dragAnchorStrategy: pointerDragAnchorStrategy,
+          onDragStarted: Storage.instance.grab,
           feedback: Material(color: Colors.transparent, child: Opacity(opacity: 0.85, child: Transform.translate(offset: const Offset(-20, -20), child: view))),
           childWhenDragging: Opacity(opacity: 0.35, child: view),
           child: piece,

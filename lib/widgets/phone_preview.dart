@@ -298,7 +298,10 @@ class _PhonePreviewState extends State<PhonePreview> {
             dragAnchorStrategy: pointerDragAnchorStrategy,
             feedback: dragChip(context, compIcon(c.type), c.id),
             childWhenDragging: Opacity(opacity: 0.3, child: child),
-            onDragStarted: () => widget.onDragging?.call(true),
+            onDragStarted: () {
+              Storage.instance.grab(); // vibra ao segurar (como no Pro)
+              widget.onDragging?.call(true);
+            },
             onDragEnd: (_) {
               widget.onDragging?.call(false);
               if (mounted) _hover(null, null);

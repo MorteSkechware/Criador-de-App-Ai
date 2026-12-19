@@ -516,6 +516,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
         affinity: Axis.horizontal, // arrastar para o lado; para cima/baixo rola a lista
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: dragChip(context, compIcon(t), _paletteName(t)),
+        onDragStarted: Storage.instance.grab, // vibra ao pegar (como no Pro)
         child: tile, // só arrastar e soltar (como no Sketchware)
       );
     }
@@ -590,6 +591,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                 affinity: Axis.horizontal,
                 dragAnchorStrategy: pointerDragAnchorStrategy,
                 feedback: dragChip(context, compIcon(w.type), w.name),
+                onDragStarted: Storage.instance.grab,
                 child: GestureDetector(
                   onLongPress: () async {
                     final del = await showDialog<bool>(
@@ -704,6 +706,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       onWillAcceptWithDetails: (d) => d.data is AppComponent,
       onAcceptWithDetails: (d) {
         setState(() => _dragging = false);
+        Storage.instance.tick();
         _delete(d.data as AppComponent);
       },
       builder: (_, cand, _) => AnimatedContainer(

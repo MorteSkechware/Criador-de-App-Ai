@@ -289,9 +289,11 @@ class ActionListEditorState extends State<ActionListEditor> {
         data: StackDrag(widget.actions, i),
         // como no Sketchware Pro: metade do tempo de toque longo do Android (~200 ms) e a peça já sai
         delay: const Duration(milliseconds: 200),
-        hapticFeedbackOnStart: true,
         dragAnchorStrategy: pointerDragAnchorStrategy,
-        onDragStarted: () => dc.start(StackDrag(widget.actions, i), _downAt, grab: _grab),
+        onDragStarted: () {
+          Storage.instance.grab(); // vibra ao segurar (como no Pro)
+          dc.start(StackDrag(widget.actions, i), _downAt, grab: _grab);
+        },
         onDragUpdate: (d) => dc.update(d.globalPosition),
         onDragEnd: (_) => _dragEnded(dc, i),
         onDraggableCanceled: (_, _) => _dragEnded(dc, i),

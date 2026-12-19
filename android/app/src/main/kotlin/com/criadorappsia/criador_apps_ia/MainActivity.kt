@@ -8,6 +8,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import java.util.Locale
@@ -115,6 +118,20 @@ class MainActivity : FlutterActivity() {
                     }.start()
                 }
                 // Acesso às pastas do armazenamento (para achar projetos do Sketchware).
+                "vibrate" -> {
+                    // vibração da área de trabalho, igual ao Pro (Vibrator.vibrate(100) ao pegar um widget/bloco)
+                    val ms = (call.argument<Int>("ms") ?: 100).coerceIn(1, 1000).toLong()
+                    try {
+                        val v: Vibrator? = if (Build.VERSION.SDK_INT >= 31)
+                            (getSystemService(VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+                        else @Suppress("DEPRECATION") (getSystemService(VIBRATOR_SERVICE) as? Vibrator)
+                        if (v == null || !v.hasVibrator()) { result.success(false); return@setMethodCallHandler }
+                        v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.success(false)
+                    }
+                }
                 "voice" -> {
                     // comando de voz: abre o reconhecedor do Android e devolve o texto falado (ou null)
                     voiceResult?.success(null)
