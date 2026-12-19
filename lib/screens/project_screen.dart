@@ -20,6 +20,7 @@ import '../widgets/phone_preview.dart';
 import '../widgets/project_resources.dart';
 import '../widgets/save_action.dart';
 import 'build_screen.dart';
+import 'apk_workbench_page.dart';
 import 'package_analyzer_page.dart';
 import 'screen_editor.dart';
 
@@ -329,6 +330,9 @@ class _ProjectScreenState extends State<ProjectScreen> {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => PackageAnalyzerPage(project: p)));
                 if (context.mounted) setState(() {});
               }
+              if (v == 'apk' && context.mounted) {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => const ApkWorkbenchPage()));
+              }
               if (v == 'blocks' && context.mounted) {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => MyBlocksPage(project: p)));
                 setState(() {});
@@ -355,6 +359,10 @@ class _ProjectScreenState extends State<ProjectScreen> {
               const PopupMenuItem(
                 value: 'pack',
                 child: ListTile(leading: Icon(Icons.inventory_2_outlined), title: Text('Analisar pacote (ZIP/APK)')),
+              ),
+              const PopupMenuItem(
+                value: 'apk',
+                child: ListTile(leading: Icon(Icons.handyman_outlined), title: Text('Oficina de APK')),
               ),
             ],
           ),

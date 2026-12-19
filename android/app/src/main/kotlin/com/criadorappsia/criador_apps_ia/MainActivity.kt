@@ -101,6 +101,19 @@ class MainActivity : FlutterActivity() {
                     })
                     result.success("ok")
                 }
+                // Oficina de APK: assina de novo (v1+v2, realinhado) um APK editado, com a chave do Criador.
+                "resignApk" -> {
+                    val input = File(call.argument<String>("input")!!)
+                    val output = File(call.argument<String>("output")!!)
+                    Thread {
+                        try {
+                            com.criadorappsia.build.ApkResigner.resign(input, output, File(filesDir, "keys")) { line -> log(ch, line) }
+                            main.post { result.success(output.absolutePath) }
+                        } catch (t: Throwable) {
+                            main.post { result.error("resign", t.message ?: t.toString(), null) }
+                        }
+                    }.start()
+                }
                 // Acesso às pastas do armazenamento (para achar projetos do Sketchware).
                 "voice" -> {
                     // comando de voz: abre o reconhecedor do Android e devolve o texto falado (ou null)

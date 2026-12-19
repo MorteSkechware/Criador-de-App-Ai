@@ -28,7 +28,8 @@ enum AiTask {
   blocks('Montar blocos para um evento'),
   assistant('Ajustar o projeto (assistente)'),
   missingBlocks('Criar os blocos que faltam no app'),
-  translate('Traduzir os textos de um app');
+  translate('Traduzir os textos de um app'),
+  apkPatch('Planejar mudanças num APK (Oficina de APK)');
 
   const AiTask(this.label);
   final String label;
@@ -464,6 +465,13 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
             'mesmo que no Sketchware. Parâmetros %m.xxx que não estão na lista acima chegam como texto cru '
             '(o id do componente ou o valor escolhido). Se não souber fazer algum, deixe-o fora da lista. '
             'blocks: os blocos criados, cada um com explanation curta; summary: o que foi criado.',
+        AiTask.apkPatch => 'O contexto tem os arquivos de um APK já pronto (lista, manifesto só para ler e talvez um arquivo aberto). '
+            'Monte um plano curto em passos para fazer o pedido mexendo SÓ em arquivos de texto (assets, json, html, js, css, txt, '
+            'properties). Não dá para mudar: classes*.dex, XML compilado (manifesto e res/), resources.arsc, .so e META-INF '
+            '(a assinatura é refeita sozinha). Se o pedido precisar disso, explique no summary e não crie o passo. '
+            'Cada passo: action = overwrite (texto inteiro novo em content), create (arquivo novo, texto em content), '
+            'replace_text (troca o trecho find, copiado exatamente do arquivo, por content) ou delete; path = caminho exato '
+            'no APK; reason = por quê, curto. Prefira replace_text para mudanças pequenas. summary: o que o plano faz.',
       };
 
   /// App inteiro (tela principal + telas que os botões abrem + lógica em blocos).
@@ -801,6 +809,16 @@ $_newBlockRules''';
             'summary': _s,
             'issues': _arr(_obj({'where': _s, 'message': _s, 'fix': _s})),
             'fixedCode': _s,
+          }),
+        AiTask.apkPatch => _obj({
+            'summary': _s,
+            'steps': _arr(_obj({
+              'action': {'type': 'string', 'enum': ['overwrite', 'create', 'replace_text', 'delete']},
+              'path': _s,
+              'find': _s,
+              'content': _s,
+              'reason': _s,
+            })),
           }),
       };
 

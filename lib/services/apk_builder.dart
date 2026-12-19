@@ -56,6 +56,21 @@ class ApkBuilder {
 
   Future<String?> install(File apk) => _ch.invokeMethod<String>('install', {'apk': apk.path});
 
+  /// Oficina de APK: assina de novo um APK editado (v1+v2, realinhado) com a chave do Criador.
+  Future<File> resign(Uint8List unsigned, String fileName) async {
+    final dir = Directory(p.join((await getTemporaryDirectory()).path, 'oficina'));
+    await dir.create(recursive: true);
+    final input = File(p.join(dir.path, 'sem_assinatura.apk'));
+    await input.writeAsBytes(unsigned, flush: true);
+    final out = File(p.join(dir.path, fileName));
+    if (await out.exists()) await out.delete();
+    final r = await _ch.invokeMethod<String>('resignApk', {'input': input.path, 'output': out.path});
+    try {
+      await input.delete();
+    } catch (_) {}
+    return File(r ?? out.path);
+  }
+
   /// Acesso às pastas do armazenamento (para ler projetos do Sketchware).
   Future<bool> storageStatus() async {
     if (!Platform.isAndroid) return false;
