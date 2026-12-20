@@ -13,6 +13,7 @@ import '../models/blocks.dart';
 import 'ai_app_builder.dart';
 import 'ai_blueprint.dart';
 import 'ai_examples.dart';
+import 'app_ideas.dart';
 import 'sample_images.dart';
 import 'ai_blocks.dart';
 import 'block_java.dart';
@@ -29,7 +30,8 @@ enum AiTask {
   assistant('Ajustar o projeto (assistente)'),
   missingBlocks('Criar os blocos que faltam no app'),
   translate('Traduzir os textos de um app'),
-  apkPatch('Planejar mudanças num APK (Oficina de APK)');
+  apkPatch('Planejar mudanças num APK (Oficina de APK)'),
+  appIdea('Criar uma ideia de app (nicho, público, telas)');
 
   const AiTask(this.label);
   final String label;
@@ -570,6 +572,7 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
             'mesmo que no Sketchware. Parâmetros %m.xxx que não estão na lista acima chegam como texto cru '
             '(o id do componente ou o valor escolhido). Se não souber fazer algum, deixe-o fora da lista. '
             'blocks: os blocos criados, cada um com explanation curta; summary: o que foi criado.',
+        AiTask.appIdea => AppIdeas.aiRules,
         AiTask.apkPatch => 'O contexto tem os arquivos de um APK já pronto (lista, manifesto só para ler e talvez um arquivo aberto). '
             'Monte um plano curto em passos para fazer o pedido mexendo SÓ em arquivos de texto (assets, json, html, js, css, txt, '
             'properties). Não dá para mudar: classes*.dex, XML compilado (manifesto e res/), resources.arsc, .so e META-INF '
@@ -914,6 +917,26 @@ $_newBlockRules''';
             'summary': _s,
             'issues': _arr(_obj({'where': _s, 'message': _s, 'fix': _s})),
             'fixedCode': _s,
+          }),
+        AiTask.appIdea => _obj({
+            'name': _s,
+            'tagline': _s,
+            'niche': _s,
+            'description': _s,
+            'audience': _s,
+            'style': _s,
+            'monetization': _s,
+            'monetizationDetail': _s,
+            'features': _arr(_s),
+            'screens': _arr(_obj({
+              'title': _s,
+              'subtitle': _s,
+              'kind': {'type': 'string', 'enum': ['dashboard', 'feed', 'detail', 'profile']},
+              'action': _s,
+              'highlights': _arr(_s),
+            })),
+            'paletteId': {'type': 'string', 'enum': [for (final p in appPalettes) p.id]},
+            'darkTheme': _b,
           }),
         AiTask.apkPatch => _obj({
             'summary': _s,

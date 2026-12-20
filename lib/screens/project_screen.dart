@@ -7,6 +7,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../services/app_ideas.dart';
+import '../widgets/new_screen_dialog.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../services/ai_service.dart';
@@ -25,6 +27,7 @@ import '../widgets/save_action.dart';
 import 'build_screen.dart';
 import 'apk_workbench_page.dart';
 import 'package_analyzer_page.dart';
+import 'package_splitter_page.dart';
 import 'screen_editor.dart';
 
 const appColors = [
@@ -259,30 +262,17 @@ class _ProjectScreenState extends State<ProjectScreen> {
   }
 
   Future<void> _addScreen() async {
-    final c = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Nova tela'),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Título (ex.: Detalhes)'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Criar')),
-        ],
-      ),
-    );
-    if (name == null || name.isEmpty) return;
+    final r = await askNewScreen(context);
+    final name = r?.title ?? '';
+    if (r == null || name.isEmpty) return;
     final base = AppProject.slug(name);
     var n = base, i = 2;
     while (p.screen(n) != null || n == 'main') {
       n = '$base$i';
       i++;
     }
-    p.screens.add(AppScreen(name: n, title: name));
+    p.screens.add(AppIdeas.buildScreen(r.kind, name: n, title: name));
+    p.link();
     await _save();
   }
 
@@ -336,6 +326,9 @@ class _ProjectScreenState extends State<ProjectScreen> {
               if (v == 'apk' && context.mounted) {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => const ApkWorkbenchPage()));
               }
+              if (v == 'split' && context.mounted) {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => PackageSplitterPage(project: p)));
+              }
               if (v == 'blocks' && context.mounted) {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => MyBlocksPage(project: p)));
                 setState(() {});
@@ -366,6 +359,10 @@ class _ProjectScreenState extends State<ProjectScreen> {
               const PopupMenuItem(
                 value: 'apk',
                 child: ListTile(leading: Icon(Icons.handyman_outlined), title: Text('Oficina de APK')),
+              ),
+              const PopupMenuItem(
+                value: 'split',
+                child: ListTile(leading: Icon(Icons.call_split), title: Text('Dividir e juntar arquivos')),
               ),
             ],
           ),
@@ -505,6 +502,7 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
   final code = TextEditingController(text: '${p.versionCode}');
   var color = p.color;
   var dark = p.darkTheme;
+  var follow = p.followSystemTheme;
   var free = p.freeLayout;
   var compat = p.useAndroidx;
   var m3 = p.material3;
@@ -568,9 +566,17 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Tema escuro'),
+                title: Text(follow ? 'Editor no escuro' : 'Tema escuro'),
                 value: dark,
                 onChanged: (v) => set(() => dark = v),
+              ),
+              SwitchListTile(
+                key: const ValueKey('followSystemTheme'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Seguir o tema do celular'),
+                subtitle: const Text('O app fica claro ou escuro junto com o modo escuro do celular (gera res/values-night).'),
+                value: follow,
+                onChanged: (v) => set(() => follow = v),
               ),
               SwitchListTile(
                 key: const ValueKey('freeLayout'),
@@ -693,8 +699,11 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
     ..name = name.text.trim().isEmpty ? p.name : name.text.trim()
     ..versionName = ver.text.trim().isEmpty ? '1.0' : ver.text.trim()
     ..versionCode = int.tryParse(code.text.trim()) ?? p.versionCode
+    // cor trocada à mão: a cor da noite (da paleta) deixa de valer
+    ..nightColor = color == p.color ? p.nightColor : 0
     ..color = color
     ..darkTheme = dark
+    ..followSystemTheme = follow
     ..freeLayout = free
     ..useAndroidx = compat
     ..material3 = m3

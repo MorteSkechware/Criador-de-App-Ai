@@ -236,7 +236,8 @@ ${deps.toSet().map((d) => "    implementation '$d'").join('\n')}${procs.isEmpty 
     out['README.md'] =
         '# ${p.name}\n\nProjeto gerado pelo Criador de Apps IA.\n\n'
         '- Android Studio: abra esta pasta.\n'
-        '- GitHub Actions: cada envio ao branch `$branch` compila o APK (aba Actions > Artifacts).\n';
+        '- GitHub Actions: cada envio ao branch `$branch`, `main` ou `master` compila o APK (aba Actions > Artifacts).\n'
+        '- No computador (com Android SDK e Gradle $gradle): `gradle assembleRelease` nesta pasta.\n';
     return out;
   }
 
@@ -262,7 +263,8 @@ name: Criador - compilar APK
 
 on:
   push:
-    branches: [$branch]
+    # criador-build: envio do Criador; main/master: quando você sobe o .zip num repositório seu
+    branches: [$branch, main, master]
   workflow_dispatch:
 
 concurrency:
@@ -290,6 +292,18 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 ''';
+
+  /// Lista do que vai no .zip, em ordem (pastas primeiro), com o tamanho de imagens/binários.
+  static List<String> listing(Map<String, Object> files) {
+    final keys = files.keys.toList()
+      ..sort((a, b) {
+        final da = a.contains('/') ? 1 : 0, db = b.contains('/') ? 1 : 0;
+        return da != db ? da - db : a.compareTo(b);
+      });
+    return [
+      for (final k in keys) files[k] is String ? k : '$k (${((files[k] as List<int>).length / 1024).ceil()} KB)',
+    ];
+  }
 
   /// O projeto inteiro num .zip (para abrir no Android Studio).
   static Uint8List zip(Map<String, Object> files, {String root = ''}) {

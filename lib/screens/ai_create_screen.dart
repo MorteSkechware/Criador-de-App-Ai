@@ -11,17 +11,21 @@ import '../services/ai_project_check.dart';
 import '../widgets/ai_assistant.dart';
 import '../widgets/phone_preview.dart';
 import 'ai_settings_screen.dart';
+import 'app_ideas_page.dart';
 
 /// Descreve o app → a IA monta → você revisa → salva.
 class AiCreateScreen extends StatefulWidget {
-  const AiCreateScreen({super.key});
+  const AiCreateScreen({super.key, this.initialText = ''});
+
+  /// Texto inicial do pedido (ex.: vindo de "Ideias de app").
+  final String initialText;
 
   @override
   State<AiCreateScreen> createState() => _AiCreateScreenState();
 }
 
 class _AiCreateScreenState extends State<AiCreateScreen> {
-  final _desc = TextEditingController();
+  late final _desc = TextEditingController(text: widget.initialText);
   bool _busy = false;
   String? _error;
   AppProject? _draft;
@@ -140,6 +144,17 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
         const SizedBox(height: 8),
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final i in _ideas) ActionChip(label: Text(i, style: const TextStyle(fontSize: 12)), onPressed: () => _desc.text = i),
+          ActionChip(
+            key: const ValueKey('openIdeas'),
+            avatar: const Icon(Icons.lightbulb_outline, size: 16),
+            label: const Text('Ideias por nicho…', style: TextStyle(fontSize: 12)),
+            onPressed: _busy
+                ? null
+                : () async {
+                    final p = await Navigator.push<AppProject>(context, MaterialPageRoute(builder: (_) => const AppIdeasPage()));
+                    if (p != null && context.mounted) Navigator.pop(context, p);
+                  },
+          ),
         ]),
         SwitchListTile(
           key: const ValueKey('createMaterials'),

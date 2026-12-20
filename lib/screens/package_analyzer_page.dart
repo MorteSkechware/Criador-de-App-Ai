@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/app_project.dart';
 import '../services/package_analyzer.dart';
+import '../services/package_splitter.dart';
 import '../services/storage.dart';
 
 /// "Analisar pacote": abre um ZIP, APK ou .swb, separa os arquivos por grupo e nota,
@@ -155,7 +156,12 @@ class _PackageAnalyzerPageState extends State<PackageAnalyzerPage> {
                               ),
                             )
                           : text == null
-                              ? const Center(child: Text('Arquivo binário: sem prévia.'))
+                              ? SingleChildScrollView(
+                                  child: SelectableText(
+                                    'Arquivo binário (prévia em hexadecimal):\n\n${PackageSplitter.hexDump(data)}',
+                                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                                  ),
+                                )
                               : SingleChildScrollView(
                                   child: SelectableText(text, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
                                 ),

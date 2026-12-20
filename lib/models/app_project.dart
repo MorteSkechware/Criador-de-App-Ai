@@ -1026,6 +1026,8 @@ class AppProject {
     this.versionCode = 1,
     this.color = 0xFF3F51B5,
     this.darkTheme = false,
+    this.followSystemTheme = false,
+    this.nightColor = 0,
     this.freeLayout = false,
     this.useAndroidx = false,
     this.material3 = false,
@@ -1082,6 +1084,15 @@ class AppProject {
   int versionCode;
   int color;
   bool darkTheme;
+
+  /// O app segue o tema do celular (claro de dia, escuro com o modo escuro ligado): gera res/values-night.
+  /// [darkTheme] fica sendo só o que o editor mostra.
+  bool followSystemTheme;
+
+  /// Cor do app no modo escuro do celular (0 = a mesma [color]). Só vale com [followSystemTheme].
+  int nightColor;
+
+  int get colorAtNight => nightColor == 0 ? color : nightColor;
 
   /// Layout livre (como no Sketchware Pro): a tela não ganha ScrollView, padding nem margens automáticas,
   /// e os widgets ficam do tamanho do conteúdo. O usuário arrasta Linear/ScrollView se quiser.
@@ -1244,6 +1255,8 @@ class AppProject {
       versionCode: (j['versionCode'] as num?)?.toInt() ?? 1,
       color: _color(j['color'], 0xFF3F51B5),
       darkTheme: j['darkTheme'] == true,
+      followSystemTheme: j['followSystemTheme'] == true,
+      nightColor: j['nightColor'] == null ? 0 : _color(j['nightColor'], 0),
       freeLayout: j['freeLayout'] == true,
       useAndroidx: j['useAndroidx'] == true,
       material3: j['material3'] == true,
@@ -1316,6 +1329,8 @@ class AppProject {
     'versionCode': versionCode,
     'color': color,
     'darkTheme': darkTheme,
+    if (followSystemTheme) 'followSystemTheme': true,
+    if (nightColor != 0) 'nightColor': nightColor,
     if (freeLayout) 'freeLayout': true,
     if (useAndroidx) 'useAndroidx': true,
     if (material3) 'material3': true,

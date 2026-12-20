@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../services/app_ideas.dart';
+import '../widgets/new_screen_dialog.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../models/pro_view_props.dart';
@@ -2893,24 +2895,10 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   }
 
   Future<void> _newScreen({bool custom = false}) async {
-    final c = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(custom ? 'Nova Custom View' : 'Nova tela'),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          decoration: InputDecoration(labelText: custom ? 'Nome (ex.: item_contato)' : 'Título (ex.: Detalhes)'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Criar')),
-        ],
-      ),
-    );
+    final r = await askNewScreen(context, custom: custom);
+    final name = r?.title;
     if (name == null || name.isEmpty || !mounted) return;
-    final ns = AppScreen(name: p.freeLayoutName(name), title: name);
+    final ns = AppIdeas.buildScreen(r!.kind, name: p.freeLayoutName(name), title: name);
     (custom ? p.customViews : p.screens).add(ns);
     p.link();
     await _save();
