@@ -289,7 +289,12 @@ class _PhonePreviewState extends State<PhonePreview> {
   Widget _target(List<AppComponent> list, int i, {bool horizontal = false, bool expand = false}) {
     final c = list[i];
     final child = _comp(c, horizontal, filled: expand);
-    if (!_editable) return expand ? Expanded(child: child) : child;
+    if (!_editable) {
+      // dentro de um Linear (H): igual ao modo de edição. Sem isso, um Card/Linear (V) dentro da linha
+      // recebia largura infinita e a prévia quebrava (achado ao montar o "Painel" das Ideias de app).
+      if (horizontal) return c.weight > 0 ? Expanded(flex: c.weight.round().clamp(1, 20), child: child) : Flexible(fit: FlexFit.loose, child: child);
+      return expand ? Expanded(child: child) : child;
+    }
     final key = _keys.putIfAbsent(c, GlobalKey.new);
     final draggable = widget.onMove == null
         ? child

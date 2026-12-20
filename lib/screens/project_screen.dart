@@ -7,6 +7,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../services/app_ideas.dart';
+import '../widgets/new_screen_dialog.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../services/ai_service.dart';
@@ -259,30 +261,17 @@ class _ProjectScreenState extends State<ProjectScreen> {
   }
 
   Future<void> _addScreen() async {
-    final c = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Nova tela'),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Título (ex.: Detalhes)'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Criar')),
-        ],
-      ),
-    );
-    if (name == null || name.isEmpty) return;
+    final r = await askNewScreen(context);
+    final name = r?.title ?? '';
+    if (r == null || name.isEmpty) return;
     final base = AppProject.slug(name);
     var n = base, i = 2;
     while (p.screen(n) != null || n == 'main') {
       n = '$base$i';
       i++;
     }
-    p.screens.add(AppScreen(name: n, title: name));
+    p.screens.add(AppIdeas.buildScreen(r.kind, name: n, title: name));
+    p.link();
     await _save();
   }
 

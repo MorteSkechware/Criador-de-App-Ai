@@ -12,6 +12,7 @@ import '../models/templates.dart';
 import '../services/apk_builder.dart';
 import '../services/storage.dart';
 import 'ai_create_screen.dart';
+import 'app_ideas_page.dart';
 import 'ai_settings_screen.dart';
 import 'apk_workbench_page.dart';
 import 'build_screen.dart';
@@ -223,6 +224,11 @@ class _HomeScreenState extends State<HomeScreen> {
     if (p != null && mounted) await _open(p);
   }
 
+  Future<void> _ideas() async {
+    final p = await Navigator.push<AppProject>(context, MaterialPageRoute(builder: (_) => const AppIdeasPage()));
+    if (p != null && mounted) await _open(p);
+  }
+
   Future<void> _assistant(AppProject p) async {
     final r = await openAiAssistant(context, p);
     if (r == AiAssistantResult.appliedAndTest && mounted) {
@@ -287,6 +293,7 @@ class _HomeScreenState extends State<HomeScreen> {
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SigningScreen())),
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
       _aiCreate,
+      _ideas,
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiSettingsScreen())),
       _sketchware,
       _import,
@@ -354,6 +361,7 @@ class _HomeScreenState extends State<HomeScreen> {
             const Padding(padding: EdgeInsets.symmetric(horizontal: 28), child: Divider()),
             section('Apps'),
             d(Icons.auto_awesome_outlined, 'Criar app com IA'),
+            d(Icons.lightbulb_outline, 'Ideias de app (nichos)'),
             d(Icons.vpn_key_outlined, 'Configurar IA (chave de API)'),
             d(Icons.settings_backup_restore, 'Restaurar projetos do Sketchware'),
             d(Icons.file_open_outlined, 'Importar projeto (.json)'),
