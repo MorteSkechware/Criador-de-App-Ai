@@ -55,6 +55,7 @@ class CodeGen {
       'res/values/strings.xml':
           '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">${xmlText(p.name)}</string>\n</resources>\n',
       'res/values/styles.xml': styles(p),
+      if (p.followSystemTheme) 'res/values-night/styles.xml': styles(p, night: true),
       'res/mipmap-xxhdpi/ic_launcher.png': appIcon(p),
     };
     for (final e in p.images.entries) {
@@ -121,7 +122,11 @@ class CodeGen {
     // valores que o projeto já define em res/values (ex.: AppTheme, colorPrimary) valem no lugar dos gerados,
     // como no Sketchware Pro; o resto das cores padrão do Sketchware é gerado para os estilos do projeto acharem
     final own = projectValueNames(p);
-    if (own.contains('AppTheme')) files.remove('res/values/styles.xml');
+    if (own.contains('AppTheme')) {
+      files
+        ..remove('res/values/styles.xml')
+        ..remove('res/values-night/styles.xml');
+    }
     if (own.contains('app_name')) files['res/values/strings.xml'] = '<?xml version="1.0" encoding="utf-8"?>\n<resources/>\n';
     if (p.resFiles.isNotEmpty) {
       final std = {
@@ -450,39 +455,42 @@ class CodeGen {
   /// A tela tem menu lateral (Drawer) com a Custom View existente.
   static bool hasDrawer(AppProject p, AppScreen s) => s.drawer.isNotEmpty && p.customView(s.drawer) != null;
 
-  static String styles(AppProject p) {
+  /// Estilos do tema. [night] = versão do modo escuro do celular (res/values-night, com [AppProject.followSystemTheme]).
+  static String styles(AppProject p, {bool? night}) {
+    final dark = night ?? (p.followSystemTheme ? false : p.darkTheme);
+    final color = night == true ? p.colorAtNight : p.color;
     if (p.material3) {
       // Material 3 (como o Library Manager do Sketchware Pro): cores do tema a partir da cor do app
-      final parent = p.darkTheme ? 'Theme.Material3.Dark' : 'Theme.Material3.Light';
-      final on = _onColor(p.color);
+      final parent = dark ? 'Theme.Material3.Dark' : 'Theme.Material3.Light';
+      final on = _onColor(color);
       return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
           '    <style name="AppTheme" parent="$parent">\n'
-          '        <item name="colorPrimary">${hex(p.color)}</item>\n'
+          '        <item name="colorPrimary">${hex(color)}</item>\n'
           '        <item name="colorOnPrimary">$on</item>\n'
-          '        <item name="colorPrimaryContainer">${hex(p.darkTheme ? darken(p.color) : lighten(p.color))}</item>\n'
-          '        <item name="colorPrimaryDark">${hex(darken(p.color))}</item>\n'
-          '        <item name="colorSecondary">${hex(p.color)}</item>\n'
-          '        <item name="colorAccent">${hex(p.color)}</item>\n'
-          '        <item name="android:statusBarColor">${hex(darken(p.color))}</item>\n'
+          '        <item name="colorPrimaryContainer">${hex(dark ? darken(color) : lighten(color))}</item>\n'
+          '        <item name="colorPrimaryDark">${hex(darken(color))}</item>\n'
+          '        <item name="colorSecondary">${hex(color)}</item>\n'
+          '        <item name="colorAccent">${hex(color)}</item>\n'
+          '        <item name="android:statusBarColor">${hex(darken(color))}</item>\n'
           '    </style>\n</resources>\n';
     }
     if (usesAndroidx(p)) {
-      final parent = p.darkTheme ? 'Theme.MaterialComponents' : 'Theme.MaterialComponents.Light.DarkActionBar';
+      final parent = dark ? 'Theme.MaterialComponents' : 'Theme.MaterialComponents.Light.DarkActionBar';
       return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
           '    <style name="AppTheme" parent="$parent">\n'
-          '        <item name="colorPrimary">${hex(p.color)}</item>\n'
-          '        <item name="colorPrimaryVariant">${hex(darken(p.color))}</item>\n'
-          '        <item name="colorPrimaryDark">${hex(darken(p.color))}</item>\n'
-          '        <item name="colorSecondary">${hex(p.color)}</item>\n'
-          '        <item name="colorAccent">${hex(p.color)}</item>\n'
+          '        <item name="colorPrimary">${hex(color)}</item>\n'
+          '        <item name="colorPrimaryVariant">${hex(darken(color))}</item>\n'
+          '        <item name="colorPrimaryDark">${hex(darken(color))}</item>\n'
+          '        <item name="colorSecondary">${hex(color)}</item>\n'
+          '        <item name="colorAccent">${hex(color)}</item>\n'
           '    </style>\n</resources>\n';
     }
-    final parent = p.darkTheme ? 'android:style/Theme.Material' : 'android:style/Theme.Material.Light.DarkActionBar';
+    final parent = dark ? 'android:style/Theme.Material' : 'android:style/Theme.Material.Light.DarkActionBar';
     return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
         '    <style name="AppTheme" parent="@$parent">\n'
-        '        <item name="android:colorPrimary">${hex(p.color)}</item>\n'
-        '        <item name="android:colorPrimaryDark">${hex(darken(p.color))}</item>\n'
-        '        <item name="android:colorAccent">${hex(p.color)}</item>\n'
+        '        <item name="android:colorPrimary">${hex(color)}</item>\n'
+        '        <item name="android:colorPrimaryDark">${hex(darken(color))}</item>\n'
+        '        <item name="android:colorAccent">${hex(color)}</item>\n'
         '    </style>\n</resources>\n';
   }
 
@@ -519,7 +527,7 @@ class CodeGen {
     final m = RegExp(r'^<([A-Za-z.]+) (xmlns:android="[^"]*"(?: xmlns:app="[^"]*")?)').firstMatch(body.replaceFirst('<?xml version="1.0" encoding="utf-8"?>\n', ''));
     final inner = body.replaceFirst('<?xml version="1.0" encoding="utf-8"?>\n', '').replaceFirst(' ${m?.group(2) ?? ''}', '');
     final ns = m?.group(2) ?? 'xmlns:android="http://schemas.android.com/apk/res/android"';
-    final bg = p.darkTheme ? '#FF1B1C1E' : '#FFFFFFFF';
+    final bg = p.followSystemTheme ? '?android:attr/colorBackground' : (p.darkTheme ? '#FF1B1C1E' : '#FFFFFFFF');
     return '<?xml version="1.0" encoding="utf-8"?>\n'
         '<androidx.drawerlayout.widget.DrawerLayout $ns\n'
         '    android:id="@+id/_drawer"\n'

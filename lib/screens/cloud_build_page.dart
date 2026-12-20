@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as pth;
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -204,12 +205,25 @@ class _CloudBuildPageState extends State<CloudBuildPage> {
     }
   }
 
-  Future<void> _exportZip() async {
+  /// Arquivos do último .zip exportado (lista que aparece embaixo dos botões).
+  List<String> _zipFiles = const [];
+
+  /// Projeto Gradle (.zip) para o Android Studio: salva no aparelho ou manda pelo menu de compartilhar.
+  Future<void> _exportZip({bool share = false}) async {
     final files = await _project();
     if (files == null) return;
     final slug = AppProject.slug(p.name);
     final bytes = GradleExport.zip(files, root: '$slug/');
-    await FilePicker.platform.saveFile(fileName: '${slug}_gradle.zip', bytes: bytes);
+    if (mounted) setState(() => _zipFiles = GradleExport.listing(files));
+    final name = '${slug}_gradle.zip';
+    if (share) {
+      final dir = Directory(pth.join((await getTemporaryDirectory()).path, 'gradle'))..createSync(recursive: true);
+      final f = File(pth.join(dir.path, name));
+      await f.writeAsBytes(bytes, flush: true);
+      await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'application/zip')]));
+    } else {
+      await FilePicker.platform.saveFile(fileName: name, bytes: bytes);
+    }
   }
 
   Future<void> _open(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -281,12 +295,26 @@ class _CloudBuildPageState extends State<CloudBuildPage> {
                 label: const Text('Enviar e compilar'),
               ),
               OutlinedButton.icon(
+                key: const ValueKey('zipSave'),
                 onPressed: _busy ? null : _exportZip,
                 icon: const Icon(Icons.folder_zip_outlined),
-                label: const Text('Projeto Gradle (.zip)'),
+                label: const Text('Salvar projeto Gradle (.zip)'),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('zipShare'),
+                onPressed: _busy ? null : () => _exportZip(share: true),
+                icon: const Icon(Icons.share),
+                label: const Text('Enviar .zip'),
               ),
             ],
           ),
+          if (_zipFiles.isNotEmpty)
+            ExpansionTile(
+              key: const ValueKey('zipList'),
+              tilePadding: EdgeInsets.zero,
+              title: Text('${_zipFiles.length} arquivo(s) no .zip (abre no Android Studio)', style: const TextStyle(fontSize: 13)),
+              children: [for (final f in _zipFiles) ListTile(dense: true, visualDensity: VisualDensity.compact, title: Text(f, style: const TextStyle(fontSize: 12)))],
+            ),
           if (_status.isNotEmpty) ...[
             const SizedBox(height: 16),
             Card(

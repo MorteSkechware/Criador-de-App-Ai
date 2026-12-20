@@ -44,10 +44,13 @@ class AppPalette {
 
   int colorFor(bool darkTheme) => darkTheme ? dark : light;
 
-  /// Põe a paleta no projeto (cor do app e tema claro/escuro).
-  void applyTo(AppProject p, {required bool darkTheme}) {
-    p.color = colorFor(darkTheme);
+  /// Põe a paleta no projeto (cor do app e tema claro/escuro). Com [followSystem], o app segue o modo
+  /// escuro do celular: cor clara de dia e a cor escura da paleta à noite (res/values-night).
+  void applyTo(AppProject p, {required bool darkTheme, bool followSystem = false}) {
+    p.followSystemTheme = followSystem;
     p.darkTheme = darkTheme;
+    p.color = followSystem ? light : colorFor(darkTheme);
+    p.nightColor = followSystem ? dark : 0;
   }
 
   static AppPalette byId(Object? id) =>
@@ -150,6 +153,7 @@ class AppIdea {
     List<ScreenSketch>? screens,
     this.paletteId = 'indigo',
     this.darkTheme = false,
+    this.followSystem = false,
     this.offline = false,
   })  : features = features ?? [],
         screens = screens ?? [];
@@ -166,6 +170,9 @@ class AppIdea {
   List<ScreenSketch> screens;
   String paletteId;
   bool darkTheme;
+
+  /// O app segue o tema do celular (claro/escuro).
+  bool followSystem;
 
   /// true = feita pelo gerador do aparelho (sem IA).
   bool offline;
@@ -191,6 +198,7 @@ class AppIdea {
       screens: screens.take(6).toList(),
       paletteId: appPalettes.any((x) => x.id == pal) ? pal : 'indigo',
       darkTheme: m['darkTheme'] == true,
+      followSystem: m['followSystem'] == true,
       offline: m['offline'] == true,
     );
   }
@@ -208,6 +216,7 @@ class AppIdea {
         'screens': [for (final s in screens) s.toJson()],
         'paletteId': paletteId,
         'darkTheme': darkTheme,
+        if (followSystem) 'followSystem': true,
         if (offline) 'offline': true,
       };
 
@@ -218,7 +227,7 @@ class AppIdea {
     b.writeln('.');
     if (description.isNotEmpty) b.writeln(description);
     if (audience.isNotEmpty) b.writeln('Público: $audience.');
-    if (style.isNotEmpty) b.writeln('Visual: $style. Tema ${darkTheme ? 'escuro' : 'claro'}, cor ${palette.name}.');
+    if (style.isNotEmpty) b.writeln('Visual: $style. ${followSystem ? 'Tema segue o do celular (claro/escuro)' : 'Tema ${darkTheme ? 'escuro' : 'claro'}'}, cor ${palette.name}.');
     if (features.isNotEmpty) b.writeln('Funções: ${features.join('; ')}.');
     if (screens.isNotEmpty) {
       b.writeln('Telas:');
@@ -446,7 +455,7 @@ class AppIdeas {
   static AppProject buildProject(AppIdea idea) {
     final p = AppProject(id: AppProject.newId(), name: idea.name);
     p.packageName = AppProject.defaultPackage(idea.name);
-    idea.palette.applyTo(p, darkTheme: idea.darkTheme);
+    idea.palette.applyTo(p, darkTheme: idea.darkTheme, followSystem: idea.followSystem);
     final sketches = idea.screens.isEmpty ? [ScreenSketch(title: idea.name, subtitle: idea.tagline)] : idea.screens;
     final names = <String>[];
     for (var i = 0; i < sketches.length; i++) {

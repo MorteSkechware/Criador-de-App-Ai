@@ -11,6 +11,7 @@ import 'package:criador_apps_ia/models/app_project.dart';
 import 'package:criador_apps_ia/screens/app_ideas_page.dart';
 import 'package:criador_apps_ia/services/ai_project_check.dart';
 import 'package:criador_apps_ia/services/ai_service.dart';
+import 'package:criador_apps_ia/services/cloud_build.dart';
 import 'package:criador_apps_ia/services/app_ideas.dart';
 import 'package:criador_apps_ia/services/codegen.dart';
 import 'package:criador_apps_ia/services/storage.dart';
@@ -130,6 +131,49 @@ void main() {
     }
   });
 
+  test('seguir o tema do celular: values-night com o tema escuro e a cor da noite (do AppGen v2)', () {
+    final idea = AppIdea.fromJson({..._resposta(), 'followSystem': true, 'darkTheme': false});
+    final p = AppIdeas.buildProject(idea);
+    final pal = AppPalette.byId('ambar');
+    expect(p.followSystemTheme, isTrue);
+    expect((p.color, p.nightColor), (pal.light, pal.dark));
+    String hex(int c) => CodeGen.hex(c);
+    for (final (m3, ax, dayParent, nightParent) in [
+      (false, false, 'Theme.Material.Light.DarkActionBar', 'android:style/Theme.Material"'),
+      (false, true, 'Theme.MaterialComponents.Light.DarkActionBar', 'parent="Theme.MaterialComponents"'),
+      (true, false, 'Theme.Material3.Light', 'Theme.Material3.Dark'),
+    ]) {
+      p
+        ..material3 = m3
+        ..useAndroidx = ax;
+      final f = CodeGen.generate(p);
+      final day = f['res/values/styles.xml'] as String, night = f['res/values-night/styles.xml'] as String;
+      expect(day, contains(dayParent));
+      expect(night, contains(nightParent));
+      expect(day, contains(hex(pal.light)));
+      expect(night, contains(hex(pal.dark)));
+    }
+    // vai e volta no JSON do projeto; desligado não gera values-night
+    final back = AppProject.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
+    expect((back.followSystemTheme, back.nightColor), (true, pal.dark));
+    back.followSystemTheme = false;
+    expect(CodeGen.generate(back).containsKey('res/values-night/styles.xml'), isFalse);
+    // projeto Gradle (.zip) leva os dois e a lista mostra tudo
+    p.material3 = false;
+    final g = GradleExport.files(p);
+    expect(g.containsKey('app/src/main/res/values-night/styles.xml'), isTrue);
+    final list = GradleExport.listing(g);
+    expect(list.first, isNot(contains('/')));
+    expect(list.any((x) => x.startsWith('app/src/main/res/mipmap') && x.endsWith('KB)')), isTrue);
+    final out = Platform.environment['GEN_OUT'];
+    if (out != null) {
+      p.packageName = 'com.teste.seguetema';
+      for (final e in CodeGen.generate(p).entries) {
+        if (e.value is String) (File('$out/${p.packageName}/${e.key}')..createSync(recursive: true)).writeAsStringSync('${e.value}');
+      }
+    }
+  });
+
   test('modelos de tela: cada um tem os componentes certos e ids sem repetir', () {
     for (final k in ScreenKind.values) {
       final s = AppIdeas.buildScreen(k, name: 'tela', title: 'Título', highlights: ['Água: 1 L', 'Passos: 3000', 'Sono']);
@@ -184,7 +228,12 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('ideaDark')));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.byKey(const ValueKey('ideaFollow')), 200, scrollable: find.byType(Scrollable).first);
+    await t.tap(find.byKey(const ValueKey('ideaFollow')));
+    await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('ideaSave')), 200, scrollable: find.byType(Scrollable).first);
+    await t.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await t.pumpAndSettle();
     await t.runAsync(() async {
       await t.tap(find.byKey(const ValueKey('ideaSave')));
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -199,7 +248,9 @@ void main() {
     expect(created, isNotNull);
     expect(created!.screens, hasLength(4));
     expect(created!.darkTheme, isTrue);
-    expect(created!.color, AppPalette.byId('oceano').dark);
+    expect(created!.followSystemTheme, isTrue);
+    expect(created!.color, AppPalette.byId('oceano').light);
+    expect(created!.nightColor, AppPalette.byId('oceano').dark);
     expect(t.takeException(), isNull);
   });
 

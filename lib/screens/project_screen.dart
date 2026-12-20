@@ -494,6 +494,7 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
   final code = TextEditingController(text: '${p.versionCode}');
   var color = p.color;
   var dark = p.darkTheme;
+  var follow = p.followSystemTheme;
   var free = p.freeLayout;
   var compat = p.useAndroidx;
   var m3 = p.material3;
@@ -557,9 +558,17 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Tema escuro'),
+                title: Text(follow ? 'Editor no escuro' : 'Tema escuro'),
                 value: dark,
                 onChanged: (v) => set(() => dark = v),
+              ),
+              SwitchListTile(
+                key: const ValueKey('followSystemTheme'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Seguir o tema do celular'),
+                subtitle: const Text('O app fica claro ou escuro junto com o modo escuro do celular (gera res/values-night).'),
+                value: follow,
+                onChanged: (v) => set(() => follow = v),
               ),
               SwitchListTile(
                 key: const ValueKey('freeLayout'),
@@ -682,8 +691,11 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
     ..name = name.text.trim().isEmpty ? p.name : name.text.trim()
     ..versionName = ver.text.trim().isEmpty ? '1.0' : ver.text.trim()
     ..versionCode = int.tryParse(code.text.trim()) ?? p.versionCode
+    // cor trocada à mão: a cor da noite (da paleta) deixa de valer
+    ..nightColor = color == p.color ? p.nightColor : 0
     ..color = color
     ..darkTheme = dark
+    ..followSystemTheme = follow
     ..freeLayout = free
     ..useAndroidx = compat
     ..material3 = m3

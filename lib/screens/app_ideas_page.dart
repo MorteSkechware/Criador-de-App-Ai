@@ -88,12 +88,13 @@ class _AppIdeasPageState extends State<AppIdeasPage> {
     if (mounted) setState(() => _saved = list);
   }
 
-  void _setPalette({String? id, bool? dark}) {
+  void _setPalette({String? id, bool? dark, bool? follow}) {
     final i = _idea;
     if (i == null) return;
     if (id != null) i.paletteId = id;
     if (dark != null) i.darkTheme = dark;
-    i.palette.applyTo(_preview!, darkTheme: i.darkTheme);
+    if (follow != null) i.followSystem = follow;
+    i.palette.applyTo(_preview!, darkTheme: i.darkTheme, followSystem: i.followSystem);
     setState(() {});
   }
 
@@ -231,7 +232,15 @@ class _AppIdeasPageState extends State<AppIdeasPage> {
         contentPadding: EdgeInsets.zero,
         value: idea.darkTheme,
         onChanged: (v) => _setPalette(dark: v),
-        title: const Text('Tema escuro'),
+        title: Text(idea.followSystem ? 'Ver a prévia no escuro' : 'Tema escuro'),
+      ),
+      SwitchListTile(
+        key: const ValueKey('ideaFollow'),
+        contentPadding: EdgeInsets.zero,
+        value: idea.followSystem,
+        onChanged: (v) => _setPalette(follow: v),
+        title: const Text('Seguir o tema do celular'),
+        subtitle: const Text('O app fica claro ou escuro junto com o celular (cor clara de dia, cor escura da paleta à noite).'),
       ),
       Text('${p.screens.length} tela(s)', style: tt.bodySmall),
       const SizedBox(height: 6),

@@ -291,6 +291,18 @@ jobs:
           if-no-files-found: error
 ''';
 
+  /// Lista do que vai no .zip, em ordem (pastas primeiro), com o tamanho de imagens/binários.
+  static List<String> listing(Map<String, Object> files) {
+    final keys = files.keys.toList()
+      ..sort((a, b) {
+        final da = a.contains('/') ? 1 : 0, db = b.contains('/') ? 1 : 0;
+        return da != db ? da - db : a.compareTo(b);
+      });
+    return [
+      for (final k in keys) files[k] is String ? k : '$k (${((files[k] as List<int>).length / 1024).ceil()} KB)',
+    ];
+  }
+
   /// O projeto inteiro num .zip (para abrir no Android Studio).
   static Uint8List zip(Map<String, Object> files, {String root = ''}) {
     final a = Archive();
