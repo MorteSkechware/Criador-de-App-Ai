@@ -236,7 +236,8 @@ ${deps.toSet().map((d) => "    implementation '$d'").join('\n')}${procs.isEmpty 
     out['README.md'] =
         '# ${p.name}\n\nProjeto gerado pelo Criador de Apps IA.\n\n'
         '- Android Studio: abra esta pasta.\n'
-        '- GitHub Actions: cada envio ao branch `$branch` compila o APK (aba Actions > Artifacts).\n';
+        '- GitHub Actions: cada envio ao branch `$branch`, `main` ou `master` compila o APK (aba Actions > Artifacts).\n'
+        '- No computador (com Android SDK e Gradle $gradle): `gradle assembleRelease` nesta pasta.\n';
     return out;
   }
 
@@ -262,7 +263,8 @@ name: Criador - compilar APK
 
 on:
   push:
-    branches: [$branch]
+    # criador-build: envio do Criador; main/master: quando você sobe o .zip num repositório seu
+    branches: [$branch, main, master]
   workflow_dispatch:
 
 concurrency:

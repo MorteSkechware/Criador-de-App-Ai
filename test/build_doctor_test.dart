@@ -141,7 +141,8 @@ class A {
       expect(f['settings.gradle'] as String, contains('jitpack.io'));
       expect(f['settings.gradle'] as String, contains("rootProject.name = 'Teste Tudo & Mais'")); // o Gradle recusa " < >
       final w = f[GradleExport.workflowPath] as String;
-      expect(w, contains('branches: [criador-build]'));
+      expect(w, contains('branches: [criador-build, main, master]'));
+      expect(f['README.md'] as String, contains('gradle assembleRelease'));
       expect(w, contains('assembleRelease'));
       final zip = ZipDecoder().decodeBytes(GradleExport.zip(f, root: 'app_x/'));
       expect(zip.findFile('app_x/app/build.gradle'), isNotNull);
