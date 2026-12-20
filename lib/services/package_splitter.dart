@@ -75,6 +75,9 @@ class PackageSplitter {
   static const _zipOverhead = 64 * 1024;
   static const _buf = 256 * 1024;
 
+  /// Nível de compressão dos ZIPs (o mesmo na conta do tamanho e na hora de gravar).
+  static const _level = 6;
+
   // ----------------------------------------------------------------- caminhos
 
   /// Caminho de dentro do ZIP limpo e seguro, ou null se for perigoso (Zip Slip):
@@ -188,20 +191,9 @@ class PackageSplitter {
       throw const FormatException('Este arquivo não é um ZIP, APK ou .swb. Use "Pedaços .001".');
     }
     final base = baseName(fileName);
-    final parts = <SplitPart>[];
     var skipped = 0, big = 0;
-    var cur = Archive();
-    var curSize = 0;
-
-    void flush() {
-      if (cur.isEmpty) return;
-      final bytes = Uint8List.fromList(ZipEncoder().encode(cur));
-      final name = '${base}_parte_${(parts.length + 1).toString().padLeft(2, '0')}.zip';
-      parts.add(SplitPart(name: name, size: bytes.length, sha256: sha256(bytes), entries: cur.length, bytes: bytes));
-      cur = Archive();
-      curSize = 0;
-    }
-
+    // cada item com o custo real (tamanho comprimido + cabeçalhos), para encher bem cada parte
+    final items = <({String path, Uint8List data, int cost})>[];
     for (final f in arc.files) {
       if (!f.isFile) continue;
       final path = safeZipPath(f.name);
@@ -212,27 +204,75 @@ class PackageSplitter {
       if (only != null && !only.contains(PackageAnalyzer.classify(path))) continue;
       final data = f.readBytes();
       if (data == null) continue;
-      // estimativa pelo tamanho sem compressão: a parte nunca passa do limite
-      final cost = data.length + 128 + utf8.encode(path).length;
-      if (cost > budget) {
-        big++;
-        flush();
-        var n = 1;
-        for (var i = 0; i < data.length; i += budget, n++) {
-          final piece = data.sublist(i, (i + budget).clamp(0, data.length));
-          cur.addFile(ArchiveFile.bytes('$path.part${n.toString().padLeft(3, '0')}', piece));
-          flush();
-        }
+      final cost = zipCost(path, data);
+      if (cost <= budget) {
+        items.add((path: path, data: data, cost: cost));
         continue;
       }
-      if (curSize + cost > budget) flush();
-      cur.addFile(ArchiveFile.bytes(path, data));
-      curSize += cost;
+      // maior que a parte: corta em pedaços que, comprimidos, cabem numa parte
+      big++;
+      var len = (budget * 0.9 * data.length / cost).floor().clamp(1, budget * 1000);
+      while (true) {
+        final pieces = <({String path, Uint8List data, int cost})>[];
+        var ok = true;
+        for (var i = 0, n = 1; i < data.length; i += len, n++) {
+          final piece = Uint8List.sublistView(data, i, (i + len).clamp(0, data.length));
+          final name = '$path.part${n.toString().padLeft(3, '0')}';
+          final c = zipCost(name, piece);
+          if (c > budget) {
+            ok = false;
+            break;
+          }
+          pieces.add((path: name, data: piece, cost: c));
+        }
+        if (ok) {
+          items.addAll(pieces);
+          break;
+        }
+        len = len ~/ 2;
+      }
     }
-    flush();
-    if (parts.isEmpty) throw const FormatException('Nenhum arquivo dos grupos escolhidos.');
+    // "primeiro que couber", do maior para o menor: menos partes e nenhuma passa do limite
+    items.sort((a, b) => b.cost.compareTo(a.cost));
+    final bins = <({List<({String path, Uint8List data, int cost})> files, List<int> used})>[];
+    for (final it in items) {
+      final b = bins.where((b) => b.used[0] + it.cost <= budget).firstOrNull;
+      if (b != null) {
+        b.files.add(it);
+        b.used[0] += it.cost;
+      } else {
+        bins.add((files: [it], used: [it.cost]));
+      }
+    }
+    final parts = <SplitPart>[];
+    // monta cada parte; se mesmo assim passar do limite (compressão diferente), divide ao meio
+    final queue = [for (final b in bins) b.files];
+    while (queue.isNotEmpty) {
+      final files = queue.removeAt(0)..sort((x, y) => x.path.compareTo(y.path));
+      final arcOut = Archive();
+      for (final it in files) {
+        arcOut.addFile(ArchiveFile.bytes(it.path, it.data));
+      }
+      final bytes = Uint8List.fromList(ZipEncoder().encode(arcOut, level: _level));
+      if (bytes.length > partBytes && files.length > 1) {
+        final half = files.length ~/ 2;
+        queue.insertAll(0, [files.sublist(0, half), files.sublist(half)]);
+        continue;
+      }
+      final name = '${base}_parte_${(parts.length + 1).toString().padLeft(2, '0')}.zip';
+      parts.add(SplitPart(name: name, size: bytes.length, sha256: sha256(bytes), entries: files.length, bytes: bytes));
+    }
+    if (parts.isEmpty) throw const FormatException('Este pacote não tem arquivos dos grupos escolhidos.');
     final text = manifest(fileName, SplitMode.zip, partBytes, parts, fullSha256: sha256(zip), only: only, bigFilesSplit: big);
     return SplitResult(parts: parts, manifest: text, bigFilesSplit: big, skipped: skipped);
+  }
+
+  /// Quanto um arquivo ocupa dentro do ZIP (comprimido como o ZipEncoder faz, com folga para os cabeçalhos).
+  static int zipCost(String path, Uint8List data) {
+    final name = utf8.encode(path).length;
+    final packed = data.isEmpty ? 0 : const ZLibEncoder().encodeBytes(data, level: _level).length - 6;
+    final stored = packed < data.length ? packed : data.length;
+    return stored + stored ~/ 200 + 2 * name + 128;
   }
 
   // ------------------------------------------------------------------ juntar
@@ -370,7 +410,7 @@ class PackageSplitter {
     for (final e in files.entries) {
       arc.addFile(ArchiveFile.bytes(e.key, e.value));
     }
-    final out = Uint8List.fromList(ZipEncoder().encode(arc));
+    final out = Uint8List.fromList(ZipEncoder().encode(arc, level: _level));
     return JoinResult(name: joinedName(order.first), size: out.length, sha256: sha256(out), order: order, warnings: warnings, bytes: out);
   }
 

@@ -113,6 +113,15 @@ void main() {
     expect(() => PackageSplitter.splitZip(Uint8List.fromList([1, 2, 3]), 'x', mb), throwsFormatException);
   });
 
+  test('ZIPs menores contam o tamanho comprimido: texto grande cabe em poucas partes', () {
+    final texto = Uint8List.fromList(List.generate(3 * mb, (i) => 'abcdefgh\n'.codeUnitAt(i % 9)));
+    final zip = _zip({'a.txt': texto, 'b.txt': texto, 'c.bin': _rand(300 * 1024, 9)});
+    final r = PackageSplitter.splitZip(zip, 'x.zip', mb);
+    expect(r.parts.length, 1); // 6 MB de texto comprimem para poucos KB
+    expect(r.bigFilesSplit, 0);
+    expect(r.parts.single.entries, 3);
+  });
+
   test('prévia em hexadecimal', () {
     final h = PackageSplitter.hexDump(Uint8List.fromList([0x64, 0x65, 0x78, 0x0A, 0x30, 0x33, 0x35, 0x00, 0xFF]));
     expect(h.split('\n').first, '0000  64 65 78 0A 30 33 35 00  dex.035.');
