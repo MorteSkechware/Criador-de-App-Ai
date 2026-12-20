@@ -247,7 +247,14 @@ class PackageAnalyzer {
   static bool _isCert(String ext) => const {'rsa', 'dsa', 'ec', 'cer', 'crt', 'pem'}.contains(ext);
 
   /// Recusa caminhos que tentam sair da pasta (zip slip).
-  static bool safePath(String p) => p.isNotEmpty && !p.contains('..') && !p.startsWith('/') && !p.contains('\u0000');
+  /// Caminho seguro (sem Zip Slip): nada de segmento "..", caminho absoluto, letra de disco ou caractere nulo.
+  /// Nomes como "a..b.png" continuam valendo.
+  static bool safePath(String p) {
+    if (p.isEmpty || p.contains('\u0000')) return false;
+    final s = p.replaceAll('\\', '/');
+    if (s.startsWith('/') || RegExp(r'^[A-Za-z]:').hasMatch(s)) return false;
+    return !s.split('/').contains('..');
+  }
 
   static PackageKind kindOf(String fileName, Set<String> names) {
     final n = fileName.toLowerCase();

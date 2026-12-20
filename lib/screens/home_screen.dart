@@ -15,6 +15,7 @@ import 'ai_create_screen.dart';
 import 'app_ideas_page.dart';
 import 'ai_settings_screen.dart';
 import 'apk_workbench_page.dart';
+import 'package_splitter_page.dart';
 import 'build_screen.dart';
 import 'project_screen.dart';
 import 'screen_editor.dart';
@@ -298,6 +299,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _sketchware,
       _import,
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ApkWorkbenchPage())),
+      () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PackageSplitterPage())),
       () => launchUrl(Uri.parse('https://github.com/$githubRepo'), mode: LaunchMode.externalApplication),
     ];
     Widget section(String t) => Padding(
@@ -366,6 +368,7 @@ class _HomeScreenState extends State<HomeScreen> {
             d(Icons.settings_backup_restore, 'Restaurar projetos do Sketchware'),
             d(Icons.file_open_outlined, 'Importar projeto (.json)'),
             d(Icons.handyman_outlined, 'Oficina de APK'),
+            d(Icons.call_split, 'Dividir e juntar arquivos'),
             const Padding(padding: EdgeInsets.symmetric(horizontal: 28), child: Divider()),
             section('Links relacionados'),
             d(Icons.code, 'GitHub'),
