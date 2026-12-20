@@ -28,6 +28,7 @@ import 'build_screen.dart';
 import 'apk_workbench_page.dart';
 import 'package_analyzer_page.dart';
 import 'package_splitter_page.dart';
+import 'api_lab_page.dart';
 import 'screen_editor.dart';
 
 const appColors = [
@@ -326,6 +327,9 @@ class _ProjectScreenState extends State<ProjectScreen> {
               if (v == 'apk' && context.mounted) {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => const ApkWorkbenchPage()));
               }
+              if (v == 'api' && context.mounted) {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => ApiLabPage(project: p)));
+              }
               if (v == 'split' && context.mounted) {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => PackageSplitterPage(project: p)));
               }
@@ -363,6 +367,10 @@ class _ProjectScreenState extends State<ProjectScreen> {
               const PopupMenuItem(
                 value: 'split',
                 child: ListTile(leading: Icon(Icons.call_split), title: Text('Dividir e juntar arquivos')),
+              ),
+              const PopupMenuItem(
+                value: 'api',
+                child: ListTile(leading: Icon(Icons.api), title: Text('Laboratório de API')),
               ),
             ],
           ),
