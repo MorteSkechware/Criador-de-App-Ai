@@ -141,7 +141,7 @@ class GhResult<T> {
 /// Nunca lança exceção: sem internet, limite da API ou repositório privado viram [GhResult.error],
 /// e a última resposta boa é guardada para mostrar offline.
 class GithubService {
-  GithubService({http.Client? client, this.repo = githubRepo, this.timeout = const Duration(seconds: 12)}) : _client = client ?? http.Client();
+  GithubService({http.Client? client, this.repo = githubRepo, this.timeout = const Duration(seconds: 30)}) : _client = client ?? http.Client();
   final http.Client _client;
   final String repo;
   final Duration timeout;
@@ -151,11 +151,11 @@ class GithubService {
   Future<GhResult<GhContributor>> contributors({bool force = false}) =>
       _get('contributors?per_page=100', GhContributor.fromJson, force: force);
 
-  Future<GhResult<GhCommit>> commits({bool force = false}) => _get('commits?per_page=40', GhCommit.fromJson, force: force);
+  Future<GhResult<GhCommit>> commits({bool force = false}) => _get('commits?per_page=30', GhCommit.fromJson, force: force);
 
   /// Só as builds do APK (workflow build-apk.yml), sem as "pages build and deployment" do site.
   Future<GhResult<GhBuild>> builds({bool force = false}) =>
-      _get('actions/workflows/build-apk.yml/runs?per_page=30', GhBuild.fromJson, force: force, listKey: 'workflow_runs');
+      _get('actions/workflows/build-apk.yml/runs?per_page=15', GhBuild.fromJson, force: force, listKey: 'workflow_runs');
 
   /// Tag da release que o workflow "Build APK" publica a cada push no main.
   static const releaseTag = 'ultima-versao';
@@ -229,12 +229,18 @@ class GithubService {
     try {
       // ETag: se nada mudou o GitHub responde 304, que não conta no limite de 60 pedidos por hora
       final etag = cached == null ? null : prefs?.getString('$key:etag');
-      final r = await _client.get(Uri.parse('https://api.github.com/repos/$repo/$path'), headers: {
+      Future<http.Response> send() => _client.get(Uri.parse('https://api.github.com/repos/$repo/$path'), headers: {
         'Accept': 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'CriadorDeAppsIA',
         if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
       }).timeout(timeout);
+      http.Response r;
+      try {
+        r = await send();
+      } on TimeoutException {
+        r = await send(); // internet lenta: tenta mais uma vez antes de mostrar o erro
+      }
       if (r.statusCode == 304 && cached != null) {
         try {
           await prefs?.setString('$key:at', DateTime.now().toIso8601String());

@@ -35,10 +35,10 @@ import 'screen_settings_page.dart';
 import 'ai_settings_screen.dart';
 import 'build_screen.dart';
 import 'component_editor.dart';
-import 'local_libs_page.dart';
 import 'library_manager_page.dart';
 import 'project_screen.dart' show editAppSettings, ProjectScreen;
 import '../widgets/prop_dialogs.dart';
+import '../widgets/color_picker_pro.dart';
 
 String _baseId(CompType t) => switch (t) {
   CompType.text => 'texto',
@@ -854,7 +854,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   /// Todas as propriedades do componente, na ordem do painel "Básico".
   List<(IconData, String, String, Future<void> Function())> _propTiles(AppComponent c) {
     final t = c.type;
-    String colorName(int v) => v == 0 ? 'padrão' : CodeGen.hex(v);
+    String colorName(int v) => v == 0 ? 'NONE' : (v == proTransparent ? 'TRANSPARENT' : CodeGen.hex(v));
     final family = _families.where((f) => f.contains(t)).firstOrNull;
     final inLinear = const {CompType.linearH, CompType.linearV}.contains(s.parentOf(c)?.type);
     final noHeight = const {CompType.divider};
@@ -2022,52 +2022,10 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     if (r?.value != null) c.textSize = r!.value!;
   }
 
-  static const _colors = [
-    0,
-    0xFFFFFFFF,
-    0xFF000000,
-    0xFF424242,
-    0xFF9E9E9E,
-    0xFF3F51B5,
-    0xFF1E88E5,
-    0xFF00897B,
-    0xFF43A047,
-    0xFFFDD835,
-    0xFFF4511E,
-    0xFFE53935,
-    0xFFD81B60,
-    0xFF8E24AA,
-  ];
 
+  /// Cor de uma propriedade: o seletor de tela inteira igual ao ColorPickerDialog do Sketchware Pro.
   Future<void> _propColor(AppComponent c, String label, int value, void Function(int) apply) async {
-    final r = await showDialog<int>(
-      context: context,
-      builder: (ctx) => PropDialog(
-        title: label,
-        icon: _propIcon,
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar'))],
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final col in _colors)
-              GestureDetector(
-                onTap: () => Navigator.pop(ctx, col),
-                child: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: col == 0 ? null : Color(col),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: col == value ? Colors.orange : Colors.grey, width: col == value ? 3 : 1),
-                  ),
-                  child: col == 0 ? const Icon(Icons.format_color_reset, size: 18) : null,
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
+    final r = await showProColorPicker(context, value: value, project: p);
     if (r != null) apply(r);
   }
 
@@ -2980,7 +2938,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     final r = await askNewScreen(context, custom: custom);
     final name = r?.title;
     if (name == null || name.isEmpty || !mounted) return;
-    final ns = AppIdeas.buildScreen(r!.kind, name: p.freeLayoutName(name), title: name);
+    final ns = AppIdeas.buildScreen(r!.kind, name: p.freeLayoutName(name), title: name)..title = ''; // toolbar vazia como no Pro
     if (!custom) applyScreenFeatures(p, ns, r.features);
     if (custom && r.preset != CustomPreset.none) ns.components = r.preset.build();
     (custom ? p.customViews : p.screens).add(ns);
@@ -3037,16 +2995,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             item(Icons.category_outlined, 'Gerenciador de bibliotecas', 'AppCompat, Material 3, Firebase, AdMob e Google Maps',
                 () => _push(LibraryManagerPage(project: p)), key: const ValueKey('drawerLibraryManager')),
             item(Icons.tune, 'Configurações do app', 'Nome, pacote, versão, cores e tipo de projeto', () async {
-              await editAppSettings(context, p);
+              await editAppSettings(context, p, libraries: false);
               if (mounted) setState(() {});
             }),
-            item(
-              Icons.extension_outlined,
-              'Bibliotecas locais',
-              'Usar .jar/.aar e bibliotecas do Maven',
-              () => Navigator.push(context, MaterialPageRoute(builder: (_) => LocalLibsPage(project: p))),
-              key: const ValueKey('drawerLocalLibs'),
-            ),
             item(Icons.devices_outlined, 'Gerenciador de telas', 'Gerenciar várias telas', _screens),
             item(Icons.image_outlined, 'Gerenciador de imagens', 'Importar fotos e ícones', () => _push(ImagesPage(project: p))),
             item(
@@ -3229,7 +3180,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                       MenuItemButton(
                         leadingIcon: const Icon(Icons.settings_outlined),
                         onPressed: () async {
-                          await editAppSettings(context, p);
+                          await editAppSettings(context, p, libraries: false);
                           if (mounted) setState(() {});
                         },
                         child: const Text('Configurações de build'),

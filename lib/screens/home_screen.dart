@@ -3,9 +3,7 @@ import 'team_screen.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../services/github_service.dart' show githubRepo;
 
 import '../models/app_project.dart';
 import '../models/templates.dart';
@@ -13,7 +11,6 @@ import '../services/apk_builder.dart';
 import '../services/storage.dart';
 import 'ai_create_screen.dart';
 import 'app_ideas_page.dart';
-import 'ai_settings_screen.dart';
 import 'apk_workbench_page.dart';
 import 'package_splitter_page.dart';
 import 'api_lab_page.dart';
@@ -117,11 +114,6 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 4),
             Text('Apps Android nativos com blocos, telas e IA, direto no celular.',
                 style: TextStyle(color: cs.onPrimary.withValues(alpha: 0.9), fontSize: 13)),
-            const SizedBox(height: 10),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              FilledButton.tonalIcon(onPressed: _aiCreate, icon: const Icon(Icons.auto_awesome, size: 18), label: const Text('Criar com IA')),
-              FilledButton.tonalIcon(onPressed: _sketchware, icon: const Icon(Icons.download, size: 18), label: const Text('Importar .swb')),
-            ]),
           ],
         ),
       );
@@ -296,13 +288,11 @@ class _HomeScreenState extends State<HomeScreen> {
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
       _aiCreate,
       _ideas,
-      () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiSettingsScreen())),
       _sketchware,
       _import,
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ApkWorkbenchPage())),
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PackageSplitterPage())),
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ApiLabPage())),
-      () => launchUrl(Uri.parse('https://github.com/$githubRepo'), mode: LaunchMode.externalApplication),
     ];
     Widget section(String t) => Padding(
       padding: const EdgeInsets.fromLTRB(28, 16, 16, 10),
@@ -366,15 +356,11 @@ class _HomeScreenState extends State<HomeScreen> {
             section('Apps'),
             d(Icons.auto_awesome_outlined, 'Criar app com IA'),
             d(Icons.lightbulb_outline, 'Ideias de app (nichos)'),
-            d(Icons.vpn_key_outlined, 'Configurar IA (chave de API)'),
             d(Icons.settings_backup_restore, 'Restaurar projetos do Sketchware'),
             d(Icons.file_open_outlined, 'Importar projeto (.json)'),
             d(Icons.handyman_outlined, 'Oficina de APK'),
             d(Icons.call_split, 'Dividir e juntar arquivos'),
             d(Icons.api, 'Laboratório de API'),
-            const Padding(padding: EdgeInsets.symmetric(horizontal: 28), child: Divider()),
-            section('Links relacionados'),
-            d(Icons.code, 'GitHub'),
             const SizedBox(height: 16),
           ],
         ),

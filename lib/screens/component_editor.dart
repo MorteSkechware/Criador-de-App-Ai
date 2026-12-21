@@ -3,12 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../models/app_project.dart';
 import '../services/codegen.dart';
 import '../widgets/action_list.dart';
+import '../widgets/color_picker_pro.dart';
 import '../widgets/save_action.dart';
 
-const _palette = [
-  0, 0xFFFFFFFF, 0xFF000000, 0xFF424242, 0xFF9E9E9E, 0xFF3F51B5, 0xFF1E88E5, 0xFF00897B,
-  0xFF43A047, 0xFFFDD835, 0xFFF4511E, 0xFFE53935, 0xFFD81B60, 0xFF8E24AA,
-];
 
 /// Propriedades + eventos de um componente (edita direto; salva ao voltar).
 class ComponentEditor extends StatefulWidget {
@@ -70,28 +67,29 @@ class _ComponentEditorState extends State<ComponentEditor> {
         ),
       );
 
+  /// Cor: mostra a atual e abre o seletor igual ao do Sketchware Pro.
   Widget _colors(String label, int value, ValueChanged<int> on) => Padding(
         padding: const EdgeInsets.only(bottom: 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label),
-          const SizedBox(height: 6),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final col in _palette)
-              GestureDetector(
-                onTap: () => setState(() => on(col)),
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: col == 0 ? null : Color(col),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: col == value ? Colors.orange : Colors.grey, width: col == value ? 3 : 1),
-                  ),
-                  child: col == 0 ? const Icon(Icons.format_color_reset, size: 16) : null,
-                ),
-              ),
-          ]),
-        ]),
+        child: ListTile(
+          key: ValueKey('color:$label'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(label),
+          subtitle: Text(value == 0 ? 'NONE' : (value == proTransparent ? 'TRANSPARENT' : CodeGen.hex(value))),
+          trailing: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: value == 0 || value == proTransparent ? null : Color(value),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: Colors.grey),
+            ),
+            child: value == 0 ? const Icon(Icons.format_color_reset, size: 18) : null,
+          ),
+          onTap: () async {
+            final r = await showProColorPicker(context, value: value, project: widget.project);
+            if (r != null && mounted) setState(() => on(r));
+          },
+        ),
       );
 
   @override

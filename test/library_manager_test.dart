@@ -186,4 +186,30 @@ void main() {
     final back2 = SketchwareImport.convert(SketchwareImport.fromSwb(SketchwareExport.export(p).swb, 'x.swb')).project;
     expect(back2.screens.first.all.where((c) => c.type == CompType.radioGroup), hasLength(1));
   });
+
+  testWidgets('centralizar: gravity do Linear e layout_gravity do filho mexem na prévia', (t) async {
+    final p = AppProject(id: 'g', name: 'G', packageName: 'com.t.g', freeLayout: true);
+    final img = AppComponent(id: 'imagem1', type: CompType.image);
+    final lin = AppComponent(id: 'linear1', type: CompType.linearV, height: -1, align: 'center', children: [img]);
+    p.screens.first.components
+      ..clear()
+      ..add(lin);
+    Future<Rect> place() async {
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(width: 360, height: 640,
+          child: PhonePreview(key: UniqueKey(), project: p, screen: p.screens.first, onTap: (_) {}, frame: false)))));
+      await t.pump();
+      final g = find.ancestor(of: find.byIcon(Icons.image_outlined).first, matching: find.byType(GestureDetector)).first;
+      return t.getRect(g);
+    }
+
+    var r = await place();
+    final area = t.getRect(find.byType(PhonePreview));
+    expect((r.center.dx - area.center.dx).abs(), lessThan(30), reason: 'meio na horizontal: $r em $area');
+    expect(r.top, greaterThan(150), reason: 'desceu para o meio: $r');
+    lin.align = 'start';
+    img.layoutGravity = 'end';
+    r = await place();
+    expect(r.right, greaterThan(300), reason: 'layout_gravity end: $r');
+    expect(r.top, lessThan(150));
+  });
 }

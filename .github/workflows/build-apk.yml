@@ -50,8 +50,22 @@ jobs:
         timeout-minutes: 15
       # Se travar, o passo para sozinho em 25 minutos (antes rodava até 45).
       # Só arm64 (celulares atuais): APK bem menor e build mais rápida.
+      # Chave fixa para instalar por cima: só se os segredos existirem (senão a build segue com a chave de teste)
+      - name: Preparar a chave fixa de assinatura
+        env:
+          KEYSTORE_B64: ${{ secrets.CRIADOR_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/criador.jks"
+            echo "CRIADOR_KEYSTORE=$RUNNER_TEMP/criador.jks" >> "$GITHUB_ENV"
+            echo "Assinando com a chave fixa."
+          else
+            echo "Sem o segredo CRIADOR_KEYSTORE_BASE64: usando a chave de teste."
+          fi
       - run: flutter build apk --release --target-platform android-arm64
         timeout-minutes: 25
+        env:
+          CRIADOR_KEY_PASSWORD: ${{ secrets.CRIADOR_KEY_PASSWORD }}
 
       - name: Conferir o que o compilador do aparelho precisa dentro do APK
         run: |

@@ -31,11 +31,23 @@ android {
         versionName = flutter.versionName
     }
 
+    // Chave fixa (segredos CRIADOR_KEYSTORE_BASE64 e CRIADOR_KEY_PASSWORD no GitHub): toda build sai com a
+    // mesma assinatura e instala por cima da anterior. Sem os segredos, usa a chave de teste (como antes).
+    val fixedKey = System.getenv("CRIADOR_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (fixedKey != null) {
+            create("fixa") {
+                storeFile = fixedKey
+                storePassword = System.getenv("CRIADOR_KEY_PASSWORD")
+                keyAlias = System.getenv("CRIADOR_KEY_ALIAS") ?: "criador"
+                keyPassword = System.getenv("CRIADOR_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (fixedKey != null) signingConfigs.getByName("fixa") else signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

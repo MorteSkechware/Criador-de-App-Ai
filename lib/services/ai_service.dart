@@ -1104,7 +1104,7 @@ $_newBlockRules''';
       if (c.itemLayout.isNotEmpty) c.itemLayout = AiAppBuilder.screenNameOf(c.itemLayout);
     }
     p.link();
-    if (p.screens.isEmpty) p.screens.add(AppScreen(name: 'main', title: p.name));
+    if (p.screens.isEmpty) p.screens.add(AppScreen(name: 'main'));
     if (!p.screens.any((s) => s.name == 'main')) p.screens.first.name = 'main';
     final issues = notes ?? <String>[];
     // blocos novos ("Meus blocos") que a IA criou para o app: viram blocos do projeto, compatíveis com o .swb

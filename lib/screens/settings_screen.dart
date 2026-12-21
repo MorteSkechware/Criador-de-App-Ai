@@ -7,7 +7,6 @@ import '../widgets/block_translation_page.dart';
 import '../widgets/sw_design.dart';
 import 'ai_memory_page.dart';
 import 'ai_settings_screen.dart';
-import 'signing_screen.dart';
 
 /// Configurações (menu lateral), no estilo das do Sketchware Pro: gerenciadores e opções gerais.
 class SettingsScreen extends StatelessWidget {
@@ -40,13 +39,6 @@ class SettingsScreen extends StatelessWidget {
                 'Bibliotecas locais',
                 'AppCompat, Material e AndroidX que vêm no app',
                 () => go(const LibrariesPage()),
-              ),
-              item(
-                'set:sign',
-                Icons.key_outlined,
-                'Chave de assinatura',
-                'Assinar os APKs com a sua chave',
-                () => go(const SigningScreen()),
               ),
               item('set:ai', Icons.auto_awesome_outlined, 'IA', 'Chave de API e como a IA ajuda', () => go(const AiSettingsScreen())),
               item(
@@ -263,12 +255,6 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
                   'IA flutuante no editor',
                   'Botão da IA que você arrasta pela tela. Toque para escrever ou falar o pedido; segure para falar e mandar direto.',
                   st.settings['aiFloating'] != false,
-                ),
-                _switch(
-                  AiBlueprint.settingKey,
-                  'Correção automática da IA',
-                  'Confere pelo gabarito o que a IA montou (Linear, tamanhos, ids, eventos) e corrige sozinho. Desligada, só avisa.',
-                  AiBlueprint.autoFix,
                 ),
               ],
             ),
