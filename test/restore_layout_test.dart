@@ -87,4 +87,10 @@ void main() {
     final fundo = t.widget<Material>(find.descendant(of: find.byType(PhonePreview), matching: find.byType(Material)).first);
     expect(fundo.color, const Color(0xFF000000));
   });
+
+  test('prévia com a largura do aparelho, como no ViewEditor do Pro (antes: sempre 360 dp, parecia zoom)', () {
+    expect(PhonePreview.virtualWidth(683, 300), 683);
+    expect(PhonePreview.virtualWidth(411, 300), 411);
+    expect(PhonePreview.virtualWidth(null, 300), 360);
+  });
 }

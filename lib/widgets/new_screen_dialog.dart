@@ -1,13 +1,32 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/app_project.dart';
 import '../services/app_ideas.dart';
 
-/// Caixa "Nova tela": título e modelo (Em branco, Painel, Lista, Detalhe com ação, Perfil e planos).
-/// Devolve null se cancelar.
-Future<({String title, ScreenKind kind})?> askNewScreen(BuildContext context, {bool custom = false}) {
+/// O que a tela nova tem, como no "Add view" do Sketchware Pro (AddViewActivity): barra de status
+/// (desligada = tela cheia), Toolbar, Drawer (menu lateral) e FAB (botão flutuante).
+typedef ScreenFeatures = ({bool statusBar, bool toolbar, bool drawer, bool fab});
+
+/// Liga na tela [s] o que foi escolhido; o Drawer ganha a Custom View `drawer_<tela>` (como o _drawer_ do Pro).
+void applyScreenFeatures(AppProject p, AppScreen s, ScreenFeatures f) {
+  s
+    ..statusBar = f.statusBar
+    ..toolbar = f.toolbar
+    ..fab = f.fab;
+  if (f.drawer) {
+    final cv = 'drawer_${s.name}';
+    if (p.customView(cv) == null) p.customViews.add(AppScreen(name: cv));
+    s.drawer = cv;
+  }
+}
+
+/// Caixa "Nova tela": título, o que a tela tem (StatusBar, Toolbar, Drawer, FAB, como no Sketchware Pro)
+/// e modelo (Em branco, Painel, Lista, Detalhe com ação, Perfil e planos). Devolve null se cancelar.
+Future<({String title, ScreenKind kind, ScreenFeatures features})?> askNewScreen(BuildContext context, {bool custom = false}) {
   final c = TextEditingController();
   var kind = ScreenKind.blank;
-  return showDialog<({String title, ScreenKind kind})>(
+  var statusBar = true, toolbar = true, drawer = false, fab = false;
+  return showDialog<({String title, ScreenKind kind, ScreenFeatures features})>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, set) => AlertDialog(
@@ -21,6 +40,29 @@ Future<({String title, ScreenKind kind})?> askNewScreen(BuildContext context, {b
               decoration: InputDecoration(labelText: custom ? 'Nome (ex.: item_contato)' : 'Título (ex.: Detalhes)'),
             ),
             if (!custom) ...[
+              const SizedBox(height: 12),
+              const Text('A tela tem', style: TextStyle(fontWeight: FontWeight.w600)),
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                for (final (key, label, icon, on, toggle) in [
+                  ('statusBar', 'StatusBar', Icons.signal_cellular_alt, statusBar, () => statusBar = !statusBar),
+                  ('toolbar', 'Toolbar', Icons.web_asset, toolbar, () => toolbar = !toolbar),
+                  ('drawer', 'Drawer', Icons.menu_open, drawer, () => drawer = !drawer),
+                  ('fab', 'FAB', Icons.add_circle_outline, fab, () => fab = !fab),
+                ])
+                  FilterChip(
+                    key: ValueKey('newScreenFeature:$key'),
+                    avatar: Icon(icon, size: 18),
+                    label: Text(label),
+                    selected: on,
+                    onSelected: (_) => set(toggle),
+                  ),
+              ]),
+              if (drawer)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text('O Drawer ganha uma Custom View própria (drawer_<tela>) e os blocos de abrir/fechar.',
+                      style: TextStyle(fontSize: 12)),
+                ),
               const SizedBox(height: 12),
               const Text('Modelo', style: TextStyle(fontWeight: FontWeight.w600)),
               RadioGroup<ScreenKind>(
@@ -43,7 +85,14 @@ Future<({String title, ScreenKind kind})?> askNewScreen(BuildContext context, {b
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, (title: c.text.trim(), kind: kind)), child: const Text('Criar')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, (
+              title: c.text.trim(),
+              kind: kind,
+              features: (statusBar: statusBar, toolbar: toolbar, drawer: drawer, fab: fab),
+            )),
+            child: const Text('Criar'),
+          ),
         ],
       ),
     ),

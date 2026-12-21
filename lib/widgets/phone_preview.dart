@@ -78,6 +78,13 @@ Widget dragChip(BuildContext context, IconData icon, String label) {
 /// Com [onMove]/[onDropNew], dá para segurar e arrastar os componentes na própria tela,
 /// colocar dentro de Linear/Scroll e soltar componentes novos (dado [CompType]).
 class PhonePreview extends StatefulWidget {
+  /// Largura (dp) da tela desenhada no editor: a do aparelho, como no Sketchware Pro (360 se não souber).
+  static double virtualWidth(double? device, double available) =>
+      device == null || !device.isFinite || device <= 0 ? 360 : device.clamp(320.0, 1000.0);
+
+
+
+
   const PhonePreview({
     super.key,
     required this.project,
@@ -149,8 +156,8 @@ class _PhonePreviewState extends State<PhonePreview> {
     ];
     final cv = project.isCustomView(screen);
     final showStatus = !cv && screen.statusBar, showBar = !cv && screen.toolbar;
-    Widget body(double h) => SizedBox(
-      width: 360,
+    Widget body(double h, [double vw = 360]) => SizedBox(
+      width: vw,
       height: h,
       child: Material(
         color: bg,
@@ -221,10 +228,24 @@ class _PhonePreviewState extends State<PhonePreview> {
         builder: (ctx, box) {
           final w = box.maxWidth.isFinite ? box.maxWidth : 360.0;
           final h = box.maxHeight.isFinite ? box.maxHeight : 680.0;
+          // como o ViewEditor do Pro: a tela tem a largura do aparelho (em dp) e é encolhida para caber;
+          // antes era sempre 360 dp, e num aparelho mais largo tudo parecia com zoom
+          final vw = PhonePreview.virtualWidth(MediaQuery.maybeSizeOf(ctx)?.width, w);
+          final scale = w / vw, bh = (vw * h / w).clamp(300.0, 2400.0);
+          // Transform (e não FittedBox): o toque cai sempre no widget que aparece embaixo do dedo
           return SizedBox(
             width: w,
             height: h,
-            child: FittedBox(fit: BoxFit.contain, alignment: Alignment.topCenter, child: body((360 * h / w).clamp(300.0, 1400.0))),
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.topLeft,
+                minWidth: vw,
+                maxWidth: vw,
+                minHeight: bh,
+                maxHeight: bh,
+                child: Transform.scale(scale: scale, alignment: Alignment.topLeft, child: body(bh, vw)),
+              ),
+            ),
           );
         },
       );

@@ -272,7 +272,9 @@ class _ProjectScreenState extends State<ProjectScreen> {
       n = '$base$i';
       i++;
     }
-    p.screens.add(AppIdeas.buildScreen(r.kind, name: n, title: name));
+    final ns = AppIdeas.buildScreen(r.kind, name: n, title: name);
+    applyScreenFeatures(p, ns, r.features);
+    p.screens.add(ns);
     p.link();
     await _save();
   }

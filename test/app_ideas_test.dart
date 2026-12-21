@@ -275,8 +275,8 @@ void main() {
     }
   });
 
-  testWidgets('Nova tela: escolher o modelo Lista', (t) async {
-    ({String title, ScreenKind kind})? r;
+  testWidgets('Nova tela: escolher o modelo Lista e o Drawer, como no Sketchware Pro', (t) async {
+    ({String title, ScreenKind kind, ScreenFeatures features})? r;
     await t.pumpWidget(MaterialApp(
       home: Builder(
         builder: (ctx) => Scaffold(
@@ -287,11 +287,25 @@ void main() {
     await t.tap(find.text('nova'));
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('newScreenTitle')), 'Produtos');
+    await t.tap(find.byKey(const ValueKey('newScreenFeature:drawer')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('newScreenKind:feed')));
     await t.tap(find.byKey(const ValueKey('newScreenKind:feed')));
     await t.pumpAndSettle();
     await t.tap(find.text('Criar'));
     await t.pumpAndSettle();
     expect(r?.title, 'Produtos');
     expect(r?.kind, ScreenKind.feed);
+    expect(r?.features, (statusBar: true, toolbar: true, drawer: true, fab: false));
+    // a tela ganha o menu lateral com a Custom View dele, e o Java/XML saem com o DrawerLayout
+    final p = AppProject(id: 'd', name: 'D', packageName: 'com.teste.drawer');
+    final s = AppIdeas.buildScreen(r!.kind, name: 'produtos', title: r!.title);
+    applyScreenFeatures(p, s, r!.features);
+    p.screens.add(s);
+    p.link();
+    expect(s.drawer, 'drawer_produtos');
+    expect(p.customView('drawer_produtos'), isNotNull);
+    expect(CodeGen.problems(p), isEmpty);
+    expect('${CodeGen.generate(p)['res/layout/produtos.xml']}', contains('DrawerLayout'));
   });
 }
