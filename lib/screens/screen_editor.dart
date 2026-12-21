@@ -2903,6 +2903,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     if (name == null || name.isEmpty || !mounted) return;
     final ns = AppIdeas.buildScreen(r!.kind, name: p.freeLayoutName(name), title: name);
     if (!custom) applyScreenFeatures(p, ns, r.features);
+    if (custom && r.preset != CustomPreset.none) ns.components = r.preset.build();
     (custom ? p.customViews : p.screens).add(ns);
     p.link();
     await _save();

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:criador_apps_ia/models/app_project.dart';
 import 'package:criador_apps_ia/screens/app_ideas_page.dart';
+import 'package:criador_apps_ia/screens/screen_settings_page.dart';
 import 'package:criador_apps_ia/services/ai_project_check.dart';
 import 'package:criador_apps_ia/services/ai_service.dart';
 import 'package:criador_apps_ia/services/cloud_build.dart';
@@ -276,7 +277,7 @@ void main() {
   });
 
   testWidgets('Nova tela: escolher o modelo Lista e o Drawer, como no Sketchware Pro', (t) async {
-    ({String title, ScreenKind kind, ScreenFeatures features})? r;
+    ({String title, ScreenKind kind, ScreenFeatures features, CustomPreset preset})? r;
     await t.pumpWidget(MaterialApp(
       home: Builder(
         builder: (ctx) => Scaffold(
@@ -307,5 +308,65 @@ void main() {
     expect(p.customView('drawer_produtos'), isNotNull);
     expect(CodeGen.problems(p), isEmpty);
     expect('${CodeGen.generate(p)['res/layout/produtos.xml']}', contains('DrawerLayout'));
+  });
+
+  testWidgets('Editar tela igual ao Pro: prévia anima Drawer/FAB/teclado, Drawer liga a Toolbar e aparece o aviso', (t) async {
+    final p = AppProject(id: 'e', name: 'E', packageName: 'com.teste.editar');
+    final main = AppScreen(name: 'main', title: 'E');
+    p.screens.add(main);
+    await t.pumpWidget(MaterialApp(home: ScreenSettingsPage(project: p, screen: main)));
+    await t.pumpAndSettle();
+    double left(String k) => t.getTopLeft(find.byKey(ValueKey(k))).dx - t.getTopLeft(find.byKey(const ValueKey('screenSettingsPreview'))).dx;
+    double top(String k) => t.getTopLeft(find.byKey(ValueKey(k))).dy - t.getTopLeft(find.byKey(const ValueKey('screenSettingsPreview'))).dy;
+    expect(left('previewDrawer'), lessThan(-50)); // Drawer fora
+    expect(find.byKey(const ValueKey('screenSettingsTip')), findsNothing);
+    expect(top('previewKeyboard'), lessThan(ScreenFeaturePreview.h)); // teclado "Padrão" aparece
+    // tira a Toolbar e liga o Drawer: como no Pro, a Toolbar volta
+    await t.tap(find.byKey(const ValueKey('optToolbar')));
+    await t.pumpAndSettle();
+    expect(top('previewToolbar'), lessThan(0));
+    await t.tap(find.byKey(const ValueKey('optDrawer')));
+    await t.pumpAndSettle();
+    expect(left('previewDrawer'), closeTo(1, 1.5));
+    expect(top('previewToolbar'), greaterThan(0));
+    expect(find.byKey(const ValueKey('screenSettingsTip')), findsOneWidget);
+    // tirar a Toolbar desliga o Drawer
+    await t.tap(find.byKey(const ValueKey('optToolbar')));
+    await t.pumpAndSettle();
+    expect(left('previewDrawer'), lessThan(-50));
+    // teclado escondido: some por baixo
+    await t.scrollUntilVisible(find.text('Escondido'), 150, scrollable: find.byType(Scrollable).first);
+    await t.tap(find.text('Escondido'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.byKey(const ValueKey('screenSettingsPreview')), -150, scrollable: find.byType(Scrollable).first);
+    expect(top('previewKeyboard'), greaterThan(ScreenFeaturePreview.h - 2));
+    await t.tap(find.byKey(const ValueKey('screenSettingsSave')));
+    await t.pumpAndSettle();
+    expect(main.drawer, isEmpty);
+    expect(main.toolbar, isFalse);
+    expect(main.keyboard, 2);
+  });
+
+  testWidgets('Nova Custom View: explicação e modelo "Item de lista básico" do Pro (7 TextViews)', (t) async {
+    ({String title, ScreenKind kind, ScreenFeatures features, CustomPreset preset})? r;
+    await t.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          body: TextButton(onPressed: () async => r = await askNewScreen(ctx, custom: true), child: const Text('nova')),
+        ),
+      ),
+    ));
+    await t.tap(find.text('nova'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('item de lista'), findsWidgets);
+    await t.enterText(find.byKey(const ValueKey('newScreenTitle')), 'item_contato');
+    await t.tap(find.byKey(const ValueKey('newCustomPreset:listItem')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Criar'));
+    await t.pumpAndSettle();
+    expect(r?.preset, CustomPreset.listItem);
+    final c = r!.preset.build();
+    expect(c.map((x) => x.id), ['textview1', 'textview2', 'textview3', 'textview4', 'textview5', 'textview6', 'textview7']);
+    expect(c.every((x) => x.padding == 8 && x.text == 'TextView'), isTrue);
   });
 }
