@@ -37,6 +37,10 @@ String soundExt(Uint8List b) {
 /// Gera o projeto Android nativo (Java + XML) de um AppProject.
 /// Só usa o android.jar (sem bibliotecas extras), para compilar rápido no celular.
 class CodeGen {
+  /// Ids de teste do Google (AdMob), usados até você pôr os seus no Gerenciador de bibliotecas.
+  static const testAdmobAppId = 'ca-app-pub-3940256099942544~3347511713';
+  static const testAdmobBanner = 'ca-app-pub-3940256099942544/6300978111';
+
   CodeGen._();
 
   static const minSdk = 21;
@@ -347,10 +351,10 @@ class CodeGen {
     // AdView/MapView do Pro: o Google pede a identificação no manifesto (anúncio de teste até trocar)
     final used = {for (final s in [...p.screens, ...p.customViews]) for (final c in s.all) c.type};
     if (used.contains(CompType.adView) && !p.manifestApp.contains('com.google.android.gms.ads.APPLICATION_ID')) {
-      b.writeln('        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713" />');
+      b.writeln('        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${xmlText(p.admobAppId.isEmpty ? CodeGen.testAdmobAppId : p.admobAppId)}" />');
     }
     if (used.contains(CompType.mapView) && !p.manifestApp.contains('com.google.android.geo.API_KEY')) {
-      b.writeln('        <meta-data android:name="com.google.android.geo.API_KEY" android:value="COLOQUE_A_CHAVE_DO_GOOGLE_MAPS" />');
+      b.writeln('        <meta-data android:name="com.google.android.geo.API_KEY" android:value="${xmlText(p.mapsApiKey.isEmpty ? 'COLOQUE_A_CHAVE_DO_GOOGLE_MAPS' : p.mapsApiKey)}" />');
     }
     if (usesAndroidx(p)) {
       // o que o Gradle juntaria dos manifestos das bibliotecas (inicialização do AndroidX)
@@ -640,6 +644,7 @@ class CodeGen {
   /// Layout da tela sem o menu lateral (é o que o editor XML mostra e lê de volta).
   static String layoutBody(AppProject p, AppScreen s, {bool item = false}) {
     p.link();
+    _banner = p.admobBanner;
     final free = p.freeLayout;
     final scroll = rootScrolls(s, free: free, item: item);
     final bgAttr = !item && s.background != 0 ? '\n    android:background="${hex(s.background)}"' : '';
@@ -702,6 +707,9 @@ class CodeGen {
         CompType.image,
         CompType.spinner,
       }.contains(t);
+
+  /// Id do banner do Gerenciador de bibliotecas do projeto que está sendo gerado.
+  static String _banner = '';
 
   static String _view(AppComponent c,
       {bool horizontal = false, bool top = false, int depth = 1, Set<String> images = const {}, bool free = false, bool pageInScroll = false}) {
@@ -807,7 +815,7 @@ class CodeGen {
           ..add('android:layout_gravity="center_horizontal"')
           ..add('app:adSize="${c.hint.trim().isEmpty ? 'BANNER' : xmlText(c.hint.trim())}"')
           // anúncio de teste do Google até você pôr o seu (como o Pro)
-          ..add('app:adUnitId="${c.text.trim().isEmpty ? 'ca-app-pub-3940256099942544/6300978111' : xmlText(c.text.trim())}"');
+          ..add('app:adUnitId="${xmlText(c.text.trim().isNotEmpty ? c.text.trim() : (_banner.isNotEmpty ? _banner : testAdmobBanner))}"');
       case CompType.signIn:
         a
           ..[1] = c.width.isEmpty ? 'android:layout_width="wrap_content"' : a[1]
@@ -913,8 +921,8 @@ class CodeGen {
         if (c.type == CompType.relative) {
           a.add('android:gravity="$gravity"');
         } else if (c.type != CompType.scrollV && c.type != CompType.scrollH && c.type != CompType.swipeRefresh) {
-          a.add('android:orientation="${c.type == CompType.linearH ? 'horizontal' : 'vertical'}"');
-          a.add('android:gravity="${c.type == CompType.linearH && !c.alignHasVertical ? 'center_vertical|$gravity' : gravity}"');
+          a.add('android:orientation="${c.rowLayout ? 'horizontal' : 'vertical'}"');
+          a.add('android:gravity="${c.rowLayout && !c.alignHasVertical ? 'center_vertical|$gravity' : gravity}"');
         }
       default:
         a
@@ -1060,7 +1068,7 @@ class CodeGen {
       // página cheia presa na tela: a lista/rolagem de dentro ocupa o resto (peso 1), igual à tela
       final page = top && fullPage(c);
       for (final ch in c.children) {
-        out.write(_view(ch, horizontal: c.type == CompType.linearH, top: page, depth: depth + 1, images: images, free: free));
+        out.write(_view(ch, horizontal: c.rowLayout, top: page, depth: depth + 1, images: images, free: free));
       }
     }
     out.writeln('$pad</$tag>');
@@ -1202,7 +1210,7 @@ class CodeGen {
       final w = manifestXmlProblem(x);
       if (w != null) out.add('Manifesto ($label): $w');
     }
-    if (_JavaScreen.usesFirebase(p) && p.firebaseUrl.isEmpty) {
+    if (_JavaScreen.usesFirebase(p) && !p.firebaseOn) {
       out.add('Firebase: coloque a URL do Realtime Database em Configurações do app > Firebase');
     }
     for (final s in p.screens) {
@@ -2764,7 +2772,7 @@ class _JavaScreen {
       ..writeln('    protected void onCreate(Bundle savedInstanceState) {')
       ..writeln('        super.onCreate(savedInstanceState);')
       ..writeln('        _prefs = getSharedPreferences("dados", MODE_PRIVATE);')
-      ..write(_JavaScreen.usesFirebase(p) ? '        FirebaseLite.init(this, ${CodeGen.javaStr(p.firebaseUrl)}, ${CodeGen.javaStr(p.firebaseApiKey)}, ${CodeGen.javaStr(p.firebaseBucket)});\n' : '')
+      ..write(_JavaScreen.usesFirebase(p) ? '        FirebaseLite.init(this, ${CodeGen.javaStr(p.firebaseOn ? p.firebaseUrl : '')}, ${CodeGen.javaStr(p.firebaseOn ? p.firebaseApiKey : '')}, ${CodeGen.javaStr(p.firebaseOn ? p.firebaseBucket : '')});\n' : '')
       ..write(s.statusBar ? '' : '        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);\n')
       ..writeln('        setContentView(R.layout.${s.name});')
       ..write(s.toolbar

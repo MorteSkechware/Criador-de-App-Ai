@@ -458,6 +458,9 @@ class AppComponent {
   }
 
   /// Tem parte vertical (top/bottom/center_vertical ou center)?
+  /// Filhos lado a lado: Linear(H), Scroll(H) e RadioGroup horizontal (o padrão do Pro).
+  bool get rowLayout => type.isRow || (type == CompType.radioGroup && customAttrs['android:orientation'] == 'horizontal');
+
   bool get alignHasVertical => align.split('|').any((x) => x == 'top' || x == 'bottom' || x == 'center_vertical' || x == 'center');
 
   /// Padding efetivo de cada lado (esquerda, cima, direita, baixo).
@@ -1102,6 +1105,15 @@ class AppProject {
     this.firebaseUrl = '',
     this.firebaseApiKey = '',
     this.firebaseBucket = '',
+    this.firebaseAppId = '',
+    this.firebaseOff = false,
+    this.admobOn = false,
+    this.admobAppId = '',
+    this.admobBanner = '',
+    this.admobInterstitial = '',
+    this.admobRewarded = '',
+    this.mapsOn = false,
+    this.mapsApiKey = '',
     List<String>? localLibs,
     Map<String, String>? nativeLibs,
   }) : manifestAttrs = manifestAttrs ?? [],
@@ -1175,6 +1187,27 @@ class AppProject {
 
   /// Bucket do Firebase Storage (ex.: meuapp.appspot.com); vazio = o padrão do projeto.
   String firebaseBucket;
+
+  /// App ID do Firebase (reserved1 no Library Manager do Pro). Só guardado e levado ao .swb.
+  String firebaseAppId;
+
+  /// Firebase desligado no Gerenciador de bibliotecas (os dados ficam guardados, como no Pro).
+  bool firebaseOff;
+
+  /// Firebase valendo: ligado e com a URL do banco.
+  bool get firebaseOn => !firebaseOff && firebaseUrl.isNotEmpty;
+
+  /// AdMob do Library Manager do Pro: ligado, App ID e os ids de anúncio (banner, intersticial, premiado).
+  /// Vazios = os ids de teste do Google.
+  bool admobOn;
+  String admobAppId;
+  String admobBanner;
+  String admobInterstitial;
+  String admobRewarded;
+
+  /// Google Maps do Library Manager do Pro: ligado e a chave da API (vai no manifesto).
+  bool mapsOn;
+  String mapsApiKey;
 
   /// Bibliotecas locais ligadas neste projeto (nomes das pastas, como o local_library do Sketchware Pro).
   List<String> localLibs;
@@ -1377,6 +1410,15 @@ class AppProject {
       firebaseUrl: '${j['firebaseUrl'] ?? ''}'.trim(),
       firebaseApiKey: '${j['firebaseApiKey'] ?? ''}'.trim(),
       firebaseBucket: '${j['firebaseBucket'] ?? ''}'.trim(),
+      firebaseAppId: '${j['firebaseAppId'] ?? ''}'.trim(),
+      firebaseOff: j['firebaseOff'] == true,
+      admobOn: j['admobOn'] == true,
+      admobAppId: '${j['admobAppId'] ?? ''}'.trim(),
+      admobBanner: '${j['admobBanner'] ?? ''}'.trim(),
+      admobInterstitial: '${j['admobInterstitial'] ?? ''}'.trim(),
+      admobRewarded: '${j['admobRewarded'] ?? ''}'.trim(),
+      mapsOn: j['mapsOn'] == true,
+      mapsApiKey: '${j['mapsApiKey'] ?? ''}'.trim(),
       localLibs: [for (final x in (j['localLibs'] as List? ?? const [])) '$x'],
       nativeLibs: {
         for (final e in ((j['nativeLibs'] as Map?) ?? const {}).entries)
@@ -1426,6 +1468,15 @@ class AppProject {
     if (firebaseUrl.isNotEmpty) 'firebaseUrl': firebaseUrl,
     if (firebaseApiKey.isNotEmpty) 'firebaseApiKey': firebaseApiKey,
     if (firebaseBucket.isNotEmpty) 'firebaseBucket': firebaseBucket,
+    if (firebaseAppId.isNotEmpty) 'firebaseAppId': firebaseAppId,
+    if (firebaseOff) 'firebaseOff': true,
+    if (admobOn) 'admobOn': true,
+    if (admobAppId.isNotEmpty) 'admobAppId': admobAppId,
+    if (admobBanner.isNotEmpty) 'admobBanner': admobBanner,
+    if (admobInterstitial.isNotEmpty) 'admobInterstitial': admobInterstitial,
+    if (admobRewarded.isNotEmpty) 'admobRewarded': admobRewarded,
+    if (mapsOn) 'mapsOn': true,
+    if (mapsApiKey.isNotEmpty) 'mapsApiKey': mapsApiKey,
     if (localLibs.isNotEmpty) 'localLibs': localLibs,
     if (nativeLibs.isNotEmpty) 'nativeLibs': nativeLibs,
   };

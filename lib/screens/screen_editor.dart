@@ -36,6 +36,7 @@ import 'ai_settings_screen.dart';
 import 'build_screen.dart';
 import 'component_editor.dart';
 import 'local_libs_page.dart';
+import 'library_manager_page.dart';
 import 'project_screen.dart' show editAppSettings, ProjectScreen;
 import '../widgets/prop_dialogs.dart';
 
@@ -117,6 +118,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   /// Só para testes: seleciona um componente pelo id.
   @visibleForTesting
   void selectForTest(String id) => setState(() => _selected = id);
+
+  @visibleForTesting
+  String? get selectedForTest => _selected;
   bool _aiBusy = false;
 
   @override
@@ -335,6 +339,25 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
 
   /// Cria um componente do tipo [t] em [into] na posição [at].
   Future<void> _create(CompType t, List<AppComponent> into, int at, {bool open = false}) async {
+    // como o Pro: AdView e MapView só entram com a biblioteca ligada no Gerenciador de bibliotecas
+    final needs = switch (t) {
+      CompType.adView when !p.admobOn => 'AdMob',
+      CompType.mapView when !p.mapsOn => 'Google Maps',
+      _ => null,
+    };
+    if (needs != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          key: const ValueKey('libraryFirst'),
+          content: Text('Para usar este componente, ligue o $needs no Gerenciador de bibliotecas primeiro.'),
+          action: SnackBarAction(
+            label: 'Abrir',
+            onPressed: () => _push(t == CompType.adView ? AdmobSettingsPage(project: p) : MapsSettingsPage(project: p)),
+          ),
+        ));
+      return;
+    }
     final c = AppComponent(
       id: s.freeId(_baseId(t)),
       type: t,
@@ -373,10 +396,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       width: _proMatchWidth.contains(t) ? 'match' : (t == CompType.space || t == CompType.divider ? '' : 'wrap'),
       align: 'start',
     );
-    if (t == CompType.radioGroup) {
-      c.children.addAll([AppComponent(id: s.freeId('opcao'), type: CompType.radio, text: 'Opção 1')]);
-      c.children.add(AppComponent(id: '${c.children.first.id}_2', type: CompType.radio, text: 'Opção 2'));
-    }
+    // RadioGroup vem vazio e horizontal, como o IconRadioGroup do Pro: os RadioButton entram e saem um por um
+    if (t == CompType.radioGroup) c.customAttrs['android:orientation'] = 'horizontal';
     into.insert(at.clamp(0, into.length), c);
     _selected = c.id;
     await _save();
@@ -543,7 +564,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
         hapticFeedbackOnStart: false,
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: dragChip(context, compIcon(t), _paletteName(t)),
-        onDragStarted: Storage.instance.grab, // vibra ao pegar (como no Pro)
+        onDragStarted: _grabFromPalette, // vibra ao pegar e desmarca a peça selecionada (como no Pro)
         child: tile, // só arrastar e soltar (como no Sketchware)
       );
     }
@@ -619,7 +640,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                 hapticFeedbackOnStart: false,
                 dragAnchorStrategy: pointerDragAnchorStrategy,
                 feedback: dragChip(context, compIcon(w.type), w.name),
-                onDragStarted: Storage.instance.grab,
+                onDragStarted: _grabFromPalette,
                 child: GestureDetector(
                   // segurar agora arrasta (como no Pro); tocar pergunta se quer tirar da coleção
                   onTap: () async {
@@ -2266,6 +2287,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     onDropNew: (t, into, at) => _create(t, into, at),
     onDropTemplate: _dropTemplate,
     onDragging: (v) => setState(() => _dragging = v),
+    dragGen: _dragGen,
     frame: false,
   );
 
@@ -2310,10 +2332,23 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   /// Ao soltar o dedo, a lixeira sempre fecha — mesmo quando o componente arrastado
   /// foi excluído/movido e o Draggable dele não existe mais para avisar o fim do arraste.
   void _endDrag() {
-    if (!_dragging) return;
+    // a sombra de "soltar aqui" sempre some ao soltar o dedo (antes ficava na tela quando a peça
+    // ia para a lixeira ou era solta fora, até colocar outra coisa)
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _dragging) setState(() => _dragging = false);
+      if (mounted) {
+        setState(() {
+          _dragging = false;
+          _dragGen++;
+        });
+      }
     });
+  }
+
+  int _dragGen = 0;
+
+  void _grabFromPalette() {
+    Storage.instance.grab();
+    if (_selected != null) setState(() => _selected = null);
   }
 
   Future<void> _openEvent(
@@ -2999,7 +3034,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
           padding: const EdgeInsets.only(bottom: 16),
           children: [
             header('Configuração'),
-            item(Icons.category_outlined, 'Bibliotecas', 'Firebase, AppCompat e configurações de build', () async {
+            item(Icons.category_outlined, 'Gerenciador de bibliotecas', 'AppCompat, Material 3, Firebase, AdMob e Google Maps',
+                () => _push(LibraryManagerPage(project: p)), key: const ValueKey('drawerLibraryManager')),
+            item(Icons.tune, 'Configurações do app', 'Nome, pacote, versão, cores e tipo de projeto', () async {
               await editAppSettings(context, p);
               if (mounted) setState(() {});
             }),
@@ -3055,13 +3092,27 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     final scaffold = _editorScaffold(context);
-    if (!widget.root) return scaffold;
+    // como o Pro: "voltar" do celular primeiro desmarca a peça selecionada (o painel de baixo some);
+    // só com nada selecionado ele sai da tela
+    if (!widget.root) {
+      return PopScope(
+        canPop: _selected == null,
+        onPopInvokedWithResult: (did, _) {
+          if (!did) setState(() => _selected = null);
+        },
+        child: scaffold,
+      );
+    }
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (did, _) async {
         if (did) return;
         if (_scaffoldKey.currentState?.isEndDrawerOpen ?? false) {
           _scaffoldKey.currentState!.closeEndDrawer();
+          return;
+        }
+        if (_selected != null) {
+          setState(() => _selected = null);
           return;
         }
         if (await confirmLeaveProject(context, p) && context.mounted) Navigator.pop(context);
@@ -3263,6 +3314,9 @@ class EventBlocksPage extends StatefulWidget {
 }
 
 class _EventBlocksPageState extends State<EventBlocksPage> {
+  bool _side = false; // painel "Minha coleção" à direita (o 🔖 do LogicEditor do Pro)
+  bool _sideDrag = false;
+  int _sideIndex = -1; // item da coleção sendo arrastado do painel
   bool _palette = true; // como no Sketchware Pro: em pé a paleta fica embaixo, deitado à direita
   final _listKey = GlobalKey<ActionListEditorState>();
   final _drag = BlockDragController();
@@ -3369,7 +3423,12 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
           IconButton(tooltip: 'Ver código dos blocos', icon: const Icon(Icons.code), onPressed: _code),
           IconButton(tooltip: 'Desfazer', icon: const Icon(Icons.undo), onPressed: _undo.isEmpty ? null : () => _restore(_undo, _redo)),
           IconButton(tooltip: 'Refazer', icon: const Icon(Icons.redo), onPressed: _redo.isEmpty ? null : () => _restore(_redo, _undo)),
-          IconButton(tooltip: 'Minha coleção de blocos', icon: const Icon(Icons.bookmark_border), onPressed: _collection),
+          IconButton(
+            key: const ValueKey('sideCollection'),
+            tooltip: 'Minha coleção de blocos',
+            icon: Icon(_side ? Icons.bookmark : Icons.bookmark_border),
+            onPressed: () => setState(() => _side = !_side),
+          ),
           PopupMenuButton<String>(
             key: const ValueKey('blocksMenu'),
             tooltip: 'Mais',
@@ -3434,9 +3493,151 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
             // ao arrastar uma peça, desce o menu de cima do Sketchware Pro: Excluir, Duplicar, Coleção, Detalhe
             return Stack(children: [
               Positioned.fill(child: body),
+              if (_side) Positioned(right: 0, top: 0, bottom: 0, width: 120, child: _sidePanel()),
+              // arrastando da coleção: como no Pro, em cima aparece Excluir (tira da coleção) e Detalhe
+              if (_sideDrag) Positioned(left: 0, right: 0, top: 0, child: _collectionMenu()),
               if (_drag.active != null || _drag.reporter != null) Positioned(left: 0, right: 0, top: 0, child: _topMenu()),
             ]);
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _collectionMenu() {
+    Widget target(String key, IconData icon, String label, void Function() onDrop) => Expanded(
+      child: DragTarget<Block>(
+        key: ValueKey('collectionMenu:$key'),
+        onWillAcceptWithDetails: (_) => true,
+        onAcceptWithDetails: (_) => onDrop(),
+        builder: (ctx, cand, _) {
+          final on = cand.isNotEmpty;
+          final cs = Theme.of(ctx).colorScheme;
+          final del = key == 'delete';
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            height: 64,
+            color: on ? (del ? Colors.red.shade700 : cs.primary) : cs.surfaceContainerHighest,
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, color: on ? Colors.white : (del ? Colors.red.shade400 : cs.onSurfaceVariant)),
+              const SizedBox(height: 2),
+              Text(label, style: TextStyle(fontSize: 12, color: on ? Colors.white : cs.onSurfaceVariant)),
+            ]),
+          );
+        },
+      ),
+    );
+    final i = _sideIndex;
+    return Material(
+      elevation: 6,
+      child: Row(children: [
+        target('delete', Icons.delete_outline, 'Excluir da coleção', () async {
+          final name = i >= 0 && i < Storage.instance.collection.length ? '${Storage.instance.collection[i]['name'] ?? ''}' : '';
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Excluir da coleção?'),
+              content: Text('"$name" sai da Minha coleção (de todos os projetos). Os blocos já colocados ficam.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Excluir')),
+              ],
+            ),
+          );
+          if (ok == true && i >= 0) await Storage.instance.removeFromCollection(i);
+          if (mounted) setState(() {});
+        }),
+        target('detail', Icons.info_outline, 'Detalhe', () {
+          final items = Storage.instance.collectionActions(i);
+          final code = CodeGen.actionsJava(widget.project, widget.screen, items, args: _args, inItem: widget.inItem).trimRight();
+          final name = i >= 0 && i < Storage.instance.collection.length ? '${Storage.instance.collection[i]['name'] ?? ''}' : 'Coleção';
+          showSourceCode(context, name, {'java': code.isEmpty ? '// vazio' : code});
+        }),
+      ]),
+    );
+  }
+
+  /// Painel "Minha coleção" do LogicEditor do Pro: Configurações em cima e os blocos guardados embaixo;
+  /// segure e arraste um deles para a área. Ao soltar, o painel fecha.
+  Widget _sidePanel() {
+    final cs = Theme.of(context).colorScheme;
+    final coll = Storage.instance.collection;
+    return IgnorePointer(
+      ignoring: _sideDrag,
+      child: Opacity(
+        opacity: _sideDrag ? 0 : 1,
+        child: Material(
+          key: const ValueKey('sidePanel'),
+          elevation: 12,
+          color: cs.surfaceContainer,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Material(
+                color: cs.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () async {
+                    setState(() => _side = false);
+                    await _collection();
+                    if (mounted) setState(() {});
+                  },
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Column(children: [Icon(Icons.settings_outlined, size: 20), SizedBox(height: 2), Text('Configurações', style: TextStyle(fontSize: 11))]),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              child: Text('Minha coleção', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            ),
+            Expanded(
+              child: coll.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Text('Vazia. Arraste blocos até "Coleção" no topo para guardar.', style: TextStyle(fontSize: 11)),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(6, 0, 6, 24),
+                      itemCount: coll.length,
+                      itemBuilder: (_, i) {
+                        final b = collectionGroup(i);
+                        final view = SizedBox(
+                          width: 108,
+                          child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: CollectionPreview(block: b)),
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: LongPressDraggable<Block>(
+                            key: ValueKey('sideItem:$i'),
+                            delay: proHoldDelay,
+                            hapticFeedbackOnStart: false,
+                            data: b,
+                            dragAnchorStrategy: pointerDragAnchorStrategy,
+                            onDragStarted: () {
+                              Storage.instance.grab();
+                              setState(() {
+                                _sideDrag = true;
+                                _sideIndex = i;
+                              });
+                            },
+                            onDragEnd: (_) {
+                              if (mounted) setState(() => _sideDrag = _side = false);
+                            },
+                            feedback: Material(
+                              color: Colors.transparent,
+                              child: Opacity(opacity: 0.85, child: Transform.translate(offset: const Offset(-20, -20), child: CollectionPreview(block: b))),
+                            ),
+                            child: view,
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ]),
         ),
       ),
     );
@@ -3583,7 +3784,8 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
               return AnimatedContainer(
                 duration: const Duration(milliseconds: 120),
                 height: 64,
-                color: on ? (del ? Colors.red.shade700 : cs.primary) : cs.surfaceContainerHighest,
+                // cores do Pro ao passar por cima: Excluir vermelho, Duplicar verde-água, o resto azul
+                color: on ? (del ? Colors.red.shade700 : (key == 'copy' ? Colors.teal.shade600 : cs.primary)) : cs.surfaceContainerHighest,
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Icon(icon, color: on ? Colors.white : (del ? Colors.red.shade400 : cs.onSurfaceVariant)),
                   const SizedBox(height: 2),
@@ -3609,33 +3811,41 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
           Storage.instance.tick();
           _changed();
         }),
-        target('copy', Icons.content_copy, 'Duplicar', reporterToo: false, onDrop: (d) {
-          final x = d as StackDrag;
-          _drag.end();
-          // a cópia fica solta perto do canto de cima da área visível; a original volta para o lugar
-          final at = _tc.toScene(const Offset(32, 80));
-          _loose.add(LooseStack(x: at.dx.clamp(0, 20000).toDouble(), y: at.dy.clamp(0, 20000).toDouble(), actions: [for (final a in x.items) a.copy()]));
+        target('copy', Icons.content_copy, 'Duplicar', reporterToo: true, onDrop: (d) {
+          // como o Pro: a cópia aparece ao lado da original (um pouco para a direita e para baixo);
+          // peça de valor também duplica (vira uma peça solta)
+          final List<AppAction> copy;
+          LooseStack? own;
+          if (d case final ReporterDrag r) {
+            final b = r.block;
+            _drag.end();
+            if (b == null) return;
+            copy = [AppAction.ofBlock(b.copy())];
+          } else {
+            final x = d as StackDrag;
+            _drag.end();
+            copy = [for (final a in x.items) a.copy()];
+            own = _loose.where((l) => identical(l.actions, x.from)).firstOrNull;
+          }
+          final at = own != null ? Offset(own.x + 24, own.y + 24) : _tc.toScene(const Offset(32, 80));
+          _loose.add(LooseStack(x: at.dx.clamp(0, 20000).toDouble(), y: at.dy.clamp(0, 20000).toDouble(), actions: copy));
           Storage.instance.tick();
           _changed();
         }),
-        target('collection', Icons.bookmark_outline, 'Coleção', reporterToo: false, onDrop: (d) async {
-          final items = [for (final a in (d as StackDrag).items) a.copy()];
+        target('collection', Icons.bookmark_outline, 'Coleção', reporterToo: true, onDrop: (d) async {
+          final List<AppAction> items;
+          if (d case final ReporterDrag r) {
+            final b = r.block;
+            items = b == null ? [] : [AppAction.ofBlock(b.copy())];
+          } else {
+            items = [for (final a in (d as StackDrag).items) a.copy()];
+          }
           _drag.end();
           setState(() {});
-          final c = TextEditingController();
-          final name = await showDialog<String>(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('Salvar na coleção'),
-              content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Nome')),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-                FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Salvar')),
-              ],
-            ),
-          );
+          if (items.isEmpty) return;
+          final name = await askCollectionName(context);
           if (name == null) return;
-          await Storage.instance.addToCollection(name.isEmpty ? 'blocos' : name, items);
+          await Storage.instance.addToCollection(name, items);
         }),
         target('detail', Icons.extension_outlined, 'Detalhe', reporterToo: false, onDrop: (d) {
           final items = (d as StackDrag).items;
@@ -3652,3 +3862,4 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
     );
   }
 }
+

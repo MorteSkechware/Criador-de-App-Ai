@@ -224,32 +224,9 @@ class ActionListEditorState extends State<ActionListEditor> {
   Future<void> _saveToCollection(List<AppAction> list) async {
     if (list.isEmpty) return;
     final first = list.first;
-    final c = TextEditingController(text: first.block?.def?.spec.split('%').first.trim() ?? first.summary);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Salvar na coleção'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${list.length} bloco(s), com os comandos de dentro.'),
-            const SizedBox(height: 8),
-            TextField(
-              controller: c,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Nome'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Salvar')),
-        ],
-      ),
-    );
+    final name = await askCollectionName(context, initial: first.block?.def?.spec.split('%').first.trim() ?? first.summary, count: list.length);
     if (name == null || !mounted) return;
-    await Storage.instance.addToCollection(name.isEmpty ? 'blocos' : name, [for (final a in list) a.copy()]);
+    await Storage.instance.addToCollection(name, [for (final a in list) a.copy()]);
     if (mounted) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -929,4 +906,43 @@ Future<void> addPicked(
     target.add(AppAction.ofBlock(b));
     changed();
   }
+}
+
+/// "Salvar bloco na Minha coleção", como o Pro: explica que vale para todos os projetos e
+/// não aceita nome vazio nem repetido ("Este nome já está em uso").
+Future<String?> askCollectionName(BuildContext context, {String initial = '', int count = 0}) {
+  final c = TextEditingController(text: initial);
+  final used = {for (final e in Storage.instance.collection) '${e['name'] ?? ''}'.trim().toLowerCase()};
+  String? error(String t) => t.trim().isEmpty ? null : (used.contains(t.trim().toLowerCase()) ? 'Este nome já está em uso' : null);
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) {
+        final t = c.text.trim();
+        final ok = t.isNotEmpty && error(t) == null;
+        return AlertDialog(
+          title: const Text('Salvar bloco na Minha coleção'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${count > 0 ? '$count bloco(s), com os comandos de dentro. ' : ''}'
+                'Os blocos salvos vão para a Minha coleção e ficam disponíveis em todos os projetos.', style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('collectionName'),
+              controller: c,
+              autofocus: true,
+              onChanged: (_) => set(() {}),
+              onSubmitted: (_) {
+                if (ok) Navigator.pop(ctx, t);
+              },
+              decoration: InputDecoration(labelText: 'Nome', border: const OutlineInputBorder(), errorText: error(t)),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            FilledButton(key: const ValueKey('collectionSave'), onPressed: ok ? () => Navigator.pop(ctx, t) : null, child: const Text('Salvar')),
+          ],
+        );
+      },
+    ),
+  );
 }

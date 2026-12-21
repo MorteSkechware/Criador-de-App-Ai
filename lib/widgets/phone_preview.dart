@@ -63,7 +63,7 @@ IconData compIcon(CompType t) => switch (t) {
 
 /// Tamanhos de quando a peça sai da paleta (como no Sketchware Pro): largura toda / altura toda.
 const proMatchWidth = {
-  CompType.linearH, CompType.scrollH, CompType.relative, CompType.list, CompType.grid, CompType.progress,
+  CompType.linearH, CompType.scrollH, CompType.radioGroup, CompType.relative, CompType.list, CompType.grid, CompType.progress,
   CompType.seek, CompType.spinner, CompType.search, CompType.web, CompType.calendarView, CompType.timePicker,
   CompType.datePicker, CompType.cardView, CompType.collapsingToolbar, CompType.lottie, CompType.patternLock,
   CompType.waveSideBar, CompType.codeView, CompType.mapView, CompType.youtube,
@@ -115,6 +115,7 @@ class PhonePreview extends StatefulWidget {
     this.onDropNew,
     this.onDropTemplate,
     this.onDragging,
+    this.dragGen = 0,
     this.frame = true,
   });
   final AppProject project;
@@ -137,6 +138,9 @@ class PhonePreview extends StatefulWidget {
   /// Avisa quando começa/termina de arrastar um componente da tela.
   final ValueChanged<bool>? onDragging;
 
+  /// Muda a cada vez que o dedo solta (no editor): a sombra de "soltar aqui" é apagada.
+  final int dragGen;
+
   @override
   State<PhonePreview> createState() => _PhonePreviewState();
 }
@@ -157,6 +161,16 @@ class _PhonePreviewState extends State<PhonePreview> {
 
   late Color _fg, _primary;
   late bool _dark;
+
+  @override
+  void didUpdateWidget(covariant PhonePreview old) {
+    super.didUpdateWidget(old);
+    if (old.dragGen != widget.dragGen) {
+      _hoverList = null;
+      _hoverAt = null;
+      _dragging = null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -202,6 +216,12 @@ class _PhonePreviewState extends State<PhonePreview> {
               Expanded(
                 child: Stack(
                   children: [
+                    Positioned.fill(
+                      child: LayoutBuilder(builder: (_, box) {
+                        if (box.maxHeight.isFinite) _areaH = box.maxHeight;
+                        return const SizedBox.shrink();
+                      }),
+                    ),
                     Positioned.fill(
                       // espaço vazio da tela também recebe (solta no fim), como no Sketchware Pro; os alvos de dentro têm prioridade
                       child: DragTarget<Object>(
@@ -331,12 +351,16 @@ class _PhonePreviewState extends State<PhonePreview> {
   bool _isHover(List<AppComponent> l, int at) => identical(_hoverList, l) && _hoverAt == at;
 
   /// Onde a peça vai entrar: caixa cinza, como o "highlight" do ViewPane do Sketchware Pro.
-  static const _hl = Color(0x40000000);
+  static const _hl = Color(0xFFDADADA); // cor do highlight.9.png do Pro
 
   /// Formato da sombra de "soltar aqui": o da peça arrastada, como o highlight do ViewEditor do Pro
   /// (peça da tela = o tamanho dela; Linear(H) = largura toda; Linear(V) = alta e estreita; o resto 50x30).
   Size dropSize() {
     final d = _dragging;
+    if (d is AppComponent && d.type == CompType.circleImage) {
+      final sz = d.height > 0 ? d.height : 80.0;
+      return Size(sz, sz);
+    }
     if (d is AppComponent) {
       final box = _keys[d]?.currentContext?.findRenderObject() as RenderBox?;
       if (box != null && box.hasSize && box.size.height > 0) return Size(box.size.width, box.size.height.clamp(16, 240).toDouble());
@@ -354,17 +378,54 @@ class _PhonePreviewState extends State<PhonePreview> {
       height = d.height;
     }
     final w = width.trim() == 'match' ? double.infinity : (double.tryParse(width.trim()) ?? 50);
-    final h = height == -1 ? 120.0 : (height > 0 ? height.clamp(16, 240).toDouble() : 30.0);
+    final h = height == -1 ? double.infinity : (height > 0 ? height.clamp(16, 240).toDouble() : 30.0);
     return Size(w, h);
   }
 
-  Widget _line(bool horizontal) {
+  /// Altura da área da tela (embaixo da barra), para a sombra "match_parent".
+  double _areaH = 600;
+
+  /// Linear(V)/Scroll(V) do Pro: o highlight tem altura MATCH_PARENT. Na tela, ocupa o que sobra até o fim;
+  /// numa linha, a altura da linha; dentro de outro layout, a altura dele (mínimo 120).
+  double _fullShadowHeight(List<AppComponent> list, bool horizontal) {
+    double h(AppComponent c) {
+      final b = _keys[c]?.currentContext?.findRenderObject() as RenderBox?;
+      return b != null && b.hasSize ? b.size.height : 0;
+    }
+    if (horizontal) {
+      final tallest = list.fold<double>(0, (m, c) => h(c) > m ? h(c) : m);
+      return tallest < 30 ? 30 : tallest;
+    }
+    if (identical(list, screen.components)) {
+      final used = list.fold<double>(0, (m, c) => m + h(c));
+      final pad = project.freeLayout ? 0 : 32;
+      final rest = _areaH - pad - used;
+      return rest < 120 ? 120 : rest;
+    }
+    AppComponent? parent;
+    void find(List<AppComponent> l) {
+      for (final c in l) {
+        if (identical(c.children, list)) parent = c;
+        if (parent == null) find(c.children);
+      }
+    }
+    find(screen.components);
+    final ph = parent == null ? 0.0 : h(parent!);
+    final used = list.fold<double>(0, (m, c) => m + h(c));
+    final rest = ph - used;
+    return rest < 120 ? 120 : rest;
+  }
+
+  Widget _line(bool horizontal, List<AppComponent> list) {
     final s = dropSize();
     final box = Container(
       key: const ValueKey('dropShadow'),
       width: s.width.isFinite ? s.width : (horizontal ? 120 : null),
-      height: s.height,
-      color: _hl,
+      height: s.height.isFinite ? s.height : _fullShadowHeight(list, horizontal),
+      decoration: const BoxDecoration(
+        color: _hl,
+        boxShadow: [BoxShadow(color: Color(0x22000000), blurRadius: 3, offset: Offset(1, 1))],
+      ),
     );
     return horizontal || !s.width.isFinite ? box : Align(alignment: Alignment.centerLeft, child: box);
   }
@@ -417,9 +478,9 @@ class _PhonePreviewState extends State<PhonePreview> {
       onAcceptWithDetails: (d) => _drop(d.data, list, identical(_hoverList, list) ? _hoverAt ?? i : i),
       builder: (context, cand, rej) {
         final parts = <Widget>[
-          if (_isHover(list, i) && cand.isNotEmpty) _line(horizontal),
+          if (_isHover(list, i) && cand.isNotEmpty) _line(horizontal, list),
           if (horizontal) Flexible(fit: FlexFit.loose, child: draggable) else if (expand) Expanded(child: draggable) else draggable,
-          if (_isHover(list, i + 1) && cand.isNotEmpty) _line(horizontal),
+          if (_isHover(list, i + 1) && cand.isNotEmpty) _line(horizontal, list),
         ];
         return horizontal
             ? Row(mainAxisSize: MainAxisSize.min, children: parts)
@@ -436,7 +497,7 @@ class _PhonePreviewState extends State<PhonePreview> {
 
   /// Fim da lista da tela: sem texto nem borda (como no Sketchware Pro). Só mostra a caixa cinza quando a peça vai para o fim;
   /// quem recebe é o espaço vazio da tela (screenDrop).
-  Widget _endTarget(List<AppComponent> list, bool horizontal) => _isHover(list, list.length) ? _line(horizontal) : const SizedBox.shrink();
+  Widget _endTarget(List<AppComponent> list, bool horizontal) => _isHover(list, list.length) ? _line(horizontal, list) : const SizedBox.shrink();
 
   /// O layout inteiro recebe a peça (entra no fim dele); os componentes de dentro têm prioridade e decidem antes/depois.
   Widget _layoutTarget(AppComponent c, Widget child) {
@@ -819,21 +880,15 @@ class _PhonePreviewState extends State<PhonePreview> {
       case CompType.circleImage:
         final hasC = c.text.isNotEmpty && widget.project.images.containsKey(c.text);
         final sz = c.height > 0 ? c.height : 80.0;
-        w = Align(
-          alignment: switch (c.alignH) {
-            'center' => Alignment.center,
-            'end' => Alignment.centerRight,
-            _ => Alignment.centerLeft,
-          },
-          child: ClipOval(
-            child: Container(
-              width: sz,
-              height: sz,
-              color: c.background == 0 ? fg.withValues(alpha: 0.08) : Color(c.background),
-              child: hasC
-                  ? projectImage(widget.project, c.text, fit: BoxFit.cover)
-                  : Icon(Icons.person, size: sz * 0.6, color: fg.withValues(alpha: 0.4)),
-            ),
+        // só o círculo (a seleção e o toque ficam do tamanho dele, como no Pro); o alinhamento vem depois
+        w = ClipOval(
+          child: Container(
+            width: sz,
+            height: sz,
+            color: c.background == 0 ? fg.withValues(alpha: 0.08) : Color(c.background),
+            child: hasC
+                ? projectImage(widget.project, c.text, fit: BoxFit.cover)
+                : Icon(Icons.person, size: sz * 0.6, color: fg.withValues(alpha: 0.4)),
           ),
         );
       case CompType.input:
@@ -1139,7 +1194,7 @@ class _PhonePreviewState extends State<PhonePreview> {
           CompType.collapsingToolbar ||
           CompType.relative ||
           CompType.swipeRefresh:
-        final h = c.type.isRow;
+        final h = c.rowLayout;
         // página cheia (altura "match"): a lista/rolagem de dentro ocupa o resto, como no APK
         final grow = filled && !h && CodeGen.fullPage(c) && c.children.any(CodeGen.growsInPage);
         final kids = [
@@ -1217,8 +1272,21 @@ class _PhonePreviewState extends State<PhonePreview> {
         child: w,
       ),
     );
+    if (c.type == CompType.circleImage) {
+      // CircleImageView: antes ficava uma faixa da largura toda (parecia um Linear horizontal)
+      w = Align(
+        alignment: switch (c.alignH) {
+          'center' => AlignmentDirectional.center,
+          'end' => AlignmentDirectional.centerEnd,
+          _ => AlignmentDirectional.centerStart,
+        },
+        widthFactor: inRow || c.alignH.isEmpty || c.alignH == 'start' ? 1 : null,
+        child: w,
+      );
+      if (!inRow && (c.alignH.isEmpty || c.alignH == 'start')) w = Align(alignment: AlignmentDirectional.centerStart, child: w);
+    }
     final wd = int.tryParse(c.width);
-    if (wd != null && c.weight <= 0) {
+    if (c.type != CompType.circleImage && wd != null && c.weight <= 0) {
       w = Align(
         alignment: AlignmentDirectional.centerStart,
         widthFactor: inRow ? 1 : null,
