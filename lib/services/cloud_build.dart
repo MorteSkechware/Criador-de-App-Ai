@@ -104,6 +104,27 @@ class LibraryCatalog {
       ['com.journeyapps:zxing-android-embedded:4.3.0'],
       perms: ['android.permission.CAMERA'],
     ),
+    LibraryModule(
+      'youtube',
+      'YouTube Player',
+      'Tocar vídeos do YouTube dentro do app (YoutubePlayer do Pro).',
+      ['com.pierfrancescosoffritti.androidyoutubeplayer:core:12.1.1'],
+      perms: _net,
+    ),
+    LibraryModule(
+      'maps',
+      'Google Maps',
+      'Mapa do Google (MapView do Pro). Precisa da sua chave no manifesto.',
+      ['com.google.android.gms:play-services-maps:19.0.0'],
+      perms: _net,
+    ),
+    LibraryModule(
+      'gauth',
+      'Login com Google',
+      'Botão "Entrar com Google" (SignInButton do Pro).',
+      ['com.google.android.gms:play-services-auth:21.3.0'],
+      perms: _net,
+    ),
     LibraryModule('mpchart', 'MPAndroidChart', 'Gráficos de linha, barra e pizza.', [
       'com.github.PhilJay:MPAndroidChart:v3.1.0',
     ], jitpack: true),
@@ -129,7 +150,8 @@ class GradleExport {
   /// Arquivos do projeto Gradle (texto ou bytes). [jars] = bibliotecas locais (nome → classes.jar).
   static Map<String, Object> files(AppProject p, {Iterable<String> modules = const [], Map<String, Uint8List> jars = const {}}) {
     final gen = CodeGen.generate(p);
-    final mods = LibraryCatalog.pick(modules);
+    // os componentes Lottie/YouTube/Maps/AdView/login Google já pedem a biblioteca deles
+    final mods = LibraryCatalog.pick({...modules, ...CodeGen.libModules(p)});
     final out = <String, Object>{};
     for (final e in gen.entries) {
       final k = e.key;

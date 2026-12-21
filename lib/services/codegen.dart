@@ -94,6 +94,10 @@ class CodeGen {
     for (final v in p.customViews) {
       if (p.screen(v.name) == null) files['res/layout/${v.name}.xml'] = layout(p, v, item: true);
     }
+    // PatternLockView e WaveSideBar do Pro: classes escritas pelo Criador (sem biblioteca)
+    final usedTypes = {for (final s in [...p.screens, ...p.customViews]) for (final c in s.all) c.type};
+    if (usedTypes.contains(CompType.patternLock)) files['src/criador/widget/PatternLockView.java'] = patternLockJava;
+    if (usedTypes.contains(CompType.waveSideBar)) files['src/criador/widget/WaveSideBar.java'] = waveSideBarJava;
     for (final e in p.fonts.entries) {
       try {
         final bytes = base64Decode(e.value);
@@ -277,6 +281,12 @@ class CodeGen {
       }
     }
     perms.addAll(permissionsFromCode(p));
+    // componentes da paleta Library/Google que usam a internet
+    if ([...p.screens, ...p.customViews].any((s) => s.all.any((c) => const {CompType.adView, CompType.mapView, CompType.signIn, CompType.youtube}.contains(c.type) ||
+        (c.type == CompType.lottie && c.text.trim().startsWith('http'))))) {
+      perms.add('android.permission.INTERNET');
+    }
+    if (p.screens.any((s) => s.all.any((c) => c.type == CompType.adView))) perms.add('android.permission.ACCESS_NETWORK_STATE');
     perms.remove('');
     final b = StringBuffer()
       ..writeln('<?xml version="1.0" encoding="utf-8"?>')
@@ -334,6 +344,14 @@ class CodeGen {
       }
     }
     if (usesCrashScreen(p)) b.writeln('        <activity android:name=".CriadorDebugActivity" android:label="Erro" android:exported="false" />');
+    // AdView/MapView do Pro: o Google pede a identificação no manifesto (anúncio de teste até trocar)
+    final used = {for (final s in [...p.screens, ...p.customViews]) for (final c in s.all) c.type};
+    if (used.contains(CompType.adView) && !p.manifestApp.contains('com.google.android.gms.ads.APPLICATION_ID')) {
+      b.writeln('        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713" />');
+    }
+    if (used.contains(CompType.mapView) && !p.manifestApp.contains('com.google.android.geo.API_KEY')) {
+      b.writeln('        <meta-data android:name="com.google.android.geo.API_KEY" android:value="COLOQUE_A_CHAVE_DO_GOOGLE_MAPS" />');
+    }
     if (usesAndroidx(p)) {
       // o que o Gradle juntaria dos manifestos das bibliotecas (inicialização do AndroidX)
       b
@@ -488,6 +506,17 @@ class CodeGen {
       p.screens.any((s) => s.drawer.isNotEmpty) ||
       [...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type.needsAndroidx));
 
+  /// Componentes que escrevem atributos app:… (xmlns:app no layout).
+  static const appNs = {CompType.cardView, CompType.collapsingToolbar, CompType.lottie, CompType.adView, CompType.youtube};
+
+  /// Bibliotecas do catálogo que os componentes do projeto pedem (Lottie, YouTube, Maps, AdMob, login Google).
+  /// Só compilam na nuvem (Gradle); no celular o Criador não tem essas bibliotecas.
+  static Set<String> libModules(AppProject p) => {
+        for (final s in [...p.screens, ...p.customViews])
+          for (final c in s.all)
+            if (c.type.libModule != null) c.type.libModule!,
+      };
+
   /// A tela tem menu lateral (Drawer) com a Custom View existente.
   static bool hasDrawer(AppProject p, AppScreen s) => s.drawer.isNotEmpty && p.customView(s.drawer) != null;
 
@@ -617,7 +646,7 @@ class CodeGen {
     final b = StringBuffer('<?xml version="1.0" encoding="utf-8"?>\n');
     // atributos app:… (Material/AndroidX) precisam do namespace res-auto
     final ns = 'xmlns:android="http://schemas.android.com/apk/res/android"'
-        '${s.all.any((c) => c.customAttrs.keys.any((k) => k.startsWith('app:'))) ? ' xmlns:app="http://schemas.android.com/apk/res-auto"' : ''}';
+        '${s.all.any((c) => appNs.contains(c.type) || c.customAttrs.keys.any((k) => k.startsWith('app:'))) ? ' xmlns:app="http://schemas.android.com/apk/res-auto"' : ''}';
     if (scroll) {
       b
         ..writeln('<ScrollView $ns')
@@ -749,6 +778,66 @@ class CodeGen {
         a
           ..add('android:layout_height="${height('240dp')}"')
           ..add(margin);
+      case CompType.lottie || CompType.youtube || CompType.mapView || CompType.patternLock || CompType.waveSideBar:
+        a
+          ..add('android:layout_height="${height(switch (c.type) { CompType.youtube => 'wrap_content', CompType.patternLock => '280dp', CompType.waveSideBar => '360dp', _ => '200dp' })}"')
+          ..add(margin);
+        if (c.type == CompType.lottie) {
+          final src = c.text.trim();
+          a
+            ..add('app:lottie_autoPlay="true"')
+            ..add('app:lottie_loop="true"');
+          if (src.startsWith('http')) {
+            a.add('app:lottie_url="${xmlText(src)}"');
+          } else if (src.isNotEmpty) {
+            a.add('app:lottie_fileName="${xmlText(src)}"');
+          }
+        }
+        if (c.type == CompType.youtube) {
+          final id = youtubeId(c.text);
+          a.add('app:autoPlay="false"');
+          if (id.isNotEmpty) a.add('app:videoId="$id"');
+        }
+        if (c.background != 0) a.add('android:background="${hex(c.background)}"');
+      case CompType.adView:
+        a
+          ..[1] = c.width.isEmpty ? 'android:layout_width="wrap_content"' : a[1]
+          ..add('android:layout_height="wrap_content"')
+          ..add(margin)
+          ..add('android:layout_gravity="center_horizontal"')
+          ..add('app:adSize="${c.hint.trim().isEmpty ? 'BANNER' : xmlText(c.hint.trim())}"')
+          // anúncio de teste do Google até você pôr o seu (como o Pro)
+          ..add('app:adUnitId="${c.text.trim().isEmpty ? 'ca-app-pub-3940256099942544/6300978111' : xmlText(c.text.trim())}"');
+      case CompType.signIn:
+        a
+          ..[1] = c.width.isEmpty ? 'android:layout_width="wrap_content"' : a[1]
+          ..add('android:layout_height="wrap_content"')
+          ..add(margin);
+      case CompType.codeView:
+        a
+          ..add('android:layout_height="${height('wrap_content')}"')
+          ..add(margin)
+          ..add('android:text="${xmlText(c.text)}"')
+          ..add('android:textSize="${c.textSize.round()}sp"')
+          ..add('android:typeface="monospace"')
+          ..add('android:textIsSelectable="true"')
+          ..add('android:padding="12dp"')
+          ..add('android:textColor="${c.color == 0 ? '#FFE6E6E6' : hex(c.color)}"')
+          ..add('android:background="${c.background == 0 ? '#FF263238' : hex(c.background)}"');
+      case CompType.otp:
+        final n = c.max <= 0 || c.max > 12 ? 4 : c.max;
+        a
+          ..[1] = c.width.isEmpty ? 'android:layout_width="wrap_content"' : a[1]
+          ..add('android:layout_height="wrap_content"')
+          ..add(margin)
+          ..add('android:minEms="${n + 2}"')
+          ..add('android:maxLength="$n"')
+          ..add('android:inputType="number"')
+          ..add('android:gravity="center"')
+          ..add('android:letterSpacing="0.6"')
+          ..add('android:textSize="${c.textSize <= 16 ? 24 : c.textSize.round()}sp"')
+          ..add('android:hint="${'•' * n}"');
+        if (c.color != 0) a.add('android:textColor="${hex(c.color)}"');
       case CompType.analogClock || CompType.digitalClock || CompType.timePicker || CompType.datePicker || CompType.calendarView:
         // Date & Time do Sketchware Pro: do tamanho do conteúdo
         a
@@ -790,6 +879,21 @@ class CodeGen {
         a.add('android:layout_height="wrap_content"');
         if (c.type == CompType.tabLayout) a.add(margin);
         if (c.background != 0) a.add('android:background="${hex(c.background)}"');
+      case CompType.cardView || CompType.collapsingToolbar:
+        // CardView/CollapsingToolbarLayout são FrameLayout: os componentes vão numa coluna dentro (como no Linear)
+        a
+          ..add('android:layout_height="${height('wrap_content')}"')
+          ..add(margin);
+        if (c.type == CompType.cardView) {
+          a
+            ..add('app:cardCornerRadius="8dp"')
+            ..add('app:cardElevation="4dp"')
+            ..add('app:cardUseCompatPadding="true"')
+            ..add('app:cardBackgroundColor="${hex(c.background == 0 ? 0xFFFFFFFF : c.background)}"');
+        } else {
+          a.add('app:contentScrim="?attr/colorPrimary"');
+          if (c.background != 0) a.add('android:background="${hex(c.background)}"');
+        }
       case CompType.linearH || CompType.linearV || CompType.scrollV || CompType.scrollH || CompType.radioGroup || CompType.card || CompType.relative || CompType.swipeRefresh:
         final scrollFill = c.type == CompType.scrollV && top && c.height <= 0 && c.weight <= 0;
         a
@@ -884,6 +988,17 @@ class CodeGen {
       CompType.recycler => 'androidx.recyclerview.widget.RecyclerView',
       CompType.viewPager => 'androidx.viewpager.widget.ViewPager',
       CompType.include => 'include',
+      CompType.cardView => 'androidx.cardview.widget.CardView',
+      CompType.collapsingToolbar => 'com.google.android.material.appbar.CollapsingToolbarLayout',
+      CompType.lottie => 'com.airbnb.lottie.LottieAnimationView',
+      CompType.patternLock => 'criador.widget.PatternLockView',
+      CompType.waveSideBar => 'criador.widget.WaveSideBar',
+      CompType.codeView => 'TextView',
+      CompType.otp => 'EditText',
+      CompType.adView => 'com.google.android.gms.ads.AdView',
+      CompType.mapView => 'com.google.android.gms.maps.MapView',
+      CompType.signIn => 'com.google.android.gms.common.SignInButton',
+      CompType.youtube => 'com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView',
     };
     if (c.type == CompType.textInput) {
       // TextInputLayout por fora (posição, margens, dica) e o campo por dentro com o id do componente
@@ -925,6 +1040,18 @@ class CodeGen {
         ..writeln('$pad        android:orientation="${row ? 'horizontal' : 'vertical'}"${row ? '\n$pad        android:gravity="center_vertical"' : ''}>');
       for (final ch in c.children) {
         out.write(_view(ch, horizontal: row, depth: depth + 2, images: images, free: free));
+      }
+      out.writeln('$pad    </LinearLayout>');
+    } else if (c.type == CompType.cardView || c.type == CompType.collapsingToolbar) {
+      out
+        ..writeln('$pad    <LinearLayout')
+        ..writeln('$pad        android:layout_width="match_parent"')
+        ..writeln('$pad        android:layout_height="wrap_content"')
+        ..writeln(_padAttrs(c, c.padding).map((x) => '$pad        $x').join('\n'))
+        ..writeln('$pad        android:orientation="vertical"')
+        ..writeln('$pad        android:gravity="$gravity">');
+      for (final ch in c.children) {
+        out.write(_view(ch, depth: depth + 2, images: images, free: free));
       }
       out.writeln('$pad    </LinearLayout>');
     } else {
@@ -1570,6 +1697,8 @@ class _JavaScreen {
         EventType.videoError => const {'what': '_what', 'extra': '_extra'},
         EventType.dateChange => const {'year': '_year', 'month': '_month', 'day': '_day'},
         EventType.timeChange => const {'hour': '_hour', 'minute': '_minute'},
+        EventType.patternDone => const {'pattern': '_pattern'},
+        EventType.letterSelected => const {'letter': '_letter'},
       };
 
   void _event(Map<String, String> args,
@@ -2744,6 +2873,12 @@ class _JavaScreen {
               ..writeln('            }')
               ..writeln('        });');
           }
+        case CompType.adView:
+          b.writeln('        com.google.android.gms.ads.MobileAds.initialize(this);');
+          b.writeln('        ${c.id}.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());');
+        case CompType.mapView:
+          b.writeln('        ${c.id}.onCreate(null);');
+          b.writeln('        ${c.id}.onResume();');
         case CompType.card:
           b.writeln('        { android.graphics.drawable.GradientDrawable _g = new android.graphics.drawable.GradientDrawable();'
               ' _g.setColor(0x${(c.background == 0 ? 0xFFFFFFFF : c.background).toRadixString(16).padLeft(8, '0').toUpperCase()});'
@@ -2960,6 +3095,20 @@ class _JavaScreen {
             _event(argsOf(EventType.dateChange));
             b.writeln('        if (Build.VERSION.SDK_INT >= 26) ${c.id}.setOnDateChangedListener(new DatePicker.OnDateChangedListener() {');
             b.writeln('            @Override public void onDateChanged(DatePicker _datePicker, int _year, int _month, int _day) {');
+            actions(b, e.value, 16);
+            b.writeln('            }');
+            b.writeln('        });');
+          case EventType.patternDone:
+            _event(argsOf(EventType.patternDone));
+            b.writeln('        ${c.id}.setOnPatternListener(new criador.widget.PatternLockView.OnPatternListener() {');
+            b.writeln('            @Override public void onComplete(final String _pattern) {');
+            actions(b, e.value, 16);
+            b.writeln('            }');
+            b.writeln('        });');
+          case EventType.letterSelected:
+            _event(argsOf(EventType.letterSelected));
+            b.writeln('        ${c.id}.setOnSelectIndexItemListener(new criador.widget.WaveSideBar.OnSelectIndexItemListener() {');
+            b.writeln('            @Override public void onSelectIndexItem(final String _letter) {');
             actions(b, e.value, 16);
             b.writeln('            }');
             b.writeln('        });');
@@ -3610,3 +3759,203 @@ class _JavaScreen {
     }
 ''';
 }
+
+/// Id do vídeo do YouTube a partir do link (youtu.be/…, watch?v=…, shorts/…) ou do próprio id.
+String youtubeId(String v) {
+  final t = v.trim();
+  final m = RegExp(r'(?:youtu\.be/|[?&]v=|/shorts/|/embed/)([A-Za-z0-9_-]{11})').firstMatch(t);
+  if (m != null) return m.group(1)!;
+  return RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(t) ? t : '';
+}
+
+/// PatternLockView do Sketchware Pro reescrito pelo Criador: 3x3 pontos, desenha com o dedo,
+/// e devolve o desenho como texto ("0125" = pontos na ordem, de 0 a 8).
+const patternLockJava = r"""
+package criador.widget;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.util.AttributeSet;
+import android.view.MotionEvent;
+import android.view.View;
+import java.util.ArrayList;
+
+public class PatternLockView extends View {
+    public interface OnPatternListener {
+        void onComplete(String pattern);
+    }
+
+    private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final ArrayList<Integer> sel = new ArrayList<>();
+    private float fx = -1, fy = -1;
+    private OnPatternListener listener;
+    private int dotColor = 0xFF9E9E9E, lineColor = 0xFF3F51B5;
+
+    public PatternLockView(Context c) {
+        this(c, null);
+    }
+
+    public PatternLockView(Context c, AttributeSet a) {
+        super(c, a);
+        line.setStyle(Paint.Style.STROKE);
+        line.setStrokeCap(Paint.Cap.ROUND);
+        line.setStrokeJoin(Paint.Join.ROUND);
+        line.setStrokeWidth(6 * getResources().getDisplayMetrics().density);
+    }
+
+    public void setOnPatternListener(OnPatternListener l) { listener = l; }
+    public void setLineColor(int c) { lineColor = c; invalidate(); }
+    public void setDotColor(int c) { dotColor = c; invalidate(); }
+    public void clearPattern() { sel.clear(); fx = -1; fy = -1; invalidate(); }
+
+    public String getPattern() {
+        StringBuilder b = new StringBuilder();
+        for (int i : sel) b.append(i);
+        return b.toString();
+    }
+
+    @Override
+    protected void onMeasure(int w, int h) {
+        int width = getDefaultSize(getSuggestedMinimumWidth(), w);
+        setMeasuredDimension(width, resolveSize(width, h));
+    }
+
+    private float cx(int i) { return getWidth() * (i % 3 * 2 + 1) / 6f; }
+    private float cy(int i) { return getHeight() * (i / 3 * 2 + 1) / 6f; }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        float r = Math.min(getWidth(), getHeight()) / 24f;
+        line.setColor(lineColor);
+        for (int k = 1; k < sel.size(); k++) {
+            c.drawLine(cx(sel.get(k - 1)), cy(sel.get(k - 1)), cx(sel.get(k)), cy(sel.get(k)), line);
+        }
+        if (!sel.isEmpty() && fx >= 0) c.drawLine(cx(sel.get(sel.size() - 1)), cy(sel.get(sel.size() - 1)), fx, fy, line);
+        for (int i = 0; i < 9; i++) {
+            boolean on = sel.contains(i);
+            dot.setColor(on ? lineColor : dotColor);
+            c.drawCircle(cx(i), cy(i), on ? r * 1.4f : r, dot);
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        if (!isEnabled()) return false;
+        float hit = Math.min(getWidth(), getHeight()) / 8f;
+        switch (e.getAction()) {
+            case MotionEvent.ACTION_DOWN:
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                sel.clear();
+            case MotionEvent.ACTION_MOVE:
+                fx = e.getX();
+                fy = e.getY();
+                for (int i = 0; i < 9; i++) {
+                    if (!sel.contains(i) && Math.hypot(fx - cx(i), fy - cy(i)) < hit) sel.add(i);
+                }
+                invalidate();
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                fx = -1;
+                fy = -1;
+                invalidate();
+                if (!sel.isEmpty() && listener != null) listener.onComplete(getPattern());
+                return true;
+        }
+        return super.onTouchEvent(e);
+    }
+}
+""";
+
+/// WaveSideBar do Sketchware Pro reescrito pelo Criador: letras A–Z na lateral direita;
+/// ao tocar mostra a letra numa bolha e avisa qual foi escolhida.
+const waveSideBarJava = r"""
+package criador.widget;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.util.AttributeSet;
+import android.view.MotionEvent;
+import android.view.View;
+
+public class WaveSideBar extends View {
+    public interface OnSelectIndexItemListener {
+        void onSelectIndexItem(String letter);
+    }
+
+    private String[] letters = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z #".split(" ");
+    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bubble = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private OnSelectIndexItemListener listener;
+    private int current = -1;
+    private float touchY = -1;
+    private int textColor = 0xFF757575, selectedColor = 0xFF3F51B5;
+    private final float d;
+
+    public WaveSideBar(Context c) {
+        this(c, null);
+    }
+
+    public WaveSideBar(Context c, AttributeSet a) {
+        super(c, a);
+        d = getResources().getDisplayMetrics().density;
+        text.setTextAlign(Paint.Align.CENTER);
+    }
+
+    public void setOnSelectIndexItemListener(OnSelectIndexItemListener l) { listener = l; }
+    public void setIndexItems(String... items) { letters = items; invalidate(); }
+    public void setTextColor(int c) { textColor = c; invalidate(); }
+    public void setSelectedColor(int c) { selectedColor = c; invalidate(); }
+
+    private float bar() { return 28 * d; }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        if (letters.length == 0) return;
+        float slot = getHeight() / (float) letters.length;
+        float x = getWidth() - bar() / 2;
+        text.setTextSize(Math.min(12 * d, slot * 0.8f));
+        for (int i = 0; i < letters.length; i++) {
+            text.setColor(i == current ? selectedColor : textColor);
+            text.setFakeBoldText(i == current);
+            c.drawText(letters[i], x, slot * i + slot / 2 + text.getTextSize() / 3, text);
+        }
+        if (current >= 0 && touchY >= 0) {
+            float bx = getWidth() - bar() - 40 * d;
+            bubble.setColor(selectedColor);
+            c.drawCircle(bx, touchY, 24 * d, bubble);
+            text.setColor(0xFFFFFFFF);
+            text.setTextSize(22 * d);
+            c.drawText(letters[current], bx, touchY + 8 * d, text);
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        if (e.getAction() == MotionEvent.ACTION_DOWN && e.getX() < getWidth() - bar()) return false;
+        switch (e.getAction()) {
+            case MotionEvent.ACTION_DOWN:
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            case MotionEvent.ACTION_MOVE:
+                touchY = Math.max(0, Math.min(getHeight() - 1, e.getY()));
+                int i = (int) (touchY / (getHeight() / (float) letters.length));
+                i = Math.max(0, Math.min(letters.length - 1, i));
+                if (i != current) {
+                    current = i;
+                    if (listener != null) listener.onSelectIndexItem(letters[i]);
+                }
+                invalidate();
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                touchY = -1;
+                invalidate();
+                return true;
+        }
+        return super.onTouchEvent(e);
+    }
+}
+""";

@@ -789,7 +789,7 @@ class SketchwareImport {
     return null;
   }
 
-  static const _containers = {0, 1, 2, 12, 36, 38, 39, 40};
+  static const _containers = {0, 1, 2, 12, 36, 37, 38, 39, 40};
 
   static CompType? _typeOf(Map<String, dynamic> v) {
     final conv = '${v['convert'] ?? ''}';
@@ -798,6 +798,15 @@ class SketchwareImport {
     // ids próprios do Sketchware Pro valem antes do nome da classe (ex.: MaterialButton é tipo 41)
     if (t == 30 || has('TabLayout')) return CompType.tabLayout;
     if (t == 32 || has('BottomNavigationView')) return CompType.bottomNav;
+    if (t == 34 || has('PatternLockView')) return CompType.patternLock;
+    if (t == 35 || has('WaveSideBar')) return CompType.waveSideBar;
+    if (t == 44 || has('LottieAnimationView')) return CompType.lottie;
+    if (t == 45 || has('YouTubePlayerView')) return CompType.youtube;
+    if (t == 46 || has('OTPView')) return CompType.otp;
+    if (t == 47 || has('CodeView')) return CompType.codeView;
+    if (t == 42 || has('SignInButton')) return CompType.signIn;
+    if (t == 17 || has('AdView')) return CompType.adView;
+    if (t == 18 || has('MapView')) return CompType.mapView;
     if (t == 41) return CompType.materialButton;
     if (t == 43) return CompType.circleImage;
     if (has('MultiAutoCompleteTextView')) return CompType.multiAutoComplete;
@@ -876,6 +885,7 @@ class SketchwareImport {
       if (t == 40 || conv.contains('RadioGroup')) return CompType.radioGroup;
       if (t == 1 || conv.contains('RelativeLayout')) return CompType.relative;
       if (t == 36 || conv.contains('CardView')) return CompType.card;
+      if (t == 37 || conv.contains('CollapsingToolbarLayout')) return CompType.collapsingToolbar;
       if (t == 0 || t == 2 || t == 36 || t == 38 || conv.contains('LinearLayout') || conv.contains('HorizontalScrollView') || conv.contains('CardView')) {
         if (t == 2 || conv.contains('HorizontalScrollView')) return CompType.scrollH;
         return (t == 0 && nOf(layout, 'orientation', 1) == 0) ? CompType.linearH : CompType.linearV;
@@ -1245,6 +1255,8 @@ class SketchwareImport {
           'onError' when c?.type == CompType.video => EventType.videoError,
           'onDateChange' || 'onDateChanged' || 'onSelectedDayChange' => EventType.dateChange,
           'onTimeChanged' => EventType.timeChange,
+          'onPatternLockComplete' => EventType.patternDone,
+          'onLetterSelected' => EventType.letterSelected,
           'onPageSelected' => EventType.pageSelected,
           _ => null,
         };

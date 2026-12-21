@@ -48,6 +48,17 @@ IconData compIcon(CompType t) => switch (t) {
   CompType.recycler => Icons.view_list_outlined,
   CompType.viewPager => Icons.view_carousel_outlined,
   CompType.include => Icons.copy_all_outlined,
+  CompType.cardView => Icons.crop_square,
+  CompType.collapsingToolbar => Icons.unfold_less,
+  CompType.lottie => Icons.animation,
+  CompType.patternLock => Icons.pattern,
+  CompType.waveSideBar => Icons.sort_by_alpha,
+  CompType.codeView => Icons.code,
+  CompType.otp => Icons.pin_outlined,
+  CompType.adView => Icons.ad_units_outlined,
+  CompType.mapView => Icons.map_outlined,
+  CompType.signIn => Icons.login,
+  CompType.youtube => Icons.smart_display_outlined,
 };
 
 /// Etiqueta que segue o dedo enquanto arrasta.
@@ -586,6 +597,111 @@ class _PhonePreviewState extends State<PhonePreview> {
             ],
           ),
         );
+      case CompType.lottie || CompType.mapView || CompType.youtube || CompType.adView:
+        final (icon, label, h, bg) = switch (c.type) {
+          CompType.lottie => (Icons.animation, c.text.trim().isEmpty ? 'Lottie' : c.text.trim(), 200.0, const Color(0x1400BFA5)),
+          CompType.mapView => (Icons.map_outlined, 'Google Maps', 200.0, const Color(0xFFE5F0DC)),
+          CompType.youtube => (Icons.play_circle_fill, 'YouTube', 0.0, Colors.black),
+          _ => (Icons.ad_units_outlined, 'Anúncio de teste (${c.hint.trim().isEmpty ? 'BANNER' : c.hint.trim()})', 50.0, const Color(0xFFFFF8E1)),
+        };
+        final fgc = c.type == CompType.youtube ? Colors.white : (c.type == CompType.mapView ? const Color(0xFF2E7D32) : fg.withValues(alpha: 0.6));
+        Widget inner = Container(
+          color: c.background == 0 ? bg : Color(c.background),
+          alignment: Alignment.center,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, color: c.type == CompType.youtube ? Colors.red : fgc, size: c.type == CompType.adView ? 18 : 36),
+            const SizedBox(width: 6),
+            Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(color: fgc, fontSize: 12))),
+          ]),
+        );
+        w = c.type == CompType.youtube
+            ? AspectRatio(aspectRatio: 16 / 9, child: inner)
+            : SizedBox(height: c.height > 0 ? c.height : h, width: c.type == CompType.adView ? 320 : null, child: inner);
+      case CompType.signIn:
+        w = Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(2),
+            boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2, offset: Offset(0, 1))],
+          ),
+          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            Text('G', style: TextStyle(color: Color(0xFF4285F4), fontWeight: FontWeight.bold, fontSize: 16)),
+            SizedBox(width: 12),
+            Text('Sign in', style: TextStyle(color: Color(0xFF757575), fontSize: 14, fontWeight: FontWeight.w500)),
+          ]),
+        );
+      case CompType.patternLock:
+        final side = c.height > 0 ? c.height : 280.0;
+        w = SizedBox(
+          height: side,
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: GridView.count(
+                crossAxisCount: 3,
+                physics: const NeverScrollableScrollPhysics(),
+                children: [
+                  for (var i = 0; i < 9; i++)
+                    Center(
+                      child: Container(
+                        width: side / 12,
+                        height: side / 12,
+                        decoration: const BoxDecoration(color: Color(0xFF9E9E9E), shape: BoxShape.circle),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      case CompType.waveSideBar:
+        const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#';
+        w = SizedBox(
+          height: c.height > 0 ? c.height : 360,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: SizedBox(
+              width: 28,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final l in letters.split(''))
+                    Flexible(child: FittedBox(child: Text(l, style: TextStyle(fontSize: 11, color: fg.withValues(alpha: 0.6))))),
+                ],
+              ),
+            ),
+          ),
+        );
+      case CompType.codeView:
+        w = Container(
+          color: c.background == 0 ? const Color(0xFF263238) : Color(c.background),
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            shown.isEmpty ? ' ' : shown,
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: c.textSize,
+              color: c.color == 0 ? const Color(0xFFE6E6E6) : Color(c.color),
+            ),
+          ),
+        );
+      case CompType.otp:
+        final n = c.max <= 0 || c.max > 12 ? 4 : c.max;
+        w = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < n; i++)
+              Container(
+                width: 34,
+                height: 42,
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: fg.withValues(alpha: 0.5), width: 2))),
+                child: Text('•', style: TextStyle(fontSize: 22, color: fg.withValues(alpha: 0.4))),
+              ),
+          ],
+        );
       case CompType.analogClock:
         w = Container(
           width: 120,
@@ -955,6 +1071,8 @@ class _PhonePreviewState extends State<PhonePreview> {
           CompType.scrollH ||
           CompType.radioGroup ||
           CompType.card ||
+          CompType.cardView ||
+          CompType.collapsingToolbar ||
           CompType.relative ||
           CompType.swipeRefresh:
         final h = c.type.isRow;
@@ -991,11 +1109,13 @@ class _PhonePreviewState extends State<PhonePreview> {
             child: ClipRect(child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: body)),
           );
         }
-        final card = c.type == CompType.card;
+        final card = c.type == CompType.card || c.type == CompType.cardView;
         w = Container(
           padding: _pads(c),
           decoration: BoxDecoration(
-            color: c.background == 0 ? (card ? (dark ? const Color(0xFF2C2C2C) : Colors.white) : null) : Color(c.background),
+            color: c.background == 0
+                ? (card ? (dark ? const Color(0xFF2C2C2C) : Colors.white) : (c.type == CompType.collapsingToolbar ? Color(project.color) : null))
+                : Color(c.background),
             borderRadius: card ? BorderRadius.circular(12) : null,
             boxShadow: card ? const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))] : null,
             // como o ItemLinearLayout/ItemScrollView do Pro: Linear com borda cinza, Scroll com borda vermelha

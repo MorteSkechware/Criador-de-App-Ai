@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/app_project.dart';
 import 'build_doctor.dart';
+import 'cloud_build.dart';
 import 'codegen.dart';
 import 'local_libs.dart';
 
@@ -47,6 +48,10 @@ class ApkBuilder {
   Future<File> build(AppProject pr, {Map<String, Object>? files, bool force = false}) async {
     if (!Platform.isAndroid) throw PlatformException(code: 'platform', message: 'Gerar APK funciona no Android.');
     lastReused = false;
+    final need = CodeGen.libModules(pr);
+    if (need.isNotEmpty) {
+      throw PlatformException(code: 'libs', message: needsCloudMessage(need));
+    }
     final support = await getApplicationSupportDirectory();
     final gen = files ?? CodeGen.generate(pr);
     final libs = await LocalLibs.dirsFor(pr.localLibs); // bibliotecas locais ligadas no projeto
@@ -91,6 +96,11 @@ class ApkBuilder {
     }
     return apk;
   }
+
+  /// Componentes da paleta Library/Google que só compilam na nuvem (o celular não tem as bibliotecas).
+  static String needsCloudMessage(Set<String> modules) =>
+      'Este projeto usa ${LibraryCatalog.pick(modules).map((m) => m.name).join(', ')}. '
+      'Essas bibliotecas não vêm no Criador: use "Compilar na nuvem" (elas entram sozinhas).';
 
   /// Data de mudança de uma pasta de biblioteca (para notar quando ela é trocada).
   static String _stamp(String dir) {

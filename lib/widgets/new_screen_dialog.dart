@@ -20,13 +20,29 @@ void applyScreenFeatures(AppProject p, AppScreen s, ScreenFeatures f) {
   }
 }
 
+/// Modelos da Custom View no Pro (PresetSettingActivity): "Basic List Item" e "Basic Drawer" são
+/// 7 TextViews com 8 de espaço em volta.
+enum CustomPreset {
+  none('Em branco'),
+  listItem('Item de lista básico'),
+  drawer('Drawer básico');
+
+  const CustomPreset(this.label);
+  final String label;
+
+  List<AppComponent> build() => this == none
+      ? []
+      : [for (var i = 1; i <= 7; i++) AppComponent(id: 'textview$i', type: CompType.text, text: 'TextView', padding: 8)];
+}
+
 /// Caixa "Nova tela": título, o que a tela tem (StatusBar, Toolbar, Drawer, FAB, como no Sketchware Pro)
 /// e modelo (Em branco, Painel, Lista, Detalhe com ação, Perfil e planos). Devolve null se cancelar.
-Future<({String title, ScreenKind kind, ScreenFeatures features})?> askNewScreen(BuildContext context, {bool custom = false}) {
+Future<({String title, ScreenKind kind, ScreenFeatures features, CustomPreset preset})?> askNewScreen(BuildContext context, {bool custom = false}) {
   final c = TextEditingController();
   var kind = ScreenKind.blank;
+  var preset = CustomPreset.none;
   var statusBar = true, toolbar = true, drawer = false, fab = false;
-  return showDialog<({String title, ScreenKind kind, ScreenFeatures features})>(
+  return showDialog<({String title, ScreenKind kind, ScreenFeatures features, CustomPreset preset})>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, set) => AlertDialog(
@@ -39,14 +55,45 @@ Future<({String title, ScreenKind kind, ScreenFeatures features})?> askNewScreen
               autofocus: true,
               decoration: InputDecoration(labelText: custom ? 'Nome (ex.: item_contato)' : 'Título (ex.: Detalhes)'),
             ),
+            if (custom) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Custom View é um layout seu para usar como item de lista (ListView, GridView, Spinner, RecyclerView) '
+                'ou como Drawer de uma tela.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              const Text('Modelo', style: TextStyle(fontWeight: FontWeight.w600)),
+              RadioGroup<CustomPreset>(
+                groupValue: preset,
+                onChanged: (v) => set(() => preset = v ?? CustomPreset.none),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  for (final k in CustomPreset.values)
+                    RadioListTile<CustomPreset>(
+                      key: ValueKey('newCustomPreset:${k.name}'),
+                      value: k,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(k.label),
+                    ),
+                ]),
+              ),
+            ],
             if (!custom) ...[
               const SizedBox(height: 12),
               const Text('A tela tem', style: TextStyle(fontWeight: FontWeight.w600)),
               Wrap(spacing: 8, runSpacing: 4, children: [
                 for (final (key, label, icon, on, toggle) in [
                   ('statusBar', 'StatusBar', Icons.signal_cellular_alt, statusBar, () => statusBar = !statusBar),
-                  ('toolbar', 'Toolbar', Icons.web_asset, toolbar, () => toolbar = !toolbar),
-                  ('drawer', 'Drawer', Icons.menu_open, drawer, () => drawer = !drawer),
+                  ('toolbar', 'Toolbar', Icons.web_asset, toolbar, () {
+                    toolbar = !toolbar;
+                    // como no Pro: sem Toolbar não tem Drawer
+                    if (!toolbar) drawer = false;
+                  }),
+                  ('drawer', 'Drawer', Icons.menu_open, drawer, () {
+                    drawer = !drawer;
+                    if (drawer) toolbar = true;
+                  }),
                   ('fab', 'FAB', Icons.add_circle_outline, fab, () => fab = !fab),
                 ])
                   FilterChip(
@@ -90,6 +137,7 @@ Future<({String title, ScreenKind kind, ScreenFeatures features})?> askNewScreen
               title: c.text.trim(),
               kind: kind,
               features: (statusBar: statusBar, toolbar: toolbar, drawer: drawer, fab: fab),
+              preset: preset,
             )),
             child: const Text('Criar'),
           ),
