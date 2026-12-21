@@ -35,7 +35,6 @@ import 'screen_settings_page.dart';
 import 'ai_settings_screen.dart';
 import 'build_screen.dart';
 import 'component_editor.dart';
-import 'local_libs_page.dart';
 import 'library_manager_page.dart';
 import 'project_screen.dart' show editAppSettings, ProjectScreen;
 import '../widgets/prop_dialogs.dart';
@@ -2980,7 +2979,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     final r = await askNewScreen(context, custom: custom);
     final name = r?.title;
     if (name == null || name.isEmpty || !mounted) return;
-    final ns = AppIdeas.buildScreen(r!.kind, name: p.freeLayoutName(name), title: name);
+    final ns = AppIdeas.buildScreen(r!.kind, name: p.freeLayoutName(name), title: name)..title = ''; // toolbar vazia como no Pro
     if (!custom) applyScreenFeatures(p, ns, r.features);
     if (custom && r.preset != CustomPreset.none) ns.components = r.preset.build();
     (custom ? p.customViews : p.screens).add(ns);
@@ -3037,16 +3036,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             item(Icons.category_outlined, 'Gerenciador de bibliotecas', 'AppCompat, Material 3, Firebase, AdMob e Google Maps',
                 () => _push(LibraryManagerPage(project: p)), key: const ValueKey('drawerLibraryManager')),
             item(Icons.tune, 'Configurações do app', 'Nome, pacote, versão, cores e tipo de projeto', () async {
-              await editAppSettings(context, p);
+              await editAppSettings(context, p, libraries: false);
               if (mounted) setState(() {});
             }),
-            item(
-              Icons.extension_outlined,
-              'Bibliotecas locais',
-              'Usar .jar/.aar e bibliotecas do Maven',
-              () => Navigator.push(context, MaterialPageRoute(builder: (_) => LocalLibsPage(project: p))),
-              key: const ValueKey('drawerLocalLibs'),
-            ),
             item(Icons.devices_outlined, 'Gerenciador de telas', 'Gerenciar várias telas', _screens),
             item(Icons.image_outlined, 'Gerenciador de imagens', 'Importar fotos e ícones', () => _push(ImagesPage(project: p))),
             item(
@@ -3229,7 +3221,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                       MenuItemButton(
                         leadingIcon: const Icon(Icons.settings_outlined),
                         onPressed: () async {
-                          await editAppSettings(context, p);
+                          await editAppSettings(context, p, libraries: false);
                           if (mounted) setState(() {});
                         },
                         child: const Text('Configurações de build'),

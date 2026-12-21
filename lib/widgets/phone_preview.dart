@@ -208,9 +208,11 @@ class _PhonePreviewState extends State<PhonePreview> {
                   color: _dark ? const Color(0xFF212121) : _primary,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   alignment: Alignment.centerLeft,
+                  // como o ViewEditor do Pro: sem título próprio a barra mostra só "Toolbar"
                   child: Text(
-                    screen.title.isEmpty ? project.name : screen.title,
-                    style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w500),
+                    // projetos antigos guardavam o nome do app como título: também vira "Toolbar"
+                    screen.title.isEmpty || screen.title == project.name ? 'Toolbar' : screen.title,
+                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
                   ),
                 ),
               Expanded(

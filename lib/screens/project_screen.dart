@@ -1,9 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -13,7 +11,6 @@ import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../services/ai_service.dart';
 import '../services/apk_builder.dart';
-import '../services/cloud_build.dart';
 import '../services/missing_blocks.dart';
 import '../services/logo.dart';
 import '../services/sketchware_export.dart';
@@ -25,11 +22,11 @@ import '../widgets/phone_preview.dart';
 import '../widgets/project_resources.dart';
 import '../widgets/save_action.dart';
 import 'build_screen.dart';
-import 'apk_workbench_page.dart';
 import 'package_analyzer_page.dart';
 import 'package_splitter_page.dart';
 import 'api_lab_page.dart';
 import 'screen_editor.dart';
+import 'library_manager_page.dart' show LibraryManagerPage;
 
 const appColors = [
   0xFF3F51B5,
@@ -121,11 +118,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
             ),
             Align(
               alignment: Alignment.centerRight,
-              child: FilledButton.tonalIcon(
-                onPressed: _fill,
-                icon: const Icon(Icons.auto_fix_high, size: 18),
-                label: const Text('Criar com IA'),
-              ),
+              child: FilledButton.tonalIcon(onPressed: _fill, icon: const Icon(Icons.auto_fix_high, size: 18), label: const Text('Criar com IA')),
             ),
           ],
         ),
@@ -199,10 +192,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
               if (notes.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Text(
-                    'Avisos:\n${notes.map((n) => '• $n').join('\n')}',
-                    style: const TextStyle(color: Colors.orange, fontSize: 12),
-                  ),
+                  child: Text('Avisos:\n${notes.map((n) => '• $n').join('\n')}', style: const TextStyle(color: Colors.orange, fontSize: 12)),
                 ),
             ],
           ),
@@ -272,7 +262,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
       n = '$base$i';
       i++;
     }
-    final ns = AppIdeas.buildScreen(r.kind, name: n, title: name);
+    final ns = AppIdeas.buildScreen(r.kind, name: n, title: name)..title = ''; // toolbar vazia como no Pro
     applyScreenFeatures(p, ns, r.features);
     p.screens.add(ns);
     p.link();
@@ -326,9 +316,6 @@ class _ProjectScreenState extends State<ProjectScreen> {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => PackageAnalyzerPage(project: p)));
                 if (context.mounted) setState(() {});
               }
-              if (v == 'apk' && context.mounted) {
-                await Navigator.push(context, MaterialPageRoute(builder: (_) => const ApkWorkbenchPage()));
-              }
               if (v == 'api' && context.mounted) {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => ApiLabPage(project: p)));
               }
@@ -361,10 +348,6 @@ class _ProjectScreenState extends State<ProjectScreen> {
               const PopupMenuItem(
                 value: 'pack',
                 child: ListTile(leading: Icon(Icons.inventory_2_outlined), title: Text('Analisar pacote (ZIP/APK)')),
-              ),
-              const PopupMenuItem(
-                value: 'apk',
-                child: ListTile(leading: Icon(Icons.handyman_outlined), title: Text('Oficina de APK')),
               ),
               const PopupMenuItem(
                 value: 'split',
@@ -489,15 +472,6 @@ class _ProjectScreenState extends State<ProjectScreen> {
             child: Text('Recursos do projeto', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           ),
           ProjectResourcesCard(project: p, onChanged: () => setState(() {})),
-          const SizedBox(height: 8),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.upload_file),
-              title: const Text('Exportar para Sketchware Pro (.swb)'),
-              subtitle: const Text('Abra e continue o projeto no Sketchware Pro'),
-              onTap: _export,
-            ),
-          ),
         ],
       ),
     );
@@ -505,7 +479,8 @@ class _ProjectScreenState extends State<ProjectScreen> {
 }
 
 /// Configurações do app (nome, pacote, versão, cor, tema).
-Future<bool> editAppSettings(BuildContext context, AppProject p) async {
+/// [libraries]: mostra o atalho do Gerenciador de bibliotecas (o editor de telas já tem um no menu dele).
+Future<bool> editAppSettings(BuildContext context, AppProject p, {bool libraries = true}) async {
   final name = TextEditingController(text: p.name);
   final pkg = TextEditingController(text: p.packageName);
   final ver = TextEditingController(text: p.versionName);
@@ -518,9 +493,6 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
   var m3 = p.material3;
   var target = p.target;
   var crash = p.crashScreen;
-  final fbUrl = TextEditingController(text: p.firebaseUrl);
-  final fbKey = TextEditingController(text: p.firebaseApiKey);
-  final fbBucket = TextEditingController(text: p.firebaseBucket);
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -609,26 +581,27 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
                 items: [for (final t in AppTarget.values) DropdownMenuItem(value: t, child: Text(t.label))],
                 onChanged: (v) => set(() => target = v ?? target),
               ),
-              SwitchListTile(
-                key: const ValueKey('material3'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Material 3'),
-                subtitle: const Text('Tema Material 3, como no Library Manager do Sketchware Pro. Liga o AppCompat junto.', style: TextStyle(fontSize: 12)),
-                value: m3,
-                onChanged: (v) => set(() => m3 = v),
-              ),
-              SwitchListTile(
-                key: const ValueKey('useAndroidx'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('AppCompat e Material (AndroidX)'),
-                subtitle: const Text(
-                  'Tema Material e Activity AppCompat, como no Library Manager do Sketchware Pro. '
-                  'Liga sozinho com Abas, Navegação inferior, Campo Material ou Puxar para atualizar. O APK fica maior.',
-                  style: TextStyle(fontSize: 12),
+              if (libraries)
+                ListTile(
+                  key: const ValueKey('libraryManager'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.extension_outlined),
+                  title: const Text('Gerenciador de bibliotecas'),
+                  subtitle: Text(
+                    'AppCompat ${compat ? 'ON' : 'OFF'} · Material 3 ${m3 ? 'ON' : 'OFF'} · Firebase ${p.firebaseOn ? 'ON' : 'OFF'}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    p.useAndroidx = compat;
+                    p.material3 = m3;
+                    await Navigator.push(ctx, MaterialPageRoute(builder: (_) => LibraryManagerPage(project: p)));
+                    set(() {
+                      compat = p.useAndroidx;
+                      m3 = p.material3;
+                    });
+                  },
                 ),
-                value: compat,
-                onChanged: (v) => set(() => compat = v),
-              ),
               SwitchListTile(
                 key: const ValueKey('crashScreen'),
                 contentPadding: EdgeInsets.zero,
@@ -639,60 +612,6 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
                 ),
                 value: crash,
                 onChanged: (v) => set(() => crash = v),
-              ),
-              ExpansionTile(
-                key: const ValueKey('firebase'),
-                tilePadding: EdgeInsets.zero,
-                title: const Text('Firebase'),
-                subtitle: const Text('Banco online, login e arquivos, como no Library Manager do Sketchware', style: TextStyle(fontSize: 12)),
-                initiallyExpanded: p.firebaseUrl.isNotEmpty,
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.upload_file, size: 18),
-                      label: const Text('Preencher com o google-services.json'),
-                      onPressed: () async {
-                        final r = await FilePicker.platform.pickFiles(type: FileType.any, withData: true);
-                        final b = r?.files.single.bytes;
-                        if (b == null || !ctx.mounted) return;
-                        try {
-                          final g = GoogleServicesInfo.parse(utf8.decode(b, allowMalformed: true), package: pkg.text.trim());
-                          set(() {
-                            if (g.databaseUrl.isNotEmpty) fbUrl.text = g.databaseUrl;
-                            if (g.apiKey.isNotEmpty) fbKey.text = g.apiKey;
-                            if (g.bucket.isNotEmpty) fbBucket.text = g.bucket;
-                          });
-                          ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
-                            content: Text('Firebase "${g.projectId}" lido.'
-                                '${g.databaseUrl.isEmpty ? ' Este projeto ainda não tem Realtime Database: crie no console e cole a URL.' : ''}'),
-                          ));
-                        } on FormatException catch (e) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.message)));
-                        }
-                      },
-                    ),
-                  ),
-                  TextField(
-                    controller: fbUrl,
-                    decoration: const InputDecoration(labelText: 'URL do Realtime Database', hintText: 'meuapp-default-rtdb.firebaseio.com'),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: fbKey,
-                    decoration: const InputDecoration(labelText: 'Chave da web (Web API Key)', hintText: 'AIza…'),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: fbBucket,
-                    decoration: const InputDecoration(
-                      labelText: 'Bucket do Storage (arquivos)',
-                      hintText: 'meuapp.appspot.com',
-                      helperText: 'Vazio = o padrão do projeto',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
               ),
             ],
           ),
@@ -718,10 +637,7 @@ Future<bool> editAppSettings(BuildContext context, AppProject p) async {
     ..useAndroidx = compat
     ..material3 = m3
     ..target = target
-    ..crashScreen = crash
-    ..firebaseUrl = fbUrl.text.trim()
-    ..firebaseApiKey = fbKey.text.trim()
-    ..firebaseBucket = fbBucket.text.trim();
+    ..crashScreen = crash;
   final newPkg = pkg.text.trim().toLowerCase();
   if (AppProject.validPackage.hasMatch(newPkg)) {
     p.packageName = newPkg;

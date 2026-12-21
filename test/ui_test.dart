@@ -186,7 +186,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Menu'));
     await t.pumpAndSettle();
-    expect(find.text('Configurar IA (chave de API)'), findsOneWidget);
+    expect(find.text('Criar app com IA'), findsOneWidget);
+    expect(find.text('GitHub'), findsNothing);
     expect(t.takeException(), isNull);
   });
 

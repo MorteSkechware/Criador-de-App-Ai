@@ -1130,7 +1130,7 @@ class AppProject {
        customViews = customViews ?? [],
        images = images ?? {},
        packageName = packageName ?? defaultPackage(name),
-       screens = screens ?? [AppScreen(name: 'main', title: name)],
+       screens = screens ?? [AppScreen(name: 'main')],
        updatedAt = updatedAt ?? DateTime.now() {
     link();
   }
@@ -1426,7 +1426,7 @@ class AppProject {
       },
     );
     if (!p.screens.any((s) => s.name == 'main')) {
-      p.screens.insert(0, AppScreen(name: 'main', title: p.name));
+      p.screens.insert(0, AppScreen(name: 'main'));
     }
     if (!validPackage.hasMatch(p.packageName)) p.packageName = defaultPackage(p.name);
     return p;
