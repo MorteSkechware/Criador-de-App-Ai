@@ -533,7 +533,7 @@ class CloudBuild {
 
 /// O que interessa ao Criador de um google-services.json (Firebase pelo REST, como o FirebaseLite).
 class GoogleServicesInfo {
-  const GoogleServicesInfo({required this.projectId, this.databaseUrl = '', this.apiKey = '', this.bucket = '', this.packages = const []});
+  const GoogleServicesInfo({required this.projectId, this.databaseUrl = '', this.apiKey = '', this.bucket = '', this.appId = '', this.packages = const []});
 
   final String projectId;
 
@@ -541,6 +541,9 @@ class GoogleServicesInfo {
   final String databaseUrl;
   final String apiKey;
   final String bucket;
+
+  /// App ID do app Android (mobilesdk_app_id), o "App ID" do Firebase Manager do Pro.
+  final String appId;
   final List<String> packages;
 
   /// Lê o arquivo baixado do console do Firebase. [package] escolhe o app certo quando há vários.
@@ -568,6 +571,7 @@ class GoogleServicesInfo {
       databaseUrl: url,
       apiKey: key,
       bucket: '${info['storage_bucket'] ?? ''}'.trim(),
+      appId: '${(client?['client_info'] as Map?)?['mobilesdk_app_id'] ?? ''}'.trim(),
       packages: pkgs,
     );
   }

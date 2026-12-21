@@ -63,7 +63,7 @@ IconData compIcon(CompType t) => switch (t) {
 
 /// Tamanhos de quando a peça sai da paleta (como no Sketchware Pro): largura toda / altura toda.
 const proMatchWidth = {
-  CompType.linearH, CompType.scrollH, CompType.relative, CompType.list, CompType.grid, CompType.progress,
+  CompType.linearH, CompType.scrollH, CompType.radioGroup, CompType.relative, CompType.list, CompType.grid, CompType.progress,
   CompType.seek, CompType.spinner, CompType.search, CompType.web, CompType.calendarView, CompType.timePicker,
   CompType.datePicker, CompType.cardView, CompType.collapsingToolbar, CompType.lottie, CompType.patternLock,
   CompType.waveSideBar, CompType.codeView, CompType.mapView, CompType.youtube,
@@ -115,6 +115,7 @@ class PhonePreview extends StatefulWidget {
     this.onDropNew,
     this.onDropTemplate,
     this.onDragging,
+    this.dragGen = 0,
     this.frame = true,
   });
   final AppProject project;
@@ -137,6 +138,9 @@ class PhonePreview extends StatefulWidget {
   /// Avisa quando começa/termina de arrastar um componente da tela.
   final ValueChanged<bool>? onDragging;
 
+  /// Muda a cada vez que o dedo solta (no editor): a sombra de "soltar aqui" é apagada.
+  final int dragGen;
+
   @override
   State<PhonePreview> createState() => _PhonePreviewState();
 }
@@ -157,6 +161,16 @@ class _PhonePreviewState extends State<PhonePreview> {
 
   late Color _fg, _primary;
   late bool _dark;
+
+  @override
+  void didUpdateWidget(covariant PhonePreview old) {
+    super.didUpdateWidget(old);
+    if (old.dragGen != widget.dragGen) {
+      _hoverList = null;
+      _hoverAt = null;
+      _dragging = null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -343,6 +357,10 @@ class _PhonePreviewState extends State<PhonePreview> {
   /// (peça da tela = o tamanho dela; Linear(H) = largura toda; Linear(V) = alta e estreita; o resto 50x30).
   Size dropSize() {
     final d = _dragging;
+    if (d is AppComponent && d.type == CompType.circleImage) {
+      final sz = d.height > 0 ? d.height : 80.0;
+      return Size(sz, sz);
+    }
     if (d is AppComponent) {
       final box = _keys[d]?.currentContext?.findRenderObject() as RenderBox?;
       if (box != null && box.hasSize && box.size.height > 0) return Size(box.size.width, box.size.height.clamp(16, 240).toDouble());
@@ -862,21 +880,15 @@ class _PhonePreviewState extends State<PhonePreview> {
       case CompType.circleImage:
         final hasC = c.text.isNotEmpty && widget.project.images.containsKey(c.text);
         final sz = c.height > 0 ? c.height : 80.0;
-        w = Align(
-          alignment: switch (c.alignH) {
-            'center' => Alignment.center,
-            'end' => Alignment.centerRight,
-            _ => Alignment.centerLeft,
-          },
-          child: ClipOval(
-            child: Container(
-              width: sz,
-              height: sz,
-              color: c.background == 0 ? fg.withValues(alpha: 0.08) : Color(c.background),
-              child: hasC
-                  ? projectImage(widget.project, c.text, fit: BoxFit.cover)
-                  : Icon(Icons.person, size: sz * 0.6, color: fg.withValues(alpha: 0.4)),
-            ),
+        // só o círculo (a seleção e o toque ficam do tamanho dele, como no Pro); o alinhamento vem depois
+        w = ClipOval(
+          child: Container(
+            width: sz,
+            height: sz,
+            color: c.background == 0 ? fg.withValues(alpha: 0.08) : Color(c.background),
+            child: hasC
+                ? projectImage(widget.project, c.text, fit: BoxFit.cover)
+                : Icon(Icons.person, size: sz * 0.6, color: fg.withValues(alpha: 0.4)),
           ),
         );
       case CompType.input:
@@ -1260,8 +1272,21 @@ class _PhonePreviewState extends State<PhonePreview> {
         child: w,
       ),
     );
+    if (c.type == CompType.circleImage) {
+      // CircleImageView: antes ficava uma faixa da largura toda (parecia um Linear horizontal)
+      w = Align(
+        alignment: switch (c.alignH) {
+          'center' => AlignmentDirectional.center,
+          'end' => AlignmentDirectional.centerEnd,
+          _ => AlignmentDirectional.centerStart,
+        },
+        widthFactor: inRow || c.alignH.isEmpty || c.alignH == 'start' ? 1 : null,
+        child: w,
+      );
+      if (!inRow && (c.alignH.isEmpty || c.alignH == 'start')) w = Align(alignment: AlignmentDirectional.centerStart, child: w);
+    }
     final wd = int.tryParse(c.width);
-    if (wd != null && c.weight <= 0) {
+    if (c.type != CompType.circleImage && wd != null && c.weight <= 0) {
       w = Align(
         alignment: AlignmentDirectional.centerStart,
         widthFactor: inRow ? 1 : null,

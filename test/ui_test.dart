@@ -276,6 +276,58 @@ void main() {
     expect(find.text('Gerar APK'), findsOneWidget);
   });
 
+  testWidgets('voltar do celular desmarca a peça antes de sair, e a sombra some ao soltar fora (como no Pro)', (t) async {
+    await big(t);
+    final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Voltar');
+    final sc = p.screens.first;
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (ctx) => TextButton(
+      onPressed: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ScreenEditor(project: p, screen: sc))),
+      child: const Text('abrir'),
+    )))));
+    await t.tap(find.text('abrir'));
+    await settle(t);
+    final st = t.state(find.byType(ScreenEditor)) as dynamic;
+    st.selectForTest(sc.components.first.id);
+    await t.pump();
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.byType(ScreenEditor), findsOneWidget, reason: 'o 1º voltar só desmarca');
+    expect(st.selectedForTest, isNull);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.byType(ScreenEditor), findsNothing, reason: 'sem nada selecionado, sai');
+
+    // sombra: arrasta Button da paleta até a tela e solta em cima da barra (fora): a sombra some
+    await t.tap(find.text('abrir'));
+    await settle(t);
+    final st2 = t.state(find.byType(ScreenEditor)) as dynamic;
+    st2.selectForTest(sc.components.first.id);
+    await t.pump();
+    final from = find.descendant(of: find.byType(LongPressDraggable<Object>), matching: find.text('TextView'));
+    await t.ensureVisible(from);
+    await t.pumpAndSettle();
+    final g = await t.startGesture(t.getCenter(from));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(st2.selectedForTest, isNull, reason: 'pegar da paleta desmarca a peça selecionada');
+    await g.moveBy(const Offset(30, 0));
+    await t.pump();
+    final first = find.descendant(
+      of: find.byType(PhonePreview),
+      matching: find.byWidgetPredicate((w) => w is DragTarget<Object> && w.key != const ValueKey('screenDrop')),
+    ).first;
+    final to = t.getRect(first).topCenter + const Offset(0, 2);
+    await g.moveTo(to);
+    await t.pump();
+    await g.moveTo(to + const Offset(0, 1));
+    await t.pump();
+    expect(find.byKey(const ValueKey('dropShadow')), findsOneWidget);
+    await g.moveTo(const Offset(200, 10));
+    await t.pump();
+    await g.up();
+    await settle(t);
+    expect(find.byKey(const ValueKey('dropShadow')), findsNothing);
+  });
+
   testWidgets('sombra de soltar tem o formato da peça: Linear(V) alta, Linear(H) larga (como no Pro)', (t) async {
     await big(t);
     final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Sombra');
@@ -287,11 +339,10 @@ void main() {
       of: preview,
       matching: find.byWidgetPredicate((w) => w is DragTarget<Object> && w.key != const ValueKey('screenDrop')),
     ).first;
-    final paletteList = t.widget(find.ancestor(of: find.text('Layouts'), matching: find.byType(Scrollable)).first);
     Future<Size> shadowOf(String palette) async {
       final from = find.descendant(of: find.byType(LongPressDraggable<Object>), matching: find.text(palette));
       if (from.evaluate().isEmpty) {
-        await t.scrollUntilVisible(from, palette == 'Button' ? 60 : -60, scrollable: find.byWidget(paletteList));
+        await t.scrollUntilVisible(from, palette == 'Button' ? 60 : -60, scrollable: find.ancestor(of: find.byType(LongPressDraggable<Object>).first, matching: find.byType(Scrollable)).first);
         await t.pumpAndSettle();
       }
       await t.ensureVisible(from);
@@ -797,6 +848,7 @@ void main() {
     await g.up();
     await settle(t);
     await t.enterText(find.byType(TextField).last, 'meu aviso');
+    await t.pump(); // o botão Salvar liga quando há um nome
     await t.tap(find.text('Salvar'));
     await settle(t);
     expect(Storage.instance.collection.first['name'], 'meu aviso');
@@ -894,10 +946,16 @@ void main() {
     await g2.up();
     await settle(t);
     await t.enterText(find.byType(TextField).last, 'pilha');
+    await t.pump(); // o botão Salvar liga quando há um nome
     await t.tap(find.text('Salvar'));
     await settle(t);
     expect(Storage.instance.collectionActions(0).length, 2);
+    // 🔖 abre o painel "Minha coleção" à direita (como o Pro); Configurações abre a página
     await t.tap(find.byTooltip('Minha coleção de blocos'));
+    await settle(t);
+    expect(find.byKey(const ValueKey('sidePanel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sideItem:0')), findsOneWidget);
+    await t.tap(find.text('Configurações'));
     await settle(t);
     await t.tap(find.byKey(const ValueKey('coll:0')));
     await settle(t);
@@ -978,6 +1036,8 @@ void main() {
     await settle(t);
     await t.scrollUntilVisible(find.text('Mostrar código-fonte'), 120,
         scrollable: find.descendant(of: find.byKey(const ValueKey('designDrawer')), matching: find.byType(Scrollable)));
+    await t.drag(find.descendant(of: find.byKey(const ValueKey('designDrawer')), matching: find.byType(Scrollable)), const Offset(0, -150));
+    await settle(t);
     await t.tap(find.text('Mostrar código-fonte'));
     await settle(t);
     expect(find.text('Code Viewer'), findsOneWidget);
@@ -988,6 +1048,8 @@ void main() {
     await settle(t);
     await t.scrollUntilVisible(find.text('Editor XML direto'), 120,
         scrollable: find.descendant(of: find.byKey(const ValueKey('designDrawer')), matching: find.byType(Scrollable)));
+    await t.drag(find.descendant(of: find.byKey(const ValueKey('designDrawer')), matching: find.byType(Scrollable)), const Offset(0, -150));
+    await settle(t);
     await t.tap(find.text('Editor XML direto'));
     await settle(t);
     final f = find.byKey(const ValueKey('xmlField'));

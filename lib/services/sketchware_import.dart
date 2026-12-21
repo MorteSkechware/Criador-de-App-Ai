@@ -464,9 +464,41 @@ class SketchwareImport {
             p.firebaseUrl = '${m['data']}'.trim();
             p.firebaseApiKey = '${m['reserved2'] ?? ''}'.trim();
             p.firebaseBucket = '${m['reserved3'] ?? ''}'.trim();
+            p.firebaseAppId = '${m['reserved1'] ?? ''}'.trim();
             notes.add('Firebase importado (URL do banco e chave da web), funcionando sem biblioteca extra.');
           }
         } catch (_) {}
+      }
+    }
+    // AdMob e Google Maps do Library Manager do Pro
+    if (lib != null && lib.isNotEmpty) {
+      final t = _decode(lib);
+      Map? part(String key) {
+        final i = t.indexOf('@$key');
+        if (i < 0) return null;
+        final end = t.indexOf('\n@', i + 1);
+        try {
+          return jsonDecode(t.substring(t.indexOf('{', i), end < 0 ? t.length : end).trim()) as Map;
+        } catch (_) {
+          return null;
+        }
+      }
+      final ad = part('admob');
+      if (ad != null && '${ad['useYn']}' == 'Y') {
+        p
+          ..admobOn = true
+          ..admobAppId = '${ad['appId'] ?? ''}'.trim()
+          ..admobBanner = '${ad['reserved1'] ?? ''}'.trim()
+          ..admobInterstitial = '${ad['reserved2'] ?? ''}'.trim()
+          ..admobRewarded = '${ad['reserved3'] ?? ''}'.trim();
+        notes.add('AdMob ligado, como no projeto original (Gerenciador de bibliotecas).');
+      }
+      final map = part('googleMap');
+      if (map != null && '${map['useYn']}' == 'Y') {
+        p
+          ..mapsOn = true
+          ..mapsApiKey = '${map['data'] ?? ''}'.trim();
+        notes.add('Google Maps ligado, como no projeto original (Gerenciador de bibliotecas).');
       }
     }
     // bibliotecas locais do Sketchware Pro (local_library): ficam ligadas no projeto pelo nome da pasta

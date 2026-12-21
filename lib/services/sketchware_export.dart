@@ -246,7 +246,13 @@ class SketchwareExport {
   static String _library(AppProject p) => [
         for (final e in const {'firebaseDB': 0, 'compat': 1, 'admob': 2, 'googleMap': 3}.entries)
           if (e.key == 'firebaseDB' && p.firebaseUrl.isNotEmpty)
-            '@${e.key}\n${jsonEncode({'adUnits': [], 'data': p.firebaseUrl, 'libType': e.value, 'reserved1': '', 'reserved2': p.firebaseApiKey, 'reserved3': p.firebaseBucket, 'testDevices': [], 'useYn': 'Y'})}'
+            '@${e.key}\n${jsonEncode({'adUnits': [], 'data': p.firebaseUrl, 'libType': e.value, 'reserved1': p.firebaseAppId, 'reserved2': p.firebaseApiKey, 'reserved3': p.firebaseBucket, 'testDevices': [], 'useYn': p.firebaseOff ? 'N' : 'Y'})}'
+          else if (e.key == 'admob' && (p.admobOn || p.admobAppId.isNotEmpty))
+            // AdMob do Library Manager do Pro: appId e os ids de banner/intersticial/premiado em reserved1..3
+            '@${e.key}\n${jsonEncode({'adUnits': [], 'appId': p.admobAppId, 'data': '', 'libType': e.value, 'reserved1': p.admobBanner, 'reserved2': p.admobInterstitial, 'reserved3': p.admobRewarded, 'testDevices': [], 'useYn': p.admobOn ? 'Y' : 'N'})}'
+          else if (e.key == 'googleMap' && (p.mapsOn || p.mapsApiKey.isNotEmpty))
+            // Google Maps do Pro: a chave da API fica em data
+            '@${e.key}\n${jsonEncode({'adUnits': [], 'data': p.mapsApiKey, 'libType': e.value, 'reserved1': '', 'reserved2': '', 'reserved3': '', 'testDevices': [], 'useYn': p.mapsOn ? 'Y' : 'N'})}'
           else
             // AppCompat e Design: o Sketchware precisa dela ligada para CardView, RecyclerView, ViewPager etc.
             // (sem ela, o aapt dá "attribute contentPadding not found").
