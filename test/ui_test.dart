@@ -315,6 +315,7 @@ void main() {
 
     final v = await shadowOf('Linear(V)');
     expect(v.height, greaterThan(v.width), reason: 'Linear(V): $v');
+    expect(v.height, greaterThan(150), reason: 'Linear(V) vai até o fim da tela (MATCH_PARENT do Pro): $v');
     final h = await shadowOf('Linear(H)');
     expect(h.width, greaterThan(h.height * 3), reason: 'Linear(H): $h');
     final b = await shadowOf('Button');
