@@ -1077,8 +1077,11 @@ class _Chain {
       'type': type.isEmpty ? ' ' : type,
       'typeName': '',
     });
-    if (b.sub1.isNotEmpty) m['subStack1'] = _list(b.sub1);
-    if (b.sub2.isNotEmpty) m['subStack2'] = _list(b.sub2);
+    // desativado pelo conserto: o original guardado dentro não vai para o Sketchware (lá é só um comentário)
+    if (b.op != 'javaOff') {
+      if (b.sub1.isNotEmpty) m['subStack1'] = _list(b.sub1);
+      if (b.sub2.isNotEmpty) m['subStack2'] = _list(b.sub2);
+    }
     return m;
   }
 }

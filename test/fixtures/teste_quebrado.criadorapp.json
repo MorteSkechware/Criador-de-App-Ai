@@ -1,0 +1,253 @@
+{
+  "id": "teste-quebrado",
+  "name": "Teste Quebrado",
+  "packageName": "com.teste.quebrado",
+  "versionName": "1.0",
+  "versionCode": 1,
+  "color": 4282339765,
+  "darkTheme": false,
+  "screens": [
+    {
+      "name": "main",
+      "title": "Teste Quebrado",
+      "components": [
+        {
+          "id": "pagina",
+          "type": "linearV",
+          "text": "",
+          "textSize": 16.0,
+          "color": 0,
+          "background": 4294243572,
+          "align": "start",
+          "padding": 8,
+          "children": [
+            {
+              "id": "topo",
+              "type": "linearH",
+              "text": "",
+              "textSize": 16.0,
+              "color": 0,
+              "align": "start",
+              "padding": 8,
+              "children": [
+                {
+                  "id": "titulo",
+                  "type": "text",
+                  "text": "Meu Chat",
+                  "textSize": 0.0,
+                  "color": 0,
+                  "align": "start",
+                  "width": "match"
+                },
+                {
+                  "id": "config",
+                  "type": "button",
+                  "text": "Config",
+                  "textSize": 16.0,
+                  "color": 0,
+                  "align": "start",
+                  "width": "match",
+                  "events": {
+                    "click": [
+                      {
+                        "type": "goTo",
+                        "screen": "configuracoes"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "mensagens",
+              "type": "list",
+              "text": "",
+              "textSize": 16.0,
+              "color": 0,
+              "align": "start",
+              "height": 400.0
+            },
+            {
+              "id": "enviar",
+              "type": "button",
+              "text": "Enviar",
+              "textSize": 16.0,
+              "color": 0,
+              "align": "start",
+              "children": [
+                {
+                  "id": "icone",
+                  "type": "image",
+                  "text": "",
+                  "textSize": 16.0,
+                  "color": 0,
+                  "align": "start"
+                }
+              ],
+              "events": {
+                "itemClick": [
+                  {
+                    "type": "toast",
+                    "text": "nunca roda"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "barra",
+              "type": "linearV",
+              "text": "",
+              "textSize": 16.0,
+              "color": 0,
+              "align": "start",
+              "padding": 8,
+              "children": [
+                {
+                  "id": "campo",
+                  "type": "input",
+                  "text": "",
+                  "textSize": 16.0,
+                  "color": 0,
+                  "align": "start",
+                  "weight": 1.0
+                },
+                {
+                  "id": "class",
+                  "type": "button",
+                  "text": "Limpar",
+                  "textSize": 16.0,
+                  "color": 0,
+                  "align": "start",
+                  "events": {
+                    "click": [
+                      {
+                        "type": "java",
+                        "code": "// TODO limpar a conversa"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "rolar",
+              "type": "scrollV",
+              "text": "",
+              "textSize": 16.0,
+              "color": 0,
+              "align": "start",
+              "padding": 8,
+              "children": [
+                {
+                  "id": "rolar2",
+                  "type": "scrollV",
+                  "text": "",
+                  "textSize": 16.0,
+                  "color": 0,
+                  "align": "start",
+                  "padding": 8,
+                  "children": [
+                    {
+                      "id": "aviso",
+                      "type": "text",
+                      "text": "Aviso",
+                      "textSize": 16.0,
+                      "color": 0,
+                      "align": "start",
+                      "weight": 2.0
+                    }
+                  ]
+                },
+                {
+                  "id": "alto",
+                  "type": "text",
+                  "text": "Alto",
+                  "textSize": 16.0,
+                  "color": 0,
+                  "align": "start",
+                  "height": -1.0
+                }
+              ]
+            },
+            {
+              "id": "titulo",
+              "type": "text",
+              "text": "id repetido",
+              "textSize": 16.0,
+              "color": 0,
+              "align": "start"
+            }
+          ]
+        }
+      ],
+      "onOpen": [
+        {
+          "type": "block",
+          "block": {
+            "op": "setText",
+            "p": [
+              "nao_existe",
+              "oi"
+            ]
+          }
+        },
+        {
+          "type": "setText",
+          "target": "sumiu",
+          "text": "olá"
+        }
+      ]
+    },
+    {
+      "name": "ajustes",
+      "title": "Ajustes",
+      "components": [
+        {
+          "id": "cartao",
+          "type": "card",
+          "text": "",
+          "textSize": 16.0,
+          "color": 0,
+          "align": "start",
+          "padding": 8,
+          "children": [
+            {
+              "id": "nome",
+              "type": "input",
+              "text": "",
+              "textSize": 16.0,
+              "color": 0,
+              "align": "start",
+              "padding": 900
+            },
+            {
+              "id": "salvar",
+              "type": "button",
+              "text": "Salvar",
+              "textSize": 300.0,
+              "color": 0,
+              "align": "start",
+              "events": {
+                "click": [
+                  {
+                    "type": "save"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "voltar",
+              "type": "button",
+              "text": "Voltar",
+              "textSize": 16.0,
+              "color": 0,
+              "align": "start",
+              "weight": -1.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-12-21T02:31:50.331868"
+}

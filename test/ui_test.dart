@@ -327,7 +327,8 @@ void main() {
     final novo = sc.components.first.id;
 
     // segura e arrasta para a lixeira (aparece embaixo)
-    final g = await t.startGesture(t.getCenter(targets().first));
+    // segura no próprio campo (ele tem a largura do texto; ao lado dele não é ele)
+    final g = await t.startGesture(t.getRect(targets().first).centerLeft + const Offset(20, 0));
     await t.pump(const Duration(milliseconds: 700));
     await g.moveBy(const Offset(0, 5));
     await t.pump();

@@ -26,8 +26,9 @@ class AiPermissions {
         '- Criar blocos novos (Meus blocos): ${newBlocks ? 'SIM' : 'NÃO'}',
         '- Criar telas novas: ${screens ? 'SIM' : 'NÃO'}',
         '- Remover telas: ${removeScreens ? 'SIM' : 'NÃO'}',
-        'Devolva o projeto INTEIRO no projectJson (todas as telas, componentes, eventos, customBlocks, vars, '
-            'javaFiles e resFiles que já existem), não só o que mudou: o que faltar é mantido como estava.',
+        'Devolva SÓ o que mudou: em "parts", cada tela ou Custom View que você mudou ou criou, inteira '
+            '(name + json da tela); em "projectJson", só os campos gerais do projeto que mudaram (customBlocks, javaFiles, '
+            'resFiles, permissions, useAndroidx…), ou "" se nenhum. O que você não devolver o Criador mantém como estava.',
       ].join('\n');
 }
 
@@ -65,7 +66,8 @@ class AiAssistant {
     for (final k in _binary) {
       j.remove(k);
     }
-    final b = StringBuffer()..writeln(const JsonEncoder.withIndent(' ').convert(j));
+    // JSON compacto: metade do tamanho (projeto grande de terceiros passava de 180 mil letras)
+    final b = StringBuffer()..writeln(jsonEncode(j));
     b.writeln('Arquivos do projeto (só os nomes; não inclua estes campos no projectJson, eles são mantidos): '
         'imagens: ${p.images.keys.join(', ')}; sons: ${p.sounds.keys.join(', ')}; '
         'fontes: ${p.fonts.keys.join(', ')}; assets: ${p.assets.keys.join(', ')}.');
@@ -93,16 +95,53 @@ class AiAssistant {
 
   /// [materials] = arquivos do aparelho já achados (Download, Documentos, Sketchware): os que combinam
   /// com o que falta vão para a IA, que pode trazê-los para o projeto (o criador revisa antes).
-  static Future<AiProposal> ask(AppProject p, String request, AiPermissions perm, {String? buildLog, List<LocalMaterial>? materials}) async {
+  static Future<AiProposal> ask(
+    AppProject p,
+    String request,
+    AiPermissions perm, {
+    String? buildLog,
+    List<LocalMaterial>? materials,
+    void Function(String?)? onStatus,
+  }) async {
     final offered = materials == null
         ? const <LocalMaterial>[]
         : LocalMaterials.relevant(materials, {...LocalMaterials.wanted(request, buildLog, CodeGen.problems(p)), ...LocalMaterials.wantedForCreate(request)}, projects: 4);
-    final r = await AiService.instance.run(
-      AiTask.assistant,
-      '${request.trim()}\n\n${perm.describe()}',
-      context: context(p, buildLog: buildLog, materials: await LocalMaterials.describe(offered)),
-    );
-    final prop = parse(r, p, perm);
+    final mats = await LocalMaterials.describe(offered);
+    // 1º o Criador conserta sozinho o que tem conserto certo (sem apagar nada); a IA trabalha por cima disso
+    final fixed = AppProject.fromJson(p.toJson());
+    final auto = CodeGen.autoFix(fixed);
+    final base = fixed.toJson();
+    final autoNotes = [for (final x in auto) 'Sem IA: $x'];
+    Future<Map<String, dynamic>> call(AppProject cur, String focus) => AiService.instance.run(
+          AiTask.assistant,
+          '${request.trim()}\n\n${perm.describe()}$focus',
+          context: context(cur, buildLog: buildLog, materials: mats),
+        );
+    Map<String, dynamic> r;
+    AiProposal prop;
+    try {
+      final groups = plan(fixed);
+      if (groups.length == 1) {
+        try {
+          r = await call(fixed, '');
+          prop = parse(r, p, perm, base: base, before: autoNotes);
+        } on AiException catch (e) {
+          // resposta grande demais ou quebrada: tenta de novo em partes, uma tela de cada vez
+          final each = plan(fixed, limit: 1);
+          if (each.length < 2 || !badShape(e)) rethrow;
+          (r, prop) = await _inParts(p, perm, each, call, onStatus, base: base, before: autoNotes);
+        }
+      } else {
+        (r, prop) = await _inParts(p, perm, groups, call, onStatus, base: base, before: autoNotes);
+      }
+    } on AiException catch (e) {
+      onStatus?.call(null);
+      if (auto.isEmpty) rethrow;
+      // a IA não deu conta: fica o conserto feito sem IA (o criador revisa antes de aplicar)
+      r = {'summary': 'A IA não respondeu direito (${e.message}). O Criador consertou sozinho o que tinha conserto certo.'};
+      prop = _finish(base, r, p, perm, const [], before: autoNotes);
+    }
+    onStatus?.call(null);
     // fotos fictícias dos cards: desenho na hora e, com internet, foto de exemplo
     final pics = SampleImage.listFrom(r['images']).where((x) => !p.images.containsKey(x.name)).toList();
     if (pics.isNotEmpty) await SampleImages.fetchPhotos(prop.project, pics);
@@ -137,18 +176,169 @@ class AiAssistant {
   }
 
   /// Lê a resposta. Lança [AiException] se o JSON do projeto não servir.
-  static AiProposal parse(Map<String, dynamic> r, AppProject p, AiPermissions perm) {
-    var raw = '${r['projectJson'] ?? ''}'.trim();
+  static AiProposal parse(Map<String, dynamic> r, AppProject p, AiPermissions perm, {Map<String, dynamic>? base, List<String> before = const []}) {
+    final skipped = <String>[];
+    final j = mergeAnswer(r, base ?? p.toJson(), skipped);
+    return _finish(j, r, p, perm, skipped, before: before);
+  }
+
+  /// Só o conserto sem IA (botão "Consertar sem IA"): nada é apagado, o criador revisa antes de aplicar.
+  static AiProposal autoFixOnly(AppProject p, AiPermissions perm) {
+    final fixed = AppProject.fromJson(p.toJson());
+    final auto = CodeGen.autoFix(fixed);
+    return _finish(
+      fixed.toJson(),
+      {'summary': auto.isEmpty ? 'Nada com conserto certo sem IA. Peça à IA.' : 'O Criador consertou ${auto.length} coisa(s) sem IA. O que tinha erro ficou desativado, com o original guardado.'},
+      p,
+      perm,
+      const [],
+      before: auto,
+    );
+  }
+
+  /// Tamanho (JSON compacto das telas e Custom Views) a partir do qual o pedido vai em partes.
+  static const splitAt = 30000;
+
+  /// Partes do pedido: `[[]]` = tudo numa resposta só; senão grupos de telas/Custom Views (por nome),
+  /// cada grupo com até [limit] letras de JSON (uma tela maior que isso vai sozinha).
+  static List<List<String>> plan(AppProject p, {int limit = splitAt}) {
+    final all = [...p.screens, ...p.customViews];
+    final sizes = {for (final s in all) s.name: jsonEncode(s.toJson()).length};
+    if (limit == splitAt && sizes.values.fold<int>(0, (a, b) => a + b) <= limit) return [[]];
+    final groups = <List<String>>[];
+    var cur = <String>[];
+    var size = 0;
+    for (final s in all) {
+      final n = sizes[s.name]!;
+      if (cur.isNotEmpty && size + n > limit) {
+        groups.add(cur);
+        cur = [];
+        size = 0;
+      }
+      cur.add(s.name);
+      size += n;
+    }
+    if (cur.isNotEmpty) groups.add(cur);
+    return groups;
+  }
+
+  /// Pede em partes: cada etapa vê o projeto já com as mudanças das anteriores e devolve só o seu grupo.
+  static Future<(Map<String, dynamic>, AiProposal)> _inParts(
+    AppProject p,
+    AiPermissions perm,
+    List<List<String>> groups,
+    Future<Map<String, dynamic>> Function(AppProject, String) call,
+    void Function(String?)? onStatus, {
+    Map<String, dynamic>? base,
+    List<String> before = const [],
+  }) async {
+    var merged = base ?? p.toJson();
+    final skipped = <String>[];
+    final agg = <String, dynamic>{'summary': <String>[], 'diagnosis': [], 'changes': [], 'images': [], 'materials': []};
+    AiException? last;
+    var ok = 0;
+    for (var i = 0; i < groups.length; i++) {
+      final g = groups[i];
+      onStatus?.call('Projeto grande: parte ${i + 1} de ${groups.length} (${g.join(', ')})…');
+      final focus = '\n\nPROJETO GRANDE, FEITO EM PARTES. Esta é a parte ${i + 1} de ${groups.length}: '
+          'leia o projeto todo, mas mude e devolva em "parts" SÓ: ${g.join(', ')} (só as que mudarem). '
+          'As outras telas ficam para as outras partes: não as devolva. Campos gerais (customBlocks, javaFiles…) '
+          'só se esta parte precisar.';
+      AppProject cur;
+      try {
+        cur = AppProject.fromJson(merged);
+      } catch (_) {
+        cur = p;
+      }
+      try {
+        final r = await call(cur, focus);
+        merged = mergeAnswer(r, merged, skipped);
+        ok++;
+        final s = '${r['summary'] ?? ''}'.trim();
+        if (s.isNotEmpty) (agg['summary'] as List).add(s);
+        for (final k in ['diagnosis', 'changes', 'images', 'materials']) {
+          (agg[k] as List).addAll(r[k] as List? ?? const []);
+        }
+      } on AiException catch (e) {
+        if (!badShape(e)) rethrow; // sem chave, sem internet…: parar já
+        last = e;
+        skipped.add('${g.join(', ')}: a IA não respondeu direito nesta parte (${e.message}). Ficou como estava.');
+      }
+    }
+    if (ok == 0) throw last ?? AiException('A IA não respondeu.');
+    final r = {...agg, 'summary': (agg['summary'] as List).join(' ')};
+    return (r, _finish(merged, r, p, perm, skipped, before: before));
+  }
+
+  /// Erro de resposta grande/quebrada (vale tentar em partes), não de chave, rede ou limite.
+  static bool badShape(AiException e) =>
+      RegExp(r'JSON|cortada|formato válido|nenhuma mudança|tem erro', caseSensitive: false).hasMatch(e.message);
+
+  static Map<String, dynamic>? _decodeLoose(Object? v) {
+    if (v is Map) return Map<String, dynamic>.from(v);
+    var raw = '${v ?? ''}'.trim();
+    if (raw.isEmpty) return null;
     final fence = RegExp(r'^```[a-zA-Z]*\s*([\s\S]*?)\s*```$').firstMatch(raw);
     if (fence != null) raw = fence.group(1)!;
-    Map<String, dynamic> j;
     try {
       final d = jsonDecode(raw);
-      if (d is! Map) throw const FormatException();
-      j = Map<String, dynamic>.from(d);
-    } catch (_) {
-      throw AiException('A IA não devolveu o projeto num formato válido. Tente de novo ou peça algo menor.');
+      if (d is Map) return Map<String, dynamic>.from(d);
+    } catch (_) {}
+    try {
+      return AiService.parseAiJson(raw); // conserta quebras de linha, vírgulas sobrando…
+    } on AiException {
+      return null;
     }
+  }
+
+  /// Junta a resposta da IA ao projeto [base] (JSON): "parts" trocam ou criam telas/Custom Views pelo nome e
+  /// "projectJson" traz só os campos gerais que mudaram (o formato antigo, com o projeto inteiro, também serve).
+  /// Uma parte quebrada fica como estava e vai para [skipped]; sem nada aproveitável lança [AiException].
+  static Map<String, dynamic> mergeAnswer(Map<String, dynamic> r, Map<String, dynamic> base, List<String> skipped) {
+    final j = Map<String, dynamic>.from(jsonDecode(jsonEncode(base)) as Map);
+    final parts = r['parts'] is List ? r['parts'] as List : const [];
+    var used = false;
+    final rawProject = '${r['projectJson'] ?? ''}'.trim();
+    if (rawProject.isNotEmpty || r['projectJson'] is Map) {
+      final d = _decodeLoose(r['projectJson']);
+      if (d == null) {
+        if (parts.isEmpty) throw AiException('A IA não devolveu o projeto num formato válido. Tente de novo ou peça algo menor.');
+        skipped.add('Os campos gerais do projeto vieram com erro e ficaram como estavam.');
+      } else {
+        j.addAll(d);
+        used = true;
+      }
+    }
+    for (final part in parts) {
+      if (part is! Map) continue;
+      var name = '${part['name'] ?? ''}'.trim();
+      final s = _decodeLoose(part['json']);
+      if (s == null) {
+        skipped.add('A parte "$name" veio com erro e ficou como estava.');
+        continue;
+      }
+      if (name.isEmpty) name = '${s['name'] ?? ''}'.trim();
+      if (name.isEmpty) continue;
+      s['name'] = name;
+      bool has(String k) => (j[k] as List? ?? const []).any((x) => x is Map && x['name'] == name);
+      final key = has('customViews') ? 'customViews' : 'screens';
+      final list = List<Object?>.from(j[key] as List? ?? const []);
+      final i = list.indexWhere((x) => x is Map && x['name'] == name);
+      if (i >= 0) {
+        list[i] = s;
+      } else {
+        list.add(s);
+      }
+      j[key] = list;
+      used = true;
+    }
+    if (!used && rawProject.isEmpty && parts.isEmpty) {
+      throw AiException('A IA não devolveu nenhuma mudança. Tente de novo ou peça algo mais direto.');
+    }
+    return j;
+  }
+
+  static AiProposal _finish(Map<String, dynamic> j, Map<String, dynamic> r, AppProject p, AiPermissions perm, List<String> skipped, {List<String> before = const []}) {
     // o que nunca muda
     final old = p.toJson();
     // partes que a IA esqueceu de devolver ficam como estavam (antes sumiam: blocos, Java, recursos…)
@@ -169,7 +359,7 @@ class AiAssistant {
       throw AiException('O projeto devolvido pela IA tem erro: $e');
     }
 
-    final blocked = <String>[];
+    final blocked = <String>[...skipped];
     _enforce(p, q, perm, blocked);
     for (final s in q.screens) {
       _fixIds(s);
@@ -191,7 +381,7 @@ class AiAssistant {
     return AiProposal(
       diagnosis: [...(r['diagnosis'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty)],
       summary: '${r['summary'] ?? ''}'.trim(),
-      changes: [...(r['changes'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty), ...added, ...repaired],
+      changes: [...before, ...(r['changes'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty), ...added, ...repaired],
       project: q,
       diff: [...diff(p, q), if (picsAdded) 'Imagens de exemplo: ${pics.map((x) => x.name).join(', ')}'],
       problems: problems,

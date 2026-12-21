@@ -239,7 +239,7 @@ class SketchwareDiagnosis {
     }
 
     // 5) Avisos do gerador (bloco com escolha inválida, componente que falta...)
-    final probs = CodeGen.problems(p).where((x) => !x.contains('código desativado na importação')).toList();
+    final probs = CodeGen.problems(p).where((x) => !x.contains('código desativado')).toList();
     if (probs.isNotEmpty) {
       issues.add(CompatIssue(CompatLevel.warning, '${probs.length} aviso(s) do gerador de código', probs.take(_maxExamples).toList()));
     }
