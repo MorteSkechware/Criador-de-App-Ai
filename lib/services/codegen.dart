@@ -282,31 +282,54 @@ class CodeGen {
       ..writeln('<manifest xmlns:android="http://schemas.android.com/apk/res/android"')
       ..writeln('    package="${p.packageName}">');
     perms.addAll(p.permissions.where(AppProject.validPermission.hasMatch));
+    // AndroidManifest Manager do Pro: "_application_permissions" traz o atributo pronto (android:name="...")
+    for (final a in attrsFor(p, '_application_permissions')) {
+      final m = RegExp(r'android:name\s*=\s*"([^"]+)"').firstMatch(a);
+      if (m != null) perms.add(m.group(1)!);
+    }
     for (final perm in perms.toList()..sort()) {
       b.writeln('    <uses-permission android:name="$perm" />');
     }
     if (p.manifestTop.trim().isNotEmpty) b.writeln(_indent(p.manifestTop, '    '));
+    final appAttrs = attrsFor(p, '_application_attrs');
+    final appHas = appAttrs.join(' ');
+    final appLines = [
+      if (usesCrashScreen(p) && !appHas.contains('android:name=')) 'android:name=".CriadorApplication"',
+      if (!appHas.contains('android:label=')) 'android:label="@string/app_name"',
+      if (!appHas.contains('android:icon=')) 'android:icon="@mipmap/ic_launcher"',
+      if (!appHas.contains('android:allowBackup=')) 'android:allowBackup="true"',
+      if (!appHas.contains('android:theme=')) 'android:theme="@style/AppTheme"',
+      ...appAttrs.map((x) => x.trim()).where((x) => x.isNotEmpty),
+    ];
     b
       ..writeln('    <application')
-      ..write(usesCrashScreen(p) ? '        android:name=".CriadorApplication"\n' : '')
-      ..writeln('        android:label="@string/app_name"')
-      ..writeln('        android:icon="@mipmap/ic_launcher"')
-      ..writeln('        android:allowBackup="true"')
-      ..writeln('        android:theme="@style/AppTheme">');
+      ..writeln('${appLines.map((x) => '        $x').join('\n')}>');
+    final start = launcherScreen(p);
     for (final s in p.screens) {
+      // atributos da tela no AndroidManifest Manager (classe ou "todas as telas") trocam os padrões, como no Pro
+      final own = [...attrsFor(p, s.activity), ...attrsFor(p, '_apply_for_all_activities')].map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+      final has = own.join(' ');
       final label = s.title.trim().isEmpty ? '@string/app_name' : xmlText(s.title);
-      final extra = '${const ['', ' android:screenOrientation="portrait"', ' android:screenOrientation="landscape"', ''][s.orientation == 2 ? 3 : s.orientation + 1]}'
-          '${const ['', ' android:windowSoftInputMode="stateVisible"', ' android:windowSoftInputMode="stateHidden"'][s.keyboard]}';
-      if (s.name == 'main') {
-        b
-          ..writeln('        <activity android:name=".${s.activity}" android:label="$label"$extra android:exported="true">')
-          ..writeln('            <intent-filter>')
-          ..writeln('                <action android:name="android.intent.action.MAIN" />')
-          ..writeln('                <category android:name="android.intent.category.LAUNCHER" />')
-          ..writeln('            </intent-filter>')
-          ..writeln('        </activity>');
+      final extra = '${has.contains('android:screenOrientation') ? '' : const ['', ' android:screenOrientation="portrait"', ' android:screenOrientation="landscape"', ''][s.orientation == 2 ? 3 : s.orientation + 1]}'
+          '${has.contains('android:windowSoftInputMode') ? '' : const ['', ' android:windowSoftInputMode="stateVisible"', ' android:windowSoftInputMode="stateHidden"'][s.keyboard]}'
+          '${own.map((x) => ' $x').join()}';
+      final labelAttr = has.contains('android:label=') ? '' : ' android:label="$label"';
+      final inner = (p.activityXml[s.activity] ?? '').trim();
+      final main = identical(s, start);
+      final exported = has.contains('android:exported') ? '' : ' android:exported="${main ? 'true' : 'false'}"';
+      if (main || inner.isNotEmpty) {
+        b.writeln('        <activity android:name=".${s.activity}"$labelAttr$extra$exported>');
+        if (main) {
+          b
+            ..writeln('            <intent-filter>')
+            ..writeln('                <action android:name="android.intent.action.MAIN" />')
+            ..writeln('                <category android:name="android.intent.category.LAUNCHER" />')
+            ..writeln('            </intent-filter>');
+        }
+        if (inner.isNotEmpty) b.writeln(_indent(inner, '            '));
+        b.writeln('        </activity>');
       } else {
-        b.writeln('        <activity android:name=".${s.activity}" android:label="$label"$extra android:exported="false" />');
+        b.writeln('        <activity android:name=".${s.activity}"$labelAttr$extra$exported />');
       }
     }
     if (usesCrashScreen(p)) b.writeln('        <activity android:name=".CriadorDebugActivity" android:label="Erro" android:exported="false" />');
@@ -442,6 +465,18 @@ class CodeGen {
     }
   }
 
+  /// Valores do AndroidManifest Manager do Pro com esse nome (classe da Activity ou _application_*).
+  static List<String> attrsFor(AppProject p, String name) => [
+        for (final a in p.manifestAttrs)
+          if (a['name'] == name && (a['value'] ?? '').trim().isNotEmpty) a['value']!,
+      ];
+
+  /// Tela que abre o app (activity_launcher.txt do Pro); sem ela, a main (ou a primeira).
+  static AppScreen launcherScreen(AppProject p) =>
+      p.screens.where((s) => p.launcher.isNotEmpty && s.name == p.launcher).firstOrNull ??
+      p.screens.where((s) => s.name == 'main').firstOrNull ??
+      p.screens.first;
+
   static String _indent(String xml, String pad) =>
       xml.trim().split('\n').map((l) => l.trim().isEmpty ? '' : '$pad${l.trimRight()}').join('\n');
 
@@ -520,6 +555,29 @@ class CodeGen {
 
   static bool fills(AppComponent c) => ((c.type.hasItemLayout && c.type != CompType.spinner) || c.type == CompType.web) && c.height <= 0;
 
+  /// Linear (V) ou Cartão com altura "match": a "página" que ocupa a tela inteira (como o linear1 do Sketchware).
+  static bool fullPage(AppComponent c) => c.height == -1 && (c.type == CompType.linearV || c.type == CompType.card);
+
+  /// Dentro de uma página cheia, estes ocupam o espaço que sobra (lista, web, rolagem automática ou com peso),
+  /// e o que vem depois (ex.: o campo de mensagem do chat) fica colado no fim da tela.
+  static bool growsInPage(AppComponent c) => fills(c) || (c.type == CompType.scrollV && c.height <= 0) || c.weight > 0;
+
+  /// Tem lista, página web ou rolagem lá dentro?
+  static bool _scrollsInside(AppComponent c) =>
+      c.children.any((x) => fills(x) || x.type == CompType.scrollV || x.type == CompType.swipeRefresh || _scrollsInside(x));
+
+  /// Layout de altura "match" (ou com peso) com lista/rolagem dentro: a tela não pode rolar inteira
+  /// (lista dentro de rolagem quebra). É o jeito dos projetos do Sketchware (linear do meio com peso 1).
+  static bool pageWithFill(AppComponent c) =>
+      c.type.isContainer && c.type != CompType.scrollH && (c.height == -1 || c.weight > 0) && _scrollsInside(c);
+
+  /// A tela inteira vira um ScrollView?
+  static bool rootScrolls(AppScreen s, {bool free = false, bool item = false}) =>
+      !item &&
+      (s.rootScroll ||
+          (!free &&
+              !s.components.any((c) => fills(c) || c.type == CompType.scrollV || c.type == CompType.swipeRefresh || pageWithFill(c))));
+
   static String layout(AppProject p, AppScreen s, {bool item = false}) {
     final body = layoutBody(p, s, item: item);
     if (item || !hasDrawer(p, s)) return body;
@@ -553,7 +611,7 @@ class CodeGen {
   static String layoutBody(AppProject p, AppScreen s, {bool item = false}) {
     p.link();
     final free = p.freeLayout;
-    final scroll = !item && (s.rootScroll || (!free && !s.components.any((c) => fills(c) || c.type == CompType.scrollV)));
+    final scroll = rootScrolls(s, free: free, item: item);
     final bgAttr = !item && s.background != 0 ? '\n    android:background="${hex(s.background)}"' : '';
     final b = StringBuffer('<?xml version="1.0" encoding="utf-8"?>\n');
     // atributos app:… (Material/AndroidX) precisam do namespace res-auto
@@ -574,7 +632,8 @@ class CodeGen {
       ..writeln('    android:orientation="vertical"${free ? '>' : ''}');
     if (!free) b.writeln('    android:padding="${item ? 8 : 16}dp">');
     for (final c in s.components) {
-      b.write(_view(c, top: !free && !scroll && !item, images: drawables(p), free: free));
+      // página cheia numa tela que rola: peso 1 (com o fillViewport ocupa a tela toda e ainda rola se crescer)
+      b.write(_view(c, top: !free && !scroll && !item, images: drawables(p), free: free, pageInScroll: scroll && !free && fullPage(c)));
     }
     b.writeln('</LinearLayout>');
     if (scroll) b.writeln('</ScrollView>');
@@ -615,7 +674,7 @@ class CodeGen {
       }.contains(t);
 
   static String _view(AppComponent c,
-      {bool horizontal = false, bool top = false, int depth = 1, Set<String> images = const {}, bool free = false}) {
+      {bool horizontal = false, bool top = false, int depth = 1, Set<String> images = const {}, bool free = false, bool pageInScroll = false}) {
     final pad = '    ' * depth;
     final a = <String>['android:id="@+id/${c.id}"'];
     final gravity = c.gravityXml;
@@ -627,6 +686,10 @@ class CodeGen {
       a.add('android:layout_width="match_parent"');
     }
     String height(String auto) {
+      if (pageInScroll) {
+        a.add('android:layout_weight="1"');
+        return '0dp';
+      }
       if (!horizontal && c.weight > 0) {
         a.add('android:layout_weight="${c.weight}"');
         return '0dp';
@@ -864,8 +927,10 @@ class CodeGen {
       }
       out.writeln('$pad    </LinearLayout>');
     } else {
+      // página cheia presa na tela: a lista/rolagem de dentro ocupa o resto (peso 1), igual à tela
+      final page = top && fullPage(c);
       for (final ch in c.children) {
-        out.write(_view(ch, horizontal: c.type == CompType.linearH, depth: depth + 1, images: images, free: free));
+        out.write(_view(ch, horizontal: c.type == CompType.linearH, top: page, depth: depth + 1, images: images, free: free));
       }
     }
     out.writeln('$pad</$tag>');

@@ -209,6 +209,16 @@ class SketchwareExport {
     if (comps.isNotEmpty) {
       images['data/Injection/androidmanifest/app_components.txt'] = Uint8List.fromList(utf8.encode(comps));
     }
+    if (p.manifestAttrs.isNotEmpty) {
+      images['data/Injection/androidmanifest/attributes.json'] = Uint8List.fromList(utf8.encode(jsonEncode(p.manifestAttrs)));
+    }
+    if (p.activityXml.isNotEmpty) {
+      images['data/Injection/androidmanifest/activities_components.json'] =
+          Uint8List.fromList(utf8.encode(jsonEncode([for (final e in p.activityXml.entries) {'name': e.key, 'value': e.value}])));
+    }
+    if (p.launcher.isNotEmpty) {
+      images['data/Injection/androidmanifest/activity_launcher.txt'] = Uint8List.fromList(utf8.encode(p.launcher));
+    }
     if (p.manifestTop.trim().isNotEmpty) {
       notes.add('O trecho do manifesto "dentro de <manifest>" não tem lugar no Sketchware Pro e ficou de fora.');
     }
@@ -1054,7 +1064,7 @@ class _Chain {
       }
       if (b.op == 'javaOff' && params.isEmpty && b.params.isNotEmpty) params.add('${b.params.first}');
     }
-    final type = isVar ? b.type : (b.op == 'javaOff' ? ' ' : (d?.type ?? b.type));
+    final type = isVar ? b.type : (b.op == 'javaOff' ? ' ' : (b.op == 'asdView' ? 'v' : (d?.type ?? b.type)));
     m.addAll({
       'color': SketchwareExport._signed(isVar ? 0xFFEE7D16 : blockColor(d)),
       'id': '$id',

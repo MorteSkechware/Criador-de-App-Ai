@@ -66,7 +66,7 @@ class BlockView extends StatelessWidget {
       top: top,
       bottom: bottom && t != 'f',
       bottomAt: bottomAt,
-      padding: dense ? const EdgeInsets.fromLTRB(8, 6, 10, 6) : const EdgeInsets.fromLTRB(10, 9, 12, 9),
+      padding: dense ? const EdgeInsets.fromLTRB(8, 5, 10, 5) : const EdgeInsets.fromLTRB(10, 6, 12, 6),
       child: content,
     );
   }
@@ -147,7 +147,8 @@ class BlockView extends StatelessWidget {
           final drag = ReporterDrag(block, i, tok);
           return LongPressDraggable<Object>(
             data: drag,
-            delay: const Duration(milliseconds: 200),
+            delay: proHoldDelay,
+            hapticFeedbackOnStart: false, // só a vibração de 100 ms do Pro, sem o clique extra do Flutter
             dragAnchorStrategy: pointerDragAnchorStrategy,
             onDragStarted: () {
               Storage.instance.grab(); // vibra ao segurar (como no Pro)
@@ -578,7 +579,7 @@ class _PaletteState extends State<BlockPalette> {
       if (!widget.reporter) collectionCategory,
     ];
     if (!cats.contains(_cat)) _cat = cats.first;
-    final defs = [...blockDefs.where((d) => d.category != moreBlocksCategory), ...customBlockDefs.values];
+    final defs = [...blockDefs.where((d) => d.category != moreBlocksCategory && d.op != 'asdView'), ...customBlockDefs.values];
     final coll = Storage.instance.collection;
 
     final q = _search.text.trim().toLowerCase();
@@ -663,7 +664,8 @@ class _PaletteState extends State<BlockPalette> {
       if (widget.docked && !widget.reporter) {
         // segurar e arrastar até a pilha (como no Sketchware)
         piece = LongPressDraggable<Block>(
-          delay: const Duration(milliseconds: 150),
+          delay: proHoldDelay,
+          hapticFeedbackOnStart: false,
           data: b,
           dragAnchorStrategy: pointerDragAnchorStrategy,
           onDragStarted: Storage.instance.grab,

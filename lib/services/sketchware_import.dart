@@ -41,13 +41,17 @@ class SwSource {
   static bool wantedData(String rel) =>
       rel == 'permission' ||
       rel == 'Injection/androidmanifest/app_components.txt' ||
+      rel == 'Injection/androidmanifest/attributes.json' ||
+      rel == 'Injection/androidmanifest/activities_components.json' ||
+      rel == 'Injection/androidmanifest/activity_launcher.txt' ||
       (rel.startsWith('files/java/') && rel.endsWith('.java')) ||
       rel.startsWith('files/assets/') ||
       (rel.startsWith('files/native_libs/') && rel.endsWith('.so')) ||
       rel == 'view_root' ||
       rel == 'library' ||
       rel == 'local_library' ||
-      (rel.startsWith('files/resource/') && (rel.endsWith('.xml') || RegExp(r'\.(png|jpe?g|webp|ttf|otf)$').hasMatch(rel)));
+      (rel.startsWith('files/resource/') && (rel.endsWith('.xml') || RegExp(r'\.(png|jpe?g|webp|ttf|otf)$').hasMatch(rel))) ||
+      RegExp(r'^files/resource/raw/[^/]+\.(mp3|wav|ogg|m4a|aac)$').hasMatch(rel.toLowerCase());
   final String name;
   /// Sons do projeto (resources/sounds): nome do arquivo -> bytes.
   final Map<String, Uint8List> sounds;
@@ -368,7 +372,10 @@ class SketchwareImport {
         final rel = k.substring('files/resource/'.length);
         final base = pth.basenameWithoutExtension(rel).toLowerCase();
         final binary = RegExp(r'\.(png|jpe?g|webp|ttf|otf)$').firstMatch(rel.toLowerCase());
-        if (binary != null) {
+        if (rel.startsWith('raw/') && RegExp(r'\.(mp3|wav|ogg|m4a|aac)$').hasMatch(rel.toLowerCase())) {
+          // sons em res/raw do Pro (Resource Manager) viram sons do projeto
+          if (AppProject.validImage.hasMatch(base) && e.value.length > 8) p.sounds.putIfAbsent(base, () => base64Encode(e.value));
+        } else if (binary != null) {
           // imagens de drawable*/mipmap* viram imagens do projeto; .ttf/.otf de font/ viram fontes (@font/nome)
           if (e.value.length > 8 && e.value.length < 3 * 1024 * 1024) {
             if (binary.group(1)!.startsWith('t') || binary.group(1) == 'otf') {
@@ -389,6 +396,39 @@ class SketchwareImport {
       } else if (k == 'Injection/androidmanifest/app_components.txt') {
         p.manifestApp = utf8.decode(e.value, allowMalformed: true).trim();
         if (p.manifestApp.isNotEmpty) notes.add('Trecho do AndroidManifest (dentro de <application>) importado.');
+      } else if (k == 'Injection/androidmanifest/attributes.json' || k == 'Injection/androidmanifest/activities_components.json') {
+        // AndroidManifest Manager do Pro: atributos das telas/do app e XML dentro de cada <activity>
+        try {
+          final l = jsonDecode(utf8.decode(e.value, allowMalformed: true));
+          if (l is List) {
+            final attrs = k.endsWith('attributes.json');
+            var n = 0;
+            for (final x in l) {
+              if (x is! Map || x['name'] is! String || x['value'] is! String) continue;
+              final name = '${x['name']}'.trim(), value = '${x['value']}';
+              if (name.isEmpty || value.trim().isEmpty) continue;
+              if (attrs) {
+                p.manifestAttrs.add({'name': name, 'value': value});
+              } else {
+                p.activityXml[name] = value;
+              }
+              n++;
+            }
+            if (n > 0) {
+              notes.add(attrs
+                  ? '$n atributo(s) do AndroidManifest Manager importado(s) (telas e app).'
+                  : '$n trecho(s) de XML dentro das telas no manifesto importado(s).');
+            }
+          }
+        } catch (_) {
+          notes.add('Não deu para ler ${k.split('/').last} do AndroidManifest Manager.');
+        }
+      } else if (k == 'Injection/androidmanifest/activity_launcher.txt') {
+        final l = utf8.decode(e.value, allowMalformed: true).trim();
+        if (l.isNotEmpty && !l.contains(' ') && !l.contains('.')) {
+          p.launcher = l;
+          if (l != 'main') notes.add('A tela que abre o app é "$l" (como no Sketchware Pro).');
+        }
       }
     }
     for (final f in drawableFonts) {
@@ -872,12 +912,23 @@ class SketchwareImport {
           c.align = alignOf(nOf(layout, 'gravity'));
           final h = nOf(layout, 'height', -2);
           c.height = h > 0 ? h.toDouble() : (h == -1 && depth > 0 ? -1 : 0);
+          // peso do layout (ex.: o linear do meio do chat que empurra a barra de mensagem para o fim);
+          // antes só os widgets traziam o peso e os layouts ficavam do tamanho do conteúdo
+          final wt = (layout['weight'] as num?)?.toDouble() ?? 0;
+          if (wt > 0 && parent != 'root') {
+            c.weight = wt;
+            if (int.tryParse(c.width) != null) c.width = '';
+          }
           into.add(c);
           if (depth < 30) visit(id, depth + 1, c.children);
           continue;
         }
         if (wrapper && RegExp(r'^[A-Za-z_]\w{0,60}$').hasMatch(id)) {
           s.rootId = id;
+          // o fundo do layout principal vira o fundo da tela (antes se perdia: app escuro ficava branco
+          // e o texto branco do título sumia)
+          final rbg = (layout['backgroundColor'] as num?)?.toInt() ?? 0;
+          if (s.background == 0 && ((rbg & 0xFFFFFFFF) >> 24) != 0) s.background = rbg & 0xFFFFFFFF;
         } else if (type != null) {
           final c = _component(v, type, s, ids);
           final w = (layout['weight'] as num?)?.toDouble() ?? 0;
@@ -1012,7 +1063,8 @@ class SketchwareImport {
     final w = (layout['width'] as num?)?.toInt() ?? -1;
     if (w > 0 && c.weight <= 0) c.width = '${w.clamp(1, 2000)}';
     // no layout livre o padrão é wrap para widgets e match para layouts/listas
-    if (w == -1 && CodeGen.freeWrap(c.type)) c.width = 'match';
+    // match_parent do Sketchware: também nos layouts (dentro de um Linear (H) o padrão do Criador é wrap)
+    if (w == -1 && (CodeGen.freeWrap(c.type) || c.type.isContainer)) c.width = 'match';
     if (w == -2 && !CodeGen.freeWrap(c.type) && !const {CompType.rating, CompType.space, CompType.divider}.contains(c.type)) c.width = 'wrap';
     final bgRes = '${layout['backgroundResource'] ?? ''}'.trim();
     if (bgRes.isNotEmpty && bgRes != 'null' && RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(bgRes)) c.bgImage = bgRes;
@@ -1323,7 +1375,7 @@ class SketchwareImport {
       var op = '${j['opCode']}';
       // Sketchware antigo grava os blocos do menu lateral com espaço no nome
       op = const {'close drawer': 'closeDrawer', 'open drawer': 'openDrawer', 'is drawer open': 'isDrawerOpen'}[op] ?? op;
-      final asd = op == 'addSourceDirectly' ? const {'s': 'asdString', 'd': 'asdNumber', 'b': 'asdBoolean'}['${j['type']}'.trim()] : null;
+      final asd = op == 'addSourceDirectly' ? const {'s': 'asdString', 'd': 'asdNumber', 'b': 'asdBoolean', 'v': 'asdView'}['${j['type']}'.trim()] : null;
       if (op == 'getVar' || op == 'getArg') return Block(op: op, spec: '${j['spec']}', type: '${j['type']}'.trim());
       // texto de recurso: no Sketchware o nome fica no spec do bloco
       if (op == 'getResStr') return Block(op: op, params: ['${j['spec']}'.trim()]);
@@ -1350,7 +1402,7 @@ class SketchwareImport {
         if (hit != null && asd != null) {
           // valor: troca por um valor neutro para a tela continuar compilando
           onOff();
-          return Block(op: asd, params: [const {'asdString': '""', 'asdNumber': '0', 'asdBoolean': 'false'}[asd]!]);
+          return Block(op: asd, params: [const {'asdString': '""', 'asdNumber': '0', 'asdBoolean': 'false', 'asdView': 'null'}[asd]!]);
         }
         if (hit != null) {
           onOff();

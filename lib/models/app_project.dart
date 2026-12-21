@@ -1048,12 +1048,17 @@ class AppProject {
     List<String>? permissions,
     this.manifestTop = '',
     this.manifestApp = '',
+    List<Map<String, String>>? manifestAttrs,
+    Map<String, String>? activityXml,
+    this.launcher = '',
     this.firebaseUrl = '',
     this.firebaseApiKey = '',
     this.firebaseBucket = '',
     List<String>? localLibs,
     Map<String, String>? nativeLibs,
-  }) : localLibs = localLibs ?? [],
+  }) : manifestAttrs = manifestAttrs ?? [],
+       activityXml = activityXml ?? {},
+       localLibs = localLibs ?? [],
        nativeLibs = nativeLibs ?? {},
        customBlocks = customBlocks ?? [],
        fonts = fonts ?? {},
@@ -1178,6 +1183,17 @@ class AppProject {
   /// [manifestTop] dentro de `<manifest>` e [manifestApp] dentro de `<application>`.
   String manifestTop;
   String manifestApp;
+
+  /// AndroidManifest Manager do Sketchware Pro (`data/Injection/androidmanifest/attributes.json`), como lá:
+  /// {name, value}. name = classe da Activity (ex. "MainActivity"), "_apply_for_all_activities",
+  /// "_application_attrs" (atributos do `<application>`) ou "_application_permissions" (`<uses-permission>`).
+  List<Map<String, String>> manifestAttrs;
+
+  /// XML dentro de cada `<activity>` (activities_components.json do Pro): classe da Activity → XML.
+  Map<String, String> activityXml;
+
+  /// Tela que abre primeiro (activity_launcher.txt do Pro). Vazio = main.
+  String launcher;
 
   static final validFont = RegExp(r'^[a-z][a-z0-9_]{0,40}$');
   static final validAsset = RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.\-]*(/[A-Za-z0-9_][A-Za-z0-9_.\-]*)*$');
@@ -1304,6 +1320,12 @@ class AppProject {
       ],
       manifestTop: '${j['manifestTop'] ?? ''}',
       manifestApp: '${j['manifestApp'] ?? ''}',
+      manifestAttrs: [
+        for (final x in (j['manifestAttrs'] as List? ?? const []))
+          if (x is Map && x['name'] is String && x['value'] is String) {'name': '${x['name']}', 'value': '${x['value']}'},
+      ],
+      activityXml: {for (final e in ((j['activityXml'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'},
+      launcher: '${j['launcher'] ?? ''}',
       firebaseUrl: '${j['firebaseUrl'] ?? ''}'.trim(),
       firebaseApiKey: '${j['firebaseApiKey'] ?? ''}'.trim(),
       firebaseBucket: '${j['firebaseBucket'] ?? ''}'.trim(),
@@ -1350,6 +1372,9 @@ class AppProject {
     if (permissions.isNotEmpty) 'permissions': permissions,
     if (manifestTop.trim().isNotEmpty) 'manifestTop': manifestTop,
     if (manifestApp.trim().isNotEmpty) 'manifestApp': manifestApp,
+    if (manifestAttrs.isNotEmpty) 'manifestAttrs': manifestAttrs,
+    if (activityXml.isNotEmpty) 'activityXml': activityXml,
+    if (launcher.isNotEmpty) 'launcher': launcher,
     if (firebaseUrl.isNotEmpty) 'firebaseUrl': firebaseUrl,
     if (firebaseApiKey.isNotEmpty) 'firebaseApiKey': firebaseApiKey,
     if (firebaseBucket.isNotEmpty) 'firebaseBucket': firebaseBucket,

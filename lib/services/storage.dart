@@ -9,6 +9,10 @@ import 'package:path_provider/path_provider.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 
+/// Tempo de segurar para começar a arrastar um widget ou bloco: no Sketchware Pro é metade do long press
+/// do Android (ViewConfiguration.getLongPressTimeout() / 2 = 200 ms), no ViewEditor e no LogicEditor.
+const proHoldDelay = Duration(milliseconds: 200);
+
 /// Projetos salvos no aparelho (um JSON por app).
 class Storage {
   Storage._();

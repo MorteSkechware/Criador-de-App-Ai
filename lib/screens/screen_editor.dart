@@ -514,9 +514,10 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
           ],
         ),
       );
-      return Draggable<Object>(
+      return LongPressDraggable<Object>(
         data: t,
-        affinity: Axis.horizontal, // arrastar para o lado; para cima/baixo rola a lista
+        delay: proHoldDelay, // segurar 200 ms e arrastar, como no Sketchware Pro; mexer antes rola a lista
+        hapticFeedbackOnStart: false,
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: dragChip(context, compIcon(t), _paletteName(t)),
         onDragStarted: Storage.instance.grab, // vibra ao pegar (como no Pro)
@@ -589,14 +590,16 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                 ),
               ),
             for (final w in col)
-              Draggable<Object>(
+              LongPressDraggable<Object>(
                 data: w,
-                affinity: Axis.horizontal,
+                delay: proHoldDelay,
+                hapticFeedbackOnStart: false,
                 dragAnchorStrategy: pointerDragAnchorStrategy,
                 feedback: dragChip(context, compIcon(w.type), w.name),
                 onDragStarted: Storage.instance.grab,
                 child: GestureDetector(
-                  onLongPress: () async {
+                  // segurar agora arrasta (como no Pro); tocar pergunta se quer tirar da coleção
+                  onTap: () async {
                     final del = await showDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(
@@ -3218,7 +3221,11 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
   final _listKey = GlobalKey<ActionListEditorState>();
   final _drag = BlockDragController();
   final _canvasKey = GlobalKey();
-  final _tc = TransformationController();
+  /// Largura máxima de uma linha de blocos na área (dá para arrastar a área para o lado, como no Pro).
+  static const _lineMax = 4000.0;
+
+  /// Zoom inicial menor, para caber mais blocos na tela como no Sketchware Pro (pinça para aumentar).
+  final _tc = TransformationController(Matrix4.diagonal3Values(0.85, 0.85, 1));
 
   void _dragChanged() {
     if (mounted) setState(() {});
@@ -3418,8 +3425,9 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
               Positioned(
                 left: 12,
                 top: 12,
+                // como no Sketchware Pro: cada bloco numa linha só (antes quebrava em 420 e virava várias linhas)
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
+                  constraints: const BoxConstraints(maxWidth: _lineMax),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -3446,7 +3454,7 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
                   left: l.x,
                   top: l.y,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 420),
+                    constraints: const BoxConstraints(maxWidth: _lineMax),
                     child: ActionListEditor(
                       project: widget.project,
                       screen: widget.screen,

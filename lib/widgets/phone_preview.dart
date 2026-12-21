@@ -133,15 +133,18 @@ class _PhonePreviewState extends State<PhonePreview> {
   @override
   Widget build(BuildContext context) {
     _dark = project.darkTheme;
-    final bg = _dark ? const Color(0xFF121212) : Colors.white;
+    // fundo da tela (ex.: app escuro vindo do Sketchware, onde o fundo era do linear1)
+    final bg = screen.background != 0 ? Color(screen.background) : (_dark ? const Color(0xFF121212) : Colors.white);
     _fg = _dark ? Colors.white : const Color(0xFF1C1B1F);
     _primary = Color(project.color);
     final free = project.freeLayout;
-    final fills = (!free && screen.components.any((c) => _fill(c) || c.type == CompType.scrollV)) || screen.components.any(_fullHeight);
+    final fills = (!free && screen.components.any((c) => _fill(c) || c.type == CompType.scrollV || CodeGen.pageWithFill(c))) ||
+        screen.components.any(_fullHeight);
     final top = screen.components;
     final children = [
       for (var i = 0; i < top.length; i++)
-        _target(top, i, expand: fills && (_fill(top[i]) || top[i].type == CompType.scrollV || _fullHeight(top[i]))),
+        _target(top, i,
+            expand: fills && (_fill(top[i]) || top[i].type == CompType.scrollV || _fullHeight(top[i]) || top[i].weight > 0)),
       if (_editable) _endTarget(top, false),
     ];
     final cv = project.isCustomView(screen);
@@ -292,7 +295,7 @@ class _PhonePreviewState extends State<PhonePreview> {
     if (!_editable) {
       // dentro de um Linear (H): igual ao modo de edição. Sem isso, um Card/Linear (V) dentro da linha
       // recebia largura infinita e a prévia quebrava (achado ao montar o "Painel" das Ideias de app).
-      if (horizontal) return c.weight > 0 ? Expanded(flex: c.weight.round().clamp(1, 20), child: child) : Flexible(fit: FlexFit.loose, child: child);
+      if (horizontal) return _rowChild(c, child);
       return expand ? Expanded(child: child) : child;
     }
     final key = _keys.putIfAbsent(c, GlobalKey.new);
@@ -300,6 +303,8 @@ class _PhonePreviewState extends State<PhonePreview> {
         ? child
         : LongPressDraggable<Object>(
             data: c,
+            delay: proHoldDelay, // antes: 500 ms (padrão do Flutter); no Pro é metade do long press
+            hapticFeedbackOnStart: false,
             dragAnchorStrategy: pointerDragAnchorStrategy,
             feedback: dragChip(context, compIcon(c.type), c.id),
             childWhenDragging: Opacity(opacity: 0.3, child: child),
@@ -343,7 +348,7 @@ class _PhonePreviewState extends State<PhonePreview> {
               );
       },
     );
-    if (horizontal) return c.weight > 0 ? Expanded(flex: c.weight.round().clamp(1, 20), child: t) : Flexible(fit: FlexFit.loose, child: t);
+    if (horizontal) return _rowChild(c, t);
     return expand ? Expanded(child: t) : t;
   }
 
@@ -374,6 +379,19 @@ class _PhonePreviewState extends State<PhonePreview> {
   }
 
   /// Layout com altura "match_parent" (Linear(V)/Scroll(V) novos do Sketchware Pro).
+  /// Na linha (Linear H): com peso, ou largura "match" (no Android ocupa o que sobra), estica.
+  static bool _rowGrows(AppComponent c) => c.weight > 0 || c.width.trim() == 'match';
+
+  /// Filho de uma linha. Antes todos eram "flexíveis" e dividiam o espaço com o que tem peso: o título
+  /// do topo (peso 1) ficava com 1/3 da linha e quebrava em duas linhas, e o botão da direita ia para o meio.
+  /// Agora o que tem largura fixa (ou é texto/botão/imagem) fica do próprio tamanho, como no Android.
+  Widget _rowChild(AppComponent c, Widget child) {
+    if (_rowGrows(c)) return Expanded(flex: c.weight > 0 ? c.weight.round().clamp(1, 20) : 1, child: child);
+    final fixed = int.tryParse(c.width.trim()) != null ||
+        const {CompType.text, CompType.button, CompType.materialButton, CompType.image, CompType.circleImage}.contains(c.type);
+    return fixed ? child : Flexible(fit: FlexFit.loose, child: child);
+  }
+
   static bool _fullHeight(AppComponent c) => c.height == -1 && c.type.isContainer;
 
   static bool _fill(AppComponent c) => ((c.type.hasItemLayout && c.type != CompType.spinner) || c.type == CompType.web) && c.height <= 0;
@@ -673,12 +691,16 @@ class _PhonePreviewState extends State<PhonePreview> {
               ? projectImage(widget.project, c.text, fit: BoxFit.contain)
               : Align(
                   widthFactor: 1,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.image_outlined, size: 40, color: fg.withValues(alpha: 0.4)),
-                      Text('ImageView', style: TextStyle(color: fg.withValues(alpha: 0.4), fontSize: 11)),
-                    ],
+                  // imagem pequena (ex.: ícone de 30dp) sem a foto: o aviso encolhe em vez de estourar
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.image_outlined, size: 40, color: fg.withValues(alpha: 0.4)),
+                        Text('ImageView', style: TextStyle(color: fg.withValues(alpha: 0.4), fontSize: 11)),
+                      ],
+                    ),
                   ),
                 ),
         );
@@ -915,8 +937,11 @@ class _PhonePreviewState extends State<PhonePreview> {
           CompType.relative ||
           CompType.swipeRefresh:
         final h = c.type.isRow;
+        // página cheia (altura "match"): a lista/rolagem de dentro ocupa o resto, como no APK
+        final grow = filled && !h && CodeGen.fullPage(c) && c.children.any(CodeGen.growsInPage);
         final kids = [
-          for (var i = 0; i < c.children.length; i++) _target(c.children, i, horizontal: h),
+          for (var i = 0; i < c.children.length; i++)
+            _target(c.children, i, horizontal: h, expand: grow && CodeGen.growsInPage(c.children[i])),
           if (_editable) _endTarget(c.children, h),
         ];
         Widget body = h
@@ -929,7 +954,7 @@ class _PhonePreviewState extends State<PhonePreview> {
                 },
                 children: kids,
               )
-            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: kids);
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: grow ? MainAxisSize.max : MainAxisSize.min, children: kids);
         if (c.type == CompType.scrollV) {
           // altura em dp fica fixa (como no Pro); automática mostra até 260
           body = ConstrainedBox(
@@ -939,7 +964,11 @@ class _PhonePreviewState extends State<PhonePreview> {
             ),
           );
         } else if (c.height > 0) {
-          body = SizedBox(height: c.height, child: body);
+          // altura fixa menor que o conteúdo: corta como o Android, sem a faixa de erro amarela
+          body = SizedBox(
+            height: c.height,
+            child: ClipRect(child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: body)),
+          );
         }
         final card = c.type == CompType.card;
         w = Container(

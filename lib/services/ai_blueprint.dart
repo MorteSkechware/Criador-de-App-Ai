@@ -72,7 +72,9 @@ class AiBlueprint {
     ('2. Estrutura', 'Monte a árvore: só os layouts da tabela guardam "children". Widget comum nunca tem children.'),
     ('3. Tamanhos', 'Na Linear (H) e Scroll (H) a largura vem do conteúdo: para dividir o espaço use weight (nunca width "match"). '
         'Na Linear (V) use weight só se ela tiver altura fixa ou ocupar a tela; dentro de Scroll (V) não use weight nem height -1. '
-        'Scroll dentro de Scroll da mesma direção não pode.'),
+        'Scroll dentro de Scroll da mesma direção não pode. '
+        'Se a tela tem um Linear (V) ou Cartão de fora (a "página"), ele usa height -1 para ocupar a tela inteira; '
+        'uma lista dentro dele fica sem height e ocupa o resto, e o que vem depois (ex.: campo e botão de enviar do chat) fica no fim da tela.'),
     ('4. Ids', 'Ids únicos na tela, minúsculos, começando com letra, sem palavras do Java (new, class, switch, default…).'),
     ('5. Eventos', 'Cada widget só recebe os eventos da tabela. Lógica de lista vai na lista; de botão, no botão.'),
     ('6. Blocos', 'Use só blocos da lista e componentes/variáveis que existem na tela. Lista e posição na ordem do bloco.'),
@@ -100,18 +102,20 @@ ${CompType.values.map(_row).join('\n')}''';
 
   /// Confere o projeto pelo gabarito. Com [fix] (padrão: a chave de Configurações) conserta;
   /// sem, só devolve os avisos. Devolve uma linha por problema.
-  static List<String> apply(AppProject p, {bool? fix}) => validate(p, fix: fix).issues.map((i) => i.note).toList();
+  static List<String> apply(AppProject p, {bool? fix}) => validate(p, fix: fix, ai: true).issues.map((i) => i.note).toList();
 
   /// Confere uma tela (também usada no "Melhorar tela com IA").
   static List<String> applyScreen(AppScreen s, {bool? fix, bool isItem = false}) =>
-      validateScreen(s, fix: fix, isItem: isItem).map((i) => i.note).toList();
+      validateScreen(s, fix: fix, isItem: isItem, ai: true).map((i) => i.note).toList();
 
   /// Relatório do projeto inteiro (o mesmo usado antes da build para travar o que quebra o APK).
-  static ValidationReport validate(AppProject p, {bool? fix}) {
+  /// [ai]: o que a IA acabou de criar (também ajusta a "página" para ocupar a tela inteira).
+  static ValidationReport validate(AppProject p, {bool? fix, bool ai = false}) {
     final doFix = fix ?? autoFix;
     p.link();
     return ValidationReport([
-      for (final s in [...p.screens, ...p.customViews]) ...validateScreen(s, fix: doFix, isItem: p.customViews.contains(s)),
+      for (final s in [...p.screens, ...p.customViews])
+        ...validateScreen(s, fix: doFix, isItem: p.customViews.contains(s), ai: ai && !p.freeLayout),
     ]);
   }
 
@@ -120,7 +124,7 @@ ${CompType.values.map(_row).join('\n')}''';
   static const _fakePrefixes = ['fake_', 'stub_', 'todo_', 'mock_'];
   static final _fakeCode = RegExp(r'^\s*(//\s*)?(todo|fixme|stub|fake|mock)\b|^\s*$', caseSensitive: false);
 
-  static List<ValidationIssue> validateScreen(AppScreen s, {bool? fix, bool isItem = false}) {
+  static List<ValidationIssue> validateScreen(AppScreen s, {bool? fix, bool isItem = false, bool ai = false}) {
     final doFix = fix ?? autoFix;
     final notes = <ValidationIssue>[];
     void note(String code, String id, String m, {bool block = false, bool fixable = true}) => notes.add(ValidationIssue(
@@ -149,8 +153,28 @@ ${CompType.values.map(_row).join('\n')}''';
 
     lift(s.components);
 
+    // etapa 3a (só no que a IA cria): a "página" (único Linear (V)/Cartão de fora) ocupa a tela inteira.
+    // Antes ela ficava do tamanho do conteúdo (sobrava branco embaixo) e a lista do chat ficava com 300dp,
+    // deixando o campo de mensagem no meio da tela em vez de no fim.
+    if (ai && !isItem && !s.rootScroll && s.components.length == 1) {
+      final page = s.components.first;
+      if ((page.type == CompType.linearV || page.type == CompType.card) && page.height == 0 && page.weight <= 0) {
+        note('PAGE_NOT_FULL', page.id, '${page.id} é a página da tela e ficava menor que a tela; agora ocupa a tela inteira.');
+        if (doFix) page.height = -1;
+      }
+      if (CodeGen.fullPage(page) && !page.children.any(CodeGen.growsInPage)) {
+        final list = page.children
+            .where((c) => ((c.type.hasItemLayout && c.type != CompType.spinner) || c.type == CompType.web) && c.height > 0)
+            .firstOrNull;
+        if (list != null) {
+          note('LIST_FIXED_IN_PAGE', list.id, '${list.id} tinha altura fixa (${list.height.round()}dp); agora ocupa o resto da tela.');
+          if (doFix) list.height = 0;
+        }
+      }
+    }
+
     // etapa 3: tamanhos de acordo com o layout de cima
-    final rootScrolls = !isItem && (s.rootScroll || !s.components.any((c) => CodeGen.fills(c) || c.type == CompType.scrollV));
+    final rootScrolls = CodeGen.rootScrolls(s, item: isItem);
     void sizes(List<AppComponent> l, AppComponent? parent, [int depth = 1]) {
       final row = parent != null && parent.type.isRow;
       final inScrollV = parent?.type == CompType.scrollV || (parent == null && rootScrolls);
@@ -184,7 +208,8 @@ ${CompType.values.map(_row).join('\n')}''';
           note('WEIGHT_IN_SCROLL', c.id, '${c.id} tinha peso dentro de Scroll (H); tirado.');
           if (doFix) c.weight = 0;
         }
-        if (c.height == -1 && inScrollV) {
+        // a página cheia no topo de uma tela que rola é permitida (vira peso 1 com fillViewport)
+        if (c.height == -1 && inScrollV && !(parent == null && CodeGen.fullPage(c))) {
           note('MATCH_IN_SCROLL', c.id, '${c.id} com altura "match" dentro de rolagem; agora é automática.');
           if (doFix) c.height = 0;
         }
