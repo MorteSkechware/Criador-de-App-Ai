@@ -51,6 +51,19 @@ http.Client ok() => MockClient((r) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('internet lenta: tenta de novo uma vez antes de mostrar "demorou demais"', () async {
+    var calls = 0;
+    final slowOnce = MockClient((r) async {
+      calls++;
+      if (calls == 1) await Future<void>.delayed(const Duration(milliseconds: 300));
+      return http.Response(jsonEncode(contributors), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+    });
+    final t = await GithubService(client: slowOnce, timeout: const Duration(milliseconds: 100)).contributors();
+    expect(t.error, isNull);
+    expect(t.data, isNotEmpty);
+    expect(calls, 2);
+  });
+
   test('lê colaboradores, commits e builds', () async {
     final gh = GithubService(client: ok());
     final t = await gh.contributors();

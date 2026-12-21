@@ -41,15 +41,21 @@ class _TeamScreenState extends State<TeamScreen> {
     _load();
   }
 
+  /// Um pedido de cada vez, do menor para o maior: antes os quatro iam juntos e, na internet lenta do celular,
+  /// disputavam a banda e até a Equipe (2 KB) passava do tempo, por causa das Builds (400 KB).
   Future<void> _load({bool force = false}) async {
-    final r = await Future.wait([_gh.contributors(force: force), _gh.commits(force: force), _gh.builds(force: force), _gh.latestApk()]);
+    final team = await _gh.contributors(force: force);
     if (!mounted) return;
-    setState(() {
-      _release = r[3] as GhRelease?;
-      _team = r[0] as GhResult<GhContributor>;
-      _commits = r[1] as GhResult<GhCommit>;
-      _builds = r[2] as GhResult<GhBuild>;
-    });
+    setState(() => _team = team);
+    final rel = await _gh.latestApk(force: force);
+    if (!mounted) return;
+    setState(() => _release = rel);
+    final commits = await _gh.commits(force: force);
+    if (!mounted) return;
+    setState(() => _commits = commits);
+    final builds = await _gh.builds(force: force);
+    if (!mounted) return;
+    setState(() => _builds = builds);
   }
 
   Future<void> _open(String url) async {
