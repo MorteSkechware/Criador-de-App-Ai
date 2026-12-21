@@ -1194,7 +1194,7 @@ class _PhonePreviewState extends State<PhonePreview> {
           CompType.collapsingToolbar ||
           CompType.relative ||
           CompType.swipeRefresh:
-        final h = c.type.isRow;
+        final h = c.rowLayout;
         // página cheia (altura "match"): a lista/rolagem de dentro ocupa o resto, como no APK
         final grow = filled && !h && CodeGen.fullPage(c) && c.children.any(CodeGen.growsInPage);
         final kids = [

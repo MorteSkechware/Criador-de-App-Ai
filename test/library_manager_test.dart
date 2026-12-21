@@ -163,4 +163,27 @@ void main() {
     await t.pump();
     expect(identical(movedTo, top), isTrue, reason: 'o RadioButton foi para a tela, fora do Linear');
   });
+
+  test('RadioGroup horizontal (padrão do Pro): XML, prévia em linha e ida e volta no .swb', () {
+    final p = AppProject(id: 'g', name: 'G', packageName: 'com.t.g');
+    final g = AppComponent(id: 'grupo', type: CompType.radioGroup, width: 'match', children: [
+      AppComponent(id: 'r1', type: CompType.radio, text: 'A'),
+      AppComponent(id: 'r2', type: CompType.radio, text: 'B'),
+    ])..customAttrs['android:orientation'] = 'horizontal';
+    p.screens.first.components
+      ..clear()
+      ..add(g);
+    expect(g.rowLayout, isTrue);
+    final xml = CodeGen.layoutBody(p, p.screens.first);
+    expect(xml, contains('<RadioGroup'));
+    expect(RegExp('android:orientation="horizontal"').allMatches(xml).length, 1, reason: xml);
+    final back = SketchwareImport.convert(SketchwareImport.fromSwb(SketchwareExport.export(p).swb, 'x.swb')).project;
+    final g2 = back.screens.first.all.firstWhere((c) => c.type == CompType.radioGroup);
+    expect(g2.rowLayout, isTrue);
+    expect(g2.children.map((c) => c.id), ['r1', 'r2']);
+    // vazio também volta (antes um RadioGroup sem RadioButton sumia ao restaurar)
+    g.children.clear();
+    final back2 = SketchwareImport.convert(SketchwareImport.fromSwb(SketchwareExport.export(p).swb, 'x.swb')).project;
+    expect(back2.screens.first.all.where((c) => c.type == CompType.radioGroup), hasLength(1));
+  });
 }

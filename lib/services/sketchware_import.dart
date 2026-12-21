@@ -946,8 +946,10 @@ class SketchwareImport {
           into.add(c);
           continue;
         }
-        if (box != null && depth < 30 && !wrapper && (hasKids || t == 0)) {
+        if (box != null && depth < 30 && !wrapper && (hasKids || t == 0 || box == CompType.radioGroup)) {
           final c = _component(v, box, s, ids);
+          // RadioGroup do Pro: horizontal por padrão (orientation 0)
+          if (box == CompType.radioGroup && nOf(layout, 'orientation', 1) == 0) c.customAttrs['android:orientation'] = 'horizontal';
           final pd = [for (final k in const ['paddingLeft', 'paddingTop', 'paddingRight', 'paddingBottom']) nOf(layout, k, 8).clamp(0, 500)];
           c.padding = pd.first.clamp(0, 64);
           if (pd.any((x) => x != pd.first)) c.paddingSides = pd;

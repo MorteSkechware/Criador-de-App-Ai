@@ -458,6 +458,9 @@ class AppComponent {
   }
 
   /// Tem parte vertical (top/bottom/center_vertical ou center)?
+  /// Filhos lado a lado: Linear(H), Scroll(H) e RadioGroup horizontal (o padrão do Pro).
+  bool get rowLayout => type.isRow || (type == CompType.radioGroup && customAttrs['android:orientation'] == 'horizontal');
+
   bool get alignHasVertical => align.split('|').any((x) => x == 'top' || x == 'bottom' || x == 'center_vertical' || x == 'center');
 
   /// Padding efetivo de cada lado (esquerda, cima, direita, baixo).

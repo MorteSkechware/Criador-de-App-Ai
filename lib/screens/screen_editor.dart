@@ -396,7 +396,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       width: _proMatchWidth.contains(t) ? 'match' : (t == CompType.space || t == CompType.divider ? '' : 'wrap'),
       align: 'start',
     );
-    // RadioGroup vem vazio, como o IconRadioGroup do Pro: os RadioButton entram e saem um por um
+    // RadioGroup vem vazio e horizontal, como o IconRadioGroup do Pro: os RadioButton entram e saem um por um
+    if (t == CompType.radioGroup) c.customAttrs['android:orientation'] = 'horizontal';
     into.insert(at.clamp(0, into.length), c);
     _selected = c.id;
     await _save();

@@ -724,6 +724,7 @@ class _Screen {
             width: w,
             height: horizontal && h == -1 && t != CompType.divider ? -2 : h,
             orientation: switch (t) {
+              _ when c.rowLayout => 0,
               CompType.linearH || CompType.scrollH => 0,
               CompType.linearV || CompType.divider || CompType.space || CompType.radioGroup || CompType.card => 1,
               _ => -1,
@@ -747,7 +748,7 @@ class _Screen {
           bold: c.bold,
         ), horizontal: horizontal)));
         if (container) {
-          emit(c.children, c.id, horizontal: t.isRow, top: false, parentType: viewType(t));
+          emit(c.children, c.id, horizontal: c.rowLayout, top: false, parentType: viewType(t));
         }
       }
     }

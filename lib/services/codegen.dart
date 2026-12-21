@@ -921,8 +921,8 @@ class CodeGen {
         if (c.type == CompType.relative) {
           a.add('android:gravity="$gravity"');
         } else if (c.type != CompType.scrollV && c.type != CompType.scrollH && c.type != CompType.swipeRefresh) {
-          a.add('android:orientation="${c.type == CompType.linearH ? 'horizontal' : 'vertical'}"');
-          a.add('android:gravity="${c.type == CompType.linearH && !c.alignHasVertical ? 'center_vertical|$gravity' : gravity}"');
+          a.add('android:orientation="${c.rowLayout ? 'horizontal' : 'vertical'}"');
+          a.add('android:gravity="${c.rowLayout && !c.alignHasVertical ? 'center_vertical|$gravity' : gravity}"');
         }
       default:
         a
@@ -1068,7 +1068,7 @@ class CodeGen {
       // página cheia presa na tela: a lista/rolagem de dentro ocupa o resto (peso 1), igual à tela
       final page = top && fullPage(c);
       for (final ch in c.children) {
-        out.write(_view(ch, horizontal: c.type == CompType.linearH, top: page, depth: depth + 1, images: images, free: free));
+        out.write(_view(ch, horizontal: c.rowLayout, top: page, depth: depth + 1, images: images, free: free));
       }
     }
     out.writeln('$pad</$tag>');
