@@ -872,12 +872,23 @@ class SketchwareImport {
           c.align = alignOf(nOf(layout, 'gravity'));
           final h = nOf(layout, 'height', -2);
           c.height = h > 0 ? h.toDouble() : (h == -1 && depth > 0 ? -1 : 0);
+          // peso do layout (ex.: o linear do meio do chat que empurra a barra de mensagem para o fim);
+          // antes só os widgets traziam o peso e os layouts ficavam do tamanho do conteúdo
+          final wt = (layout['weight'] as num?)?.toDouble() ?? 0;
+          if (wt > 0 && parent != 'root') {
+            c.weight = wt;
+            if (int.tryParse(c.width) != null) c.width = '';
+          }
           into.add(c);
           if (depth < 30) visit(id, depth + 1, c.children);
           continue;
         }
         if (wrapper && RegExp(r'^[A-Za-z_]\w{0,60}$').hasMatch(id)) {
           s.rootId = id;
+          // o fundo do layout principal vira o fundo da tela (antes se perdia: app escuro ficava branco
+          // e o texto branco do título sumia)
+          final rbg = (layout['backgroundColor'] as num?)?.toInt() ?? 0;
+          if (s.background == 0 && ((rbg & 0xFFFFFFFF) >> 24) != 0) s.background = rbg & 0xFFFFFFFF;
         } else if (type != null) {
           final c = _component(v, type, s, ids);
           final w = (layout['weight'] as num?)?.toDouble() ?? 0;
@@ -1012,7 +1023,8 @@ class SketchwareImport {
     final w = (layout['width'] as num?)?.toInt() ?? -1;
     if (w > 0 && c.weight <= 0) c.width = '${w.clamp(1, 2000)}';
     // no layout livre o padrão é wrap para widgets e match para layouts/listas
-    if (w == -1 && CodeGen.freeWrap(c.type)) c.width = 'match';
+    // match_parent do Sketchware: também nos layouts (dentro de um Linear (H) o padrão do Criador é wrap)
+    if (w == -1 && (CodeGen.freeWrap(c.type) || c.type.isContainer)) c.width = 'match';
     if (w == -2 && !CodeGen.freeWrap(c.type) && !const {CompType.rating, CompType.space, CompType.divider}.contains(c.type)) c.width = 'wrap';
     final bgRes = '${layout['backgroundResource'] ?? ''}'.trim();
     if (bgRes.isNotEmpty && bgRes != 'null' && RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(bgRes)) c.bgImage = bgRes;

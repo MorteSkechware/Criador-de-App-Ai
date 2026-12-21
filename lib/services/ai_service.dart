@@ -476,18 +476,117 @@ class AiService extends ChangeNotifier {
     return out.toString();
   }
 
-  /// Aceita JSON puro ou dentro de ```json ... ```.
-  static Map<String, dynamic> _json(String text) {
-    var t = text.trim();
-    final fence = RegExp(r'```(?:json)?\s*([\s\S]*?)```').firstMatch(t);
-    if (fence != null) t = fence.group(1)!.trim();
+  /// Aceita JSON puro ou dentro de ```json ... ```, e conserta o que os modelos erram com frequência
+  /// (sobretudo com pesquisa na web, quando o esquema vai só no texto): quebra de linha crua dentro de
+  /// texto (código Java), barra invertida inválida (\d, \s de regex), vírgula sobrando no fim, comentários //.
+  /// Projeto grande de terceiros (.swb) caía sempre em "não veio em JSON válido".
+  static Map<String, dynamic> _json(String text) => parseAiJson(text);
+
+  @visibleForTesting
+  static Map<String, dynamic> parseAiJson(String text) {
+    final t = text.trim().replaceFirst('\uFEFF', '');
+    final tries = <String>[];
+    // blocos ```json``` (o maior primeiro: antes do JSON às vezes vem um exemplo pequeno)
+    final fences = [for (final m in RegExp(r'```(?:json|JSON)?\s*([\s\S]*?)```').allMatches(t)) m.group(1)!.trim()]
+      ..sort((a, b) => b.length.compareTo(a.length));
+    tries.addAll(fences);
     final a = t.indexOf('{'), b = t.lastIndexOf('}');
-    if (a >= 0 && b > a) t = t.substring(a, b + 1);
-    try {
-      return jsonDecode(t) as Map<String, dynamic>;
-    } catch (_) {
-      throw AiException('A resposta não veio em JSON válido. Tente de novo ou use um modelo mais forte.');
+    if (a >= 0 && b > a) tries.add(t.substring(a, b + 1));
+    if (a >= 0) tries.add(t.substring(a)); // resposta cortada não tem o "}" final
+    tries.add(t);
+    var cut = false;
+    for (final c in tries) {
+      for (final fixed in [c, _repairJson(c)]) {
+        try {
+          final v = jsonDecode(fixed);
+          if (v is Map<String, dynamic>) return v;
+        } catch (_) {}
+      }
+      if (_looksCut(c)) cut = true;
     }
+    if (cut) {
+      throw AiException('A resposta da IA veio cortada no meio (o projeto é grande demais para uma resposta só). '
+          'Peça uma tela ou uma coisa de cada vez, ou desligue a pesquisa na web em Configurar IA.');
+    }
+    throw AiException('A resposta não veio em JSON válido. Tente de novo ou use um modelo mais forte.');
+  }
+
+  /// JSON que termina com texto ou chave aberta: a IA parou no meio.
+  static bool _looksCut(String s) {
+    var depth = 0, inStr = false, esc = false;
+    for (var i = 0; i < s.length; i++) {
+      final ch = s[i];
+      if (inStr) {
+        if (esc) {
+          esc = false;
+        } else if (ch == '\\') {
+          esc = true;
+        } else if (ch == '"') {
+          inStr = false;
+        }
+        continue;
+      }
+      if (ch == '"') inStr = true;
+      if (ch == '{' || ch == '[') depth++;
+      if (ch == '}' || ch == ']') depth--;
+    }
+    return s.trimLeft().startsWith('{') && (inStr || depth > 0);
+  }
+
+  /// Conserta texto quase-JSON, sem mexer no que está certo.
+  static String _repairJson(String s) {
+    const valid = '"\\/bfnrtu';
+    final out = StringBuffer();
+    var inStr = false;
+    for (var i = 0; i < s.length; i++) {
+      final ch = s[i];
+      if (inStr) {
+        if (ch == '\\') {
+          final next = i + 1 < s.length ? s[i + 1] : '';
+          if (next.isNotEmpty && valid.contains(next)) {
+            out
+              ..write(ch)
+              ..write(next);
+            i++;
+          } else {
+            out.write('\\\\'); // \d de regex vira \\d
+          }
+        } else if (ch == '"') {
+          inStr = false;
+          out.write(ch);
+        } else if (ch == '\n') {
+          out.write('\\n');
+        } else if (ch == '\r') {
+          out.write('\\r');
+        } else if (ch == '\t') {
+          out.write('\\t');
+        } else if (ch.codeUnitAt(0) < 0x20) {
+          out.write('\\u${ch.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}');
+        } else {
+          out.write(ch);
+        }
+        continue;
+      }
+      if (ch == '"') {
+        inStr = true;
+        out.write(ch);
+      } else if (ch == '/' && i + 1 < s.length && s[i + 1] == '/') {
+        while (i < s.length && s[i] != '\n') {
+          i++; // comentário // fora de texto
+        }
+        out.write('\n');
+      } else if (ch == ',') {
+        var j = i + 1;
+        while (j < s.length && ' \n\r\t'.contains(s[j])) {
+          j++;
+        }
+        if (j < s.length && (s[j] == '}' || s[j] == ']')) continue; // vírgula sobrando
+        out.write(ch);
+      } else {
+        out.write(ch);
+      }
+    }
+    return out.toString();
   }
 
   /// Modelos sem esquema podem esquecer campos: completa com valores vazios.

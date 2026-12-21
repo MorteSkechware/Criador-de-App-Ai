@@ -520,6 +520,29 @@ class CodeGen {
 
   static bool fills(AppComponent c) => ((c.type.hasItemLayout && c.type != CompType.spinner) || c.type == CompType.web) && c.height <= 0;
 
+  /// Linear (V) ou Cartão com altura "match": a "página" que ocupa a tela inteira (como o linear1 do Sketchware).
+  static bool fullPage(AppComponent c) => c.height == -1 && (c.type == CompType.linearV || c.type == CompType.card);
+
+  /// Dentro de uma página cheia, estes ocupam o espaço que sobra (lista, web, rolagem automática ou com peso),
+  /// e o que vem depois (ex.: o campo de mensagem do chat) fica colado no fim da tela.
+  static bool growsInPage(AppComponent c) => fills(c) || (c.type == CompType.scrollV && c.height <= 0) || c.weight > 0;
+
+  /// Tem lista, página web ou rolagem lá dentro?
+  static bool _scrollsInside(AppComponent c) =>
+      c.children.any((x) => fills(x) || x.type == CompType.scrollV || x.type == CompType.swipeRefresh || _scrollsInside(x));
+
+  /// Layout de altura "match" (ou com peso) com lista/rolagem dentro: a tela não pode rolar inteira
+  /// (lista dentro de rolagem quebra). É o jeito dos projetos do Sketchware (linear do meio com peso 1).
+  static bool pageWithFill(AppComponent c) =>
+      c.type.isContainer && c.type != CompType.scrollH && (c.height == -1 || c.weight > 0) && _scrollsInside(c);
+
+  /// A tela inteira vira um ScrollView?
+  static bool rootScrolls(AppScreen s, {bool free = false, bool item = false}) =>
+      !item &&
+      (s.rootScroll ||
+          (!free &&
+              !s.components.any((c) => fills(c) || c.type == CompType.scrollV || c.type == CompType.swipeRefresh || pageWithFill(c))));
+
   static String layout(AppProject p, AppScreen s, {bool item = false}) {
     final body = layoutBody(p, s, item: item);
     if (item || !hasDrawer(p, s)) return body;
@@ -553,7 +576,7 @@ class CodeGen {
   static String layoutBody(AppProject p, AppScreen s, {bool item = false}) {
     p.link();
     final free = p.freeLayout;
-    final scroll = !item && (s.rootScroll || (!free && !s.components.any((c) => fills(c) || c.type == CompType.scrollV)));
+    final scroll = rootScrolls(s, free: free, item: item);
     final bgAttr = !item && s.background != 0 ? '\n    android:background="${hex(s.background)}"' : '';
     final b = StringBuffer('<?xml version="1.0" encoding="utf-8"?>\n');
     // atributos app:… (Material/AndroidX) precisam do namespace res-auto
@@ -574,7 +597,8 @@ class CodeGen {
       ..writeln('    android:orientation="vertical"${free ? '>' : ''}');
     if (!free) b.writeln('    android:padding="${item ? 8 : 16}dp">');
     for (final c in s.components) {
-      b.write(_view(c, top: !free && !scroll && !item, images: drawables(p), free: free));
+      // página cheia numa tela que rola: peso 1 (com o fillViewport ocupa a tela toda e ainda rola se crescer)
+      b.write(_view(c, top: !free && !scroll && !item, images: drawables(p), free: free, pageInScroll: scroll && !free && fullPage(c)));
     }
     b.writeln('</LinearLayout>');
     if (scroll) b.writeln('</ScrollView>');
@@ -615,7 +639,7 @@ class CodeGen {
       }.contains(t);
 
   static String _view(AppComponent c,
-      {bool horizontal = false, bool top = false, int depth = 1, Set<String> images = const {}, bool free = false}) {
+      {bool horizontal = false, bool top = false, int depth = 1, Set<String> images = const {}, bool free = false, bool pageInScroll = false}) {
     final pad = '    ' * depth;
     final a = <String>['android:id="@+id/${c.id}"'];
     final gravity = c.gravityXml;
@@ -627,6 +651,10 @@ class CodeGen {
       a.add('android:layout_width="match_parent"');
     }
     String height(String auto) {
+      if (pageInScroll) {
+        a.add('android:layout_weight="1"');
+        return '0dp';
+      }
       if (!horizontal && c.weight > 0) {
         a.add('android:layout_weight="${c.weight}"');
         return '0dp';
@@ -864,8 +892,10 @@ class CodeGen {
       }
       out.writeln('$pad    </LinearLayout>');
     } else {
+      // página cheia presa na tela: a lista/rolagem de dentro ocupa o resto (peso 1), igual à tela
+      final page = top && fullPage(c);
       for (final ch in c.children) {
-        out.write(_view(ch, horizontal: c.type == CompType.linearH, depth: depth + 1, images: images, free: free));
+        out.write(_view(ch, horizontal: c.type == CompType.linearH, top: page, depth: depth + 1, images: images, free: free));
       }
     }
     out.writeln('$pad</$tag>');
