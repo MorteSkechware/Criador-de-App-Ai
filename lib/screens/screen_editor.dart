@@ -514,9 +514,10 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
           ],
         ),
       );
-      return Draggable<Object>(
+      return LongPressDraggable<Object>(
         data: t,
-        affinity: Axis.horizontal, // arrastar para o lado; para cima/baixo rola a lista
+        delay: proHoldDelay, // segurar 200 ms e arrastar, como no Sketchware Pro; mexer antes rola a lista
+        hapticFeedbackOnStart: false,
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: dragChip(context, compIcon(t), _paletteName(t)),
         onDragStarted: Storage.instance.grab, // vibra ao pegar (como no Pro)
@@ -589,14 +590,16 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                 ),
               ),
             for (final w in col)
-              Draggable<Object>(
+              LongPressDraggable<Object>(
                 data: w,
-                affinity: Axis.horizontal,
+                delay: proHoldDelay,
+                hapticFeedbackOnStart: false,
                 dragAnchorStrategy: pointerDragAnchorStrategy,
                 feedback: dragChip(context, compIcon(w.type), w.name),
                 onDragStarted: Storage.instance.grab,
                 child: GestureDetector(
-                  onLongPress: () async {
+                  // segurar agora arrasta (como no Pro); tocar pergunta se quer tirar da coleção
+                  onTap: () async {
                     final del = await showDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(

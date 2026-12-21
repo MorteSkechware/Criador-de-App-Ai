@@ -61,6 +61,7 @@ void main() {
     await t.ensureVisible(from);
     await t.pumpAndSettle();
     final g = await t.startGesture(t.getCenter(from));
+    await t.pump(const Duration(milliseconds: 300)); // segurar 200 ms, como no Pro
     await g.moveBy(const Offset(30, 0));
     await t.pump();
     await g.moveTo(to);
@@ -125,7 +126,7 @@ void main() {
     expect(find.text('Layouts'), findsOneWidget);
 
     // arrasta o Botão da paleta para a tela: entra e fica selecionado
-    await paletteDrop(t, find.descendant(of: find.byType(Draggable<Object>), matching: find.text('Button')),
+    await paletteDrop(t, find.descendant(of: find.byType(LongPressDraggable<Object>), matching: find.text('Button')),
         t.getCenter(find.byType(PhonePreview)));
     final bar = find.textContaining('  ·  Button');
     expect(bar, findsOneWidget);
@@ -299,8 +300,8 @@ void main() {
         await t.pumpAndSettle();
       }
       final g = await t.startGesture(t.getCenter(from));
-      if (longPress) await t.pump(const Duration(milliseconds: 700));
-      await g.moveBy(const Offset(30, 0)); // para o lado (paleta) / começa o arraste
+      await t.pump(const Duration(milliseconds: 700)); // segurar, como no Pro (paleta e tela)
+      await g.moveBy(const Offset(30, 0)); // começa o arraste
       await t.pump();
       await g.moveTo(to);
       await t.pump();
@@ -318,7 +319,7 @@ void main() {
 
     // arrasta "Campo de texto" da paleta lateral para o topo
     final n = sc.components.length;
-    await drag(find.descendant(of: find.byType(Draggable<Object>), matching: find.text('EditText')),
+    await drag(find.descendant(of: find.byType(LongPressDraggable<Object>), matching: find.text('EditText')),
         t.getRect(targets().first).topCenter + const Offset(0, 2),
         longPress: false);
     expect(sc.components.length, n + 1);
@@ -348,7 +349,7 @@ void main() {
     final n = sc.components.length;
     await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
     await settle(t);
-    Finder pal(String s) => find.descendant(of: find.byType(Draggable<Object>), matching: find.text(s));
+    Finder pal(String s) => find.descendant(of: find.byType(LongPressDraggable<Object>), matching: find.text(s));
     // Linear (H) entra no fim e fica selecionado; o Button tocado depois vai para dentro dele
     Finder tgts() => find.descendant(of: find.byType(PhonePreview), matching: find.byWidgetPredicate((w) => w is DragTarget<Object> && w.key != const ValueKey('screenDrop')));
     final lastBox = t.getRect(tgts().last);
@@ -387,6 +388,34 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('vibra ao SEGURAR (200 ms, parado) um widget da paleta e da tela, como no Pro', (t) async {
+    await big(t);
+    final vib = <int>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('criadorapps/builder'), (c) async {
+      if (c.method == 'vibrate') vib.add((c.arguments as Map)['ms'] as int);
+      return true;
+    });
+    final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Vibra');
+    final sc = p.screens.first;
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    Future<void> hold(Finder f) async {
+      final g = await t.startGesture(t.getCenter(f));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(vib, isEmpty, reason: 'antes de 200 ms ainda não pegou');
+      await t.pump(const Duration(milliseconds: 150));
+      expect(vib, [100], reason: 'vibra parado, sem precisar mexer o dedo');
+      await g.up();
+      await settle(t);
+      vib.clear();
+    }
+
+    await hold(find.descendant(of: find.byType(LongPressDraggable<Object>), matching: find.text('Button')).first);
+    final tela = find.descendant(of: find.byType(PhonePreview), matching: find.byType(LongPressDraggable<Object>));
+    await hold(tela.first);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('criadorapps/builder'), null);
+  });
+
   testWidgets('paleta: criar um widget, coleção e arrastar para a tela', (t) async {
     await big(t);
     final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Colecao');
@@ -400,10 +429,13 @@ void main() {
     await t.tap(find.text('Criar'));
     await settle(t);
     // abriu a aba Coleção com o widget salvo
-    final item = find.descendant(of: find.byType(Draggable<Object>), matching: find.text('Botão azul'));
+    final item = find.descendant(of: find.byType(LongPressDraggable<Object>), matching: find.text('Botão azul'));
     expect(item, findsOneWidget);
-    // tocar não adiciona nada (só arrastar)
+    // tocar não adiciona nada (só arrastar): pergunta se quer tirar da coleção (segurar agora arrasta, como no Pro)
     await t.tap(item);
+    await settle(t);
+    expect(find.text('Remover "Botão azul" da coleção?'), findsOneWidget);
+    await t.tap(find.text('Cancelar'));
     await settle(t);
     expect(sc.components.length, n);
     final tgts = find.descendant(of: find.byType(PhonePreview), matching: find.byWidgetPredicate((w) => w is DragTarget<Object> && w.key != const ValueKey('screenDrop')));

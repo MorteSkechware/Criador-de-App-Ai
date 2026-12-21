@@ -289,7 +289,8 @@ class ActionListEditorState extends State<ActionListEditor> {
       child: LongPressDraggable<StackDrag>(
         data: StackDrag(widget.actions, i),
         // como no Sketchware Pro: metade do tempo de toque longo do Android (~200 ms) e a peça já sai
-        delay: const Duration(milliseconds: 200),
+        delay: proHoldDelay,
+        hapticFeedbackOnStart: false, // só a vibração de 100 ms do Pro, sem o clique extra do Flutter
         dragAnchorStrategy: pointerDragAnchorStrategy,
         onDragStarted: () {
           Storage.instance.grab(); // vibra ao segurar (como no Pro)

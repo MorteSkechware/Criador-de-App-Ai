@@ -303,6 +303,8 @@ class _PhonePreviewState extends State<PhonePreview> {
         ? child
         : LongPressDraggable<Object>(
             data: c,
+            delay: proHoldDelay, // antes: 500 ms (padrão do Flutter); no Pro é metade do long press
+            hapticFeedbackOnStart: false,
             dragAnchorStrategy: pointerDragAnchorStrategy,
             feedback: dragChip(context, compIcon(c.type), c.id),
             childWhenDragging: Opacity(opacity: 0.3, child: child),

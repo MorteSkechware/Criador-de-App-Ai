@@ -201,7 +201,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
         'Salva o projeto a cada mudança. Desligado, use o ícone de salvar no topo das telas do projeto.',
         st.autoSave,
       ),
-      _switch('vibrate', 'Vibração', 'Vibra ao segurar e ao soltar um widget ou um bloco na área de trabalho.', st.vibrate),
+      _switch('vibrate', 'Vibração', 'Vibra ao segurar (100 ms, como no Sketchware Pro) e ao soltar um widget ou um bloco.', st.vibrate),
     ];
     return Scaffold(
       appBar: AppBar(title: Text(widget.system ? 'Sistema' : 'Configurações do app')),
