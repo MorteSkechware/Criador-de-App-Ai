@@ -50,13 +50,13 @@ Se der erro, a tela mostra a mensagem com a linha do problema e a opção **Pedi
 
 ### Assinatura dos seus apps
 
-Os apps que você cria são assinados por uma chave criada no seu aparelho, em **Menu → Configurações → Chave de assinatura**. Lá você vê o SHA-256, faz backup (`.p12`), usa uma chave sua ou cria uma nova.
+Os apps que você cria são assinados por uma chave criada no seu aparelho, em **Menu → Criar chave de assinatura**. Lá você vê o SHA-256, faz backup (`.p12`), usa uma chave sua ou cria uma nova.
 
 > Para atualizar um app já instalado, aumente a **versão** do projeto (ex.: 1.0 (1) → 1.1 (2)) e gere de novo. Guarde o backup da chave: sem ela não dá para atualizar por cima.
 
 ## 5. Usar a IA
 
-1. Em **Menu → Configurar IA**, escolha o provedor e cole a **sua** chave de API. Para o Ollama ou o LM Studio, informe o IP do PC na rede local.
+1. Em **Menu → Configurações → IA**, escolha o provedor e cole a **sua** chave de API. Para o Ollama ou o LM Studio, informe o IP do PC na rede local.
 2. Use **Criar app com IA**, **Gerar blocos com IA** (na área de blocos) ou **Pedir à IA para corrigir** (nos erros de build).
 3. Sempre aparece uma prévia, e nada é aplicado sem você confirmar.
 
