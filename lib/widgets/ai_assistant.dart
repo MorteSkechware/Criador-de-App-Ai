@@ -144,6 +144,9 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         _perm,
         buildLog: _history.isEmpty ? widget.buildLog : null,
         materials: mats,
+        onStatus: (t) {
+          if (mounted) setState(() => _status = t);
+        },
       );
       if (mounted) setState(() => _r = r);
     } catch (e) {
@@ -368,6 +371,19 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.auto_awesome),
               label: Text(_busy ? 'A IA está trabalhando…' : 'Pedir à IA'),
+            ),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              key: const ValueKey('autoFix'),
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                        _error = null;
+                        _chosen.clear();
+                        _r = AiAssistant.autoFixOnly(widget.project, _perm);
+                      }),
+              icon: const Icon(Icons.build_circle_outlined),
+              label: const Text('Consertar sem IA (o que o diagnóstico achou)'),
             ),
             const SizedBox(height: 6),
             Text(

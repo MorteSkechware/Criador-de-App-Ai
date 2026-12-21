@@ -53,7 +53,7 @@ class BlockJava {
 
   void _stmt(StringBuffer out, Block b, int ind) {
     final d = b.def;
-    if (b.op == 'javaOff') throw _Bad('código desativado na importação');
+    if (b.op == 'javaOff') throw _Bad('código desativado');
     if (b.op == 'definedFunc') {
       final f = s.func(b.funcName);
       if (f == null) throw _Bad('More Block "${b.funcName}" não existe nesta tela');

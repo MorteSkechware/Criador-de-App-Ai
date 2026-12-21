@@ -188,7 +188,7 @@ void main() {
     final r = await AiAssistant.ask(p, 'Corrija o erro', AiPermissions(), buildLog: 'MainActivity.java:10: error: cannot find symbol');
     expect(prompts.single, contains('Ajustar o projeto (assistente)'));
     expect(prompts.single, contains('cannot find symbol'));
-    expect(prompts.single, contains('"id": "nome"'));
+    expect(prompts.single, contains('"id":"nome"')); // JSON compacto (metade do tamanho)
     expect(prompts.single, contains('Criar telas novas: SIM'));
     expect(prompts.single, isNot(contains('AAAA'))); // ícone não vai
     expect(r.diff, isNotEmpty);

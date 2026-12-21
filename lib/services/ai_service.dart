@@ -482,7 +482,7 @@ class AiService extends ChangeNotifier {
   /// Projeto grande de terceiros (.swb) caía sempre em "não veio em JSON válido".
   static Map<String, dynamic> _json(String text) => parseAiJson(text);
 
-  @visibleForTesting
+  /// Também usado pelo assistente para ler cada tela devolvida em "parts".
   static Map<String, dynamic> parseAiJson(String text) {
     final t = text.trim().replaceFirst('\uFEFF', '');
     final tries = <String>[];
@@ -818,6 +818,9 @@ Quando o pedido for um app ou uma parte nova (ex.: "crie um dashboard"), faça t
 com conteúdo) e a lógica de cada evento em blocos (navegação: variável kind "intent" + intentSetScreen + startActivity;
 voltar: finishActivity). Nenhum botão novo fica sem lógica. Mantenha o que já funciona e os mesmos ids sempre que possível.
 Nada é aplicado sem o criador revisar e aprovar.
+Blocos "javaOff" são blocos com erro que o Criador DESATIVOU sem apagar: o original está dentro deles ("s1").
+Troque cada um por blocos certos com base no original (mesma intenção: componente/tela/variável que existe),
+sem apagar o resto do projeto; se não der, deixe como está. Trabalhe por cima do projeto, sem quebrar o que funciona.
 ANTES DE MUDAR (sempre): faça um diagnóstico do projeto inteiro: leia TODAS as telas, Custom Views, variáveis, More Blocks
 e os blocos de cada evento (e os "Problemas encontrados" do contexto). Depois de fazer o pedido, reestruture os blocos
 afetados para nada ficar faltando: cada botão/item com a lógica dele, variáveis e listas que os blocos usam criadas,
@@ -832,7 +835,10 @@ Resposta:
 - diagnosis: o que você encontrou ANTES de mudar (problemas, blocos faltando, layout torto), um por item; [] se estava tudo certo.
 - summary: o que você fez, em 1 a 3 frases.
 - changes: lista curta das mudanças (uma por item, ex.: "main: botão salvar ficou maior").
-- projectJson: o projeto INTEIRO, como texto JSON no mesmo formato do contexto, já com as mudanças.
+- parts: SÓ as telas e Custom Views que você mudou ou criou: {"name": nome da tela, "json": a tela INTEIRA como texto JSON,
+  no mesmo formato de um item de "screens"/"customViews" do contexto, já com as mudanças}. Tela que não mudou não entra.
+- projectJson: texto JSON só com os campos GERAIS do projeto que mudaram (customBlocks, javaFiles, resFiles, permissions,
+  useAndroidx, manifestApp…), sem "screens" nem "customViews"; "" se nenhum mudou. O que não vier fica como estava.
   Não mude id, packageName, versionName, versionCode nem icon. Nunca coloque chaves, senhas ou tokens.
 - materials: lista (pode ser vazia) de materiais do aparelho para trazer ao projeto: {"ref": exatamente a ref da lista
   "Materiais achados no aparelho", "as": nome no projeto (imagem/fonte: nome_minusculo; XML: "drawable/nome.xml"; Java: "Nome.java")}.
@@ -1006,6 +1012,7 @@ $_newBlockRules''';
             'summary': _s,
             'diagnosis': _arr(_s),
             'changes': _arr(_s),
+            'parts': _arr(_obj({'name': _s, 'json': _s})),
             'projectJson': _s,
             'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
             'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),

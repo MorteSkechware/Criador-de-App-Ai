@@ -207,7 +207,8 @@ class CodeGen {
       yield a;
       yield* _all(a.then);
       yield* _all(a.otherwise);
-      if (a.block != null) yield* _allBlock(a.block!);
+      // bloco desativado no conserto: o original guardado dentro não conta (nem gera código)
+      if (a.block != null && a.block!.op != 'javaOff') yield* _allBlock(a.block!);
     }
   }
 
@@ -1204,6 +1205,160 @@ class CodeGen {
       }
     }
     return out;
+  }
+
+  /// Conserta sozinho (sem IA) o que o diagnóstico acha e tem conserto certo, como no projeto de terceiros
+  /// que a IA não dava conta: tela de destino errada vai para a parecida, nome de chave inválido é limpo,
+  /// fonte que não veio volta à padrão, Java com nome de arquivo diferente da classe é renomeado e
+  /// ação/bloco que usa componente, variável ou More Block que não existem (ou com campo vazio) fica DESATIVADO,
+  /// com o original guardado dentro (nada se perde; a IA e você trocam por um bloco certo depois).
+  /// Devolve o que fez, uma linha por conserto (vazio = nada a consertar).
+  static List<String> autoFix(AppProject p) {
+    p.link();
+    final done = <String>[];
+    // Java: o arquivo tem de ter o nome da classe
+    for (final e in p.javaFiles.entries.toList()) {
+      final cls = e.key.replaceAll('.java', '');
+      if (RegExp('(class|interface|enum)\\s+$cls\\b').hasMatch(e.value)) continue;
+      final m = RegExp(r'(?:public\s+)?(?:final\s+|abstract\s+)?(?:class|interface|enum)\s+([A-Z][A-Za-z0-9_]*)').firstMatch(e.value);
+      final to = m == null ? null : '${m.group(1)}.java';
+      if (to != null && AppProject.validJavaFile.hasMatch(to) && !p.javaFiles.containsKey(to)) {
+        p.javaFiles
+          ..remove(e.key)
+          ..[to] = e.value;
+        done.add('Java: ${e.key} virou $to (nome igual ao da classe).');
+      }
+    }
+    String norm(String x) {
+      const from = 'áàâãäéèêëíìîïóòôõöúùûüç', to = 'aaaaaeeeeiiiiooooouuuuc';
+      final b = StringBuffer();
+      for (final ch in x.toLowerCase().split('')) {
+        final i = from.indexOf(ch);
+        b.write(i >= 0 ? to[i] : ch);
+      }
+      return b.toString().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    }
+
+    const groups = [
+      {'config', 'configuracao', 'configuracoes', 'ajuste', 'ajustes', 'settings', 'setting', 'opcoes', 'preferencias'},
+      {'perfil', 'profile', 'conta', 'account', 'usuario'},
+      {'inicio', 'home', 'main', 'principal'},
+      {'sobre', 'about', 'info', 'informacoes'},
+      {'login', 'entrar', 'signin', 'acesso'},
+      {'cadastro', 'registro', 'register', 'signup', 'criarconta'},
+      {'chat', 'conversa', 'mensagens', 'messages'},
+      {'historico', 'history', 'historychat'},
+      {'detalhe', 'detalhes', 'detail', 'details'},
+      {'busca', 'pesquisa', 'search', 'procurar'},
+    ];
+    AppScreen? similar(String want, AppScreen from) {
+      final w = norm(want);
+      if (w.isEmpty) return null;
+      final others = p.screens.where((x) => !identical(x, from)).toList();
+      for (final x in others) {
+        final n = norm(x.name), t = norm(x.title);
+        if (n == w || t == w) return x;
+        if (w.length >= 4 && (n.contains(w) || w.contains(n) && n.length >= 4 || t.contains(w))) return x;
+      }
+      for (final g in groups.where((g) => g.contains(w))) {
+        for (final x in others) {
+          if (g.contains(norm(x.name)) || g.contains(norm(x.title))) return x;
+        }
+      }
+      return null;
+    }
+
+    final removable = RegExp(r'não existe|falta escolher|não tem texto|não é uma|não é caixa|bloco vazio');
+    for (final s in p.screens) {
+      String where = '';
+      void fixList(List<AppAction> l, _JavaScreen j) {
+        for (var i = l.length - 1; i >= 0; i--) {
+          final a = l[i];
+          fixList(a.then, j);
+          fixList(a.otherwise, j);
+          if (a.block?.op == 'javaOff') continue; // já desativado: o original guardado fica como está
+          if (a.block != null) {
+            fixList(a.block!.sub1, j);
+            fixList(a.block!.sub2, j);
+          }
+          var w = j.check(a);
+          if (w == null) continue;
+          final label = a.block != null ? 'bloco "${a.block!.render().split('\n').first}"' : '"${a.type.label}"';
+          if (a.type == ActionType.goTo) {
+            final to = similar(a.screen, s);
+            if (to != null) {
+              done.add('${s.name}$where: "Ir para outra tela" ia para "${a.screen}", que não existe; agora vai para "${to.name}".');
+              a.screen = to.name;
+              continue;
+            }
+          }
+          if (const {ActionType.save, ActionType.numSet, ActionType.numAdd}.contains(a.type) && w.startsWith('nome')) {
+            var k = a.key.trim().replaceAll(RegExp(r'[^A-Za-z0-9_]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
+            if (k.isEmpty) k = 'dados';
+            done.add('${s.name}$where: ${a.type.label} com nome "${a.key}" inválido; agora usa "$k".');
+            a.key = k;
+            continue;
+          }
+          final b = a.block;
+          if (b != null) {
+            final font = RegExp(r'fonte "([^"]+)" não está').firstMatch(w);
+            if (font != null) {
+              final f = font.group(1)!;
+              for (var k = 0; k < b.params.length; k++) {
+                if (b.params[k] == f) b.params[k] = 'default_font';
+              }
+              w = j.check(a);
+              done.add('${s.name}$where: a fonte "$f" não está no projeto; o bloco usa a fonte padrão (adicione a fonte em Fontes para voltar).');
+              if (w == null) continue;
+            }
+            if (b.op == 'javaOff') continue; // código desativado na importação: fica para você decidir
+          }
+          if (removable.hasMatch(w) || (b != null && RegExp(r'drawable "[^"]+" não está').hasMatch(w))) {
+            l[i] = AppAction.ofBlock(Block(
+              op: 'javaOff',
+              spec: 'Desativado no conserto ($w): ${label.replaceAll('"', '')}',
+              type: ' ',
+              params: ['// desativado no conserto: $w'],
+              sub1: [a],
+            ));
+            done.add('${s.name}$where: $label desativado, com o original guardado ($w).');
+          }
+        }
+      }
+
+      final j = _JavaScreen(p, s);
+      j._event(const {});
+      where = ' (ao abrir)';
+      fixList(s.onOpen, j);
+      where = ' (botão flutuante)';
+      fixList(s.onFab, j);
+      for (final e in s.activityEvents.entries) {
+        where = ' (${e.key})';
+        j._event(AppScreen.activityEventArgs(e.key), types: const {'title': 's'});
+        fixList(e.value, j);
+      }
+      j._event(const {});
+      for (final c in s.all) {
+        for (final e in c.events.entries) {
+          where = ' → ${c.id}';
+          if (e.key == EventType.bindItem) {
+            if (p.customView(c.itemLayout) == null) continue;
+            fixList(e.value, _JavaScreen(p, p.bindScreen(s, c)).._event(_JavaScreen.argsOf(e.key)));
+            continue;
+          }
+          j._event(_JavaScreen.argsOf(e.key));
+          fixList(e.value, j);
+        }
+      }
+      for (final f in s.funcs) {
+        where = ' (More Block ${f.name})';
+        final (a, ty) = funcArgs(f);
+        j._event(a, types: ty, returns: f.returns);
+        fixList(f.actions, j);
+        j._event(const {});
+      }
+    }
+    return done;
   }
 
   static const _reserved = {'raiz', 'intent', 'class', 'new', 'int', 'double', 'string', 'public', 'private', 'return', 'if', 'else', 'for', 'while', 'this', 'super', 'final', 'static', 'void', 'null', 'true', 'false'};
