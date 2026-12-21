@@ -769,7 +769,7 @@ class CodeGen {
         if (c.background != 0) a.add('android:background="${hex(c.background)}"');
       case CompType.search:
         a
-          ..add('android:layout_height="wrap_content"')
+          ..add('android:layout_height="${height('wrap_content')}"')
           ..add(margin)
           ..add('android:iconifiedByDefault="false"');
         if (c.hint.isNotEmpty) a.add('android:queryHint="${xmlText(c.hint)}"');
@@ -855,21 +855,23 @@ class CodeGen {
         if (c.background != 0) a.add('android:background="${hex(c.background)}"');
       case CompType.progress || CompType.seek:
         a
-          ..add('android:layout_height="wrap_content"')
+          ..add('android:layout_height="${height('wrap_content')}"')
           ..add(margin)
           ..add('android:max="${c.max <= 0 ? 100 : c.max}"')
           ..add('android:progress="${c.value.clamp(0, c.max <= 0 ? 100 : c.max)}"');
         if (c.type == CompType.progress) a.add('style="?android:attr/progressBarStyleHorizontal"');
         if (horizontal && c.weight <= 0) a[1] = 'android:layout_width="120dp"';
+        if (c.background != 0) a.add('android:background="${hex(c.background)}"');
       case CompType.rating:
         final stars = c.max <= 0 || c.max > 10 ? 5 : c.max;
         a
           ..[1] = 'android:layout_width="wrap_content"'
-          ..add('android:layout_height="wrap_content"')
+          ..add('android:layout_height="${height('wrap_content')}"')
           ..add(margin)
           ..add('android:numStars="$stars"')
           ..add('android:stepSize="1"')
           ..add('android:rating="${c.value.clamp(0, stars)}"');
+        if (c.background != 0) a.add('android:background="${hex(c.background)}"');
       case CompType.spinner:
         a
           ..add('android:layout_height="${height('wrap_content')}"')
@@ -2876,6 +2878,8 @@ class _JavaScreen {
         case CompType.adView:
           b.writeln('        com.google.android.gms.ads.MobileAds.initialize(this);');
           b.writeln('        ${c.id}.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());');
+        case CompType.waveSideBar when c.color != 0:
+          b.writeln('        ${c.id}.setTextColor(0x${c.color.toRadixString(16).padLeft(8, '0').toUpperCase()});');
         case CompType.mapView:
           b.writeln('        ${c.id}.onCreate(null);');
           b.writeln('        ${c.id}.onResume();');
