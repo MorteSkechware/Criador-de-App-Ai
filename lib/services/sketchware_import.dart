@@ -1335,7 +1335,7 @@ class SketchwareImport {
       var op = '${j['opCode']}';
       // Sketchware antigo grava os blocos do menu lateral com espaço no nome
       op = const {'close drawer': 'closeDrawer', 'open drawer': 'openDrawer', 'is drawer open': 'isDrawerOpen'}[op] ?? op;
-      final asd = op == 'addSourceDirectly' ? const {'s': 'asdString', 'd': 'asdNumber', 'b': 'asdBoolean'}['${j['type']}'.trim()] : null;
+      final asd = op == 'addSourceDirectly' ? const {'s': 'asdString', 'd': 'asdNumber', 'b': 'asdBoolean', 'v': 'asdView'}['${j['type']}'.trim()] : null;
       if (op == 'getVar' || op == 'getArg') return Block(op: op, spec: '${j['spec']}', type: '${j['type']}'.trim());
       // texto de recurso: no Sketchware o nome fica no spec do bloco
       if (op == 'getResStr') return Block(op: op, params: ['${j['spec']}'.trim()]);
@@ -1362,7 +1362,7 @@ class SketchwareImport {
         if (hit != null && asd != null) {
           // valor: troca por um valor neutro para a tela continuar compilando
           onOff();
-          return Block(op: asd, params: [const {'asdString': '""', 'asdNumber': '0', 'asdBoolean': 'false'}[asd]!]);
+          return Block(op: asd, params: [const {'asdString': '""', 'asdNumber': '0', 'asdBoolean': 'false', 'asdView': 'null'}[asd]!]);
         }
         if (hit != null) {
           onOff();

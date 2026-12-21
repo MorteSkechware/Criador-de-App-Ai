@@ -219,6 +219,9 @@ const blockDefs = <BlockDef>[
   BlockDef('Operadores', 'asdBoolean', 'código direto (lógico) %s.inputOnly', 'b', '({0})'),
   BlockDef('Operadores', 'asdNumber', 'código direto (número) %s.inputOnly', 'd', '({0})'),
   BlockDef('Operadores', 'asdString', 'código direto (texto) %s.inputOnly', 's', '({0})'),
+  // código direto no lugar de um componente (Sketchware Pro, tipo "v": ex. c_txt de um BottomSheet):
+  // aparece só com o nome, como no Sketchware, e não vai para a paleta
+  BlockDef('Operadores', 'asdView', '%s.inputOnly', 's', '{0}'),
   // ---------------- Internet (como o RequestNetwork do Sketchware, sem biblioteca)
   BlockDef('Internet', 'httpRequest', 'internet método %s url %s corpo %s cabeçalhos %s ao responder', 'c',
       '_internet({0}, {1}, {2}, {3}, new _Resposta() {\n@Override\npublic void ok(final String _resposta, final double _codigo, final String _erro) {\n{s1}}\n});'),

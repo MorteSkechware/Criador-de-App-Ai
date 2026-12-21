@@ -1054,7 +1054,7 @@ class _Chain {
       }
       if (b.op == 'javaOff' && params.isEmpty && b.params.isNotEmpty) params.add('${b.params.first}');
     }
-    final type = isVar ? b.type : (b.op == 'javaOff' ? ' ' : (d?.type ?? b.type));
+    final type = isVar ? b.type : (b.op == 'javaOff' ? ' ' : (b.op == 'asdView' ? 'v' : (d?.type ?? b.type)));
     m.addAll({
       'color': SketchwareExport._signed(isVar ? 0xFFEE7D16 : blockColor(d)),
       'id': '$id',

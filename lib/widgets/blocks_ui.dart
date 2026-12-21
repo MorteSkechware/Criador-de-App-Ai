@@ -578,7 +578,7 @@ class _PaletteState extends State<BlockPalette> {
       if (!widget.reporter) collectionCategory,
     ];
     if (!cats.contains(_cat)) _cat = cats.first;
-    final defs = [...blockDefs.where((d) => d.category != moreBlocksCategory), ...customBlockDefs.values];
+    final defs = [...blockDefs.where((d) => d.category != moreBlocksCategory && d.op != 'asdView'), ...customBlockDefs.values];
     final coll = Storage.instance.collection;
 
     final q = _search.text.trim().toLowerCase();

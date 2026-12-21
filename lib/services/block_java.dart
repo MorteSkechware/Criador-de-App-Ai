@@ -190,7 +190,7 @@ class BlockJava {
           return args[v.spec]!; // parâmetro do More Block
         }
         // como no Sketchware Pro (Fx.java): qualquer bloco encaixado numa escolha vira o código dele
-        if (const {'addSourceDirectly', 'asdString', 'asdNumber', 'asdBoolean'}.contains(v.op) && v.params.isNotEmpty && v.params.first is String) {
+        if (const {'addSourceDirectly', 'asdString', 'asdNumber', 'asdBoolean', 'asdView'}.contains(v.op) && v.params.isNotEmpty && v.params.first is String) {
           final code = (v.params.first as String).trim().replaceAll(RegExp(r';+$'), '');
           if (code.isNotEmpty) return code;
         }

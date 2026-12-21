@@ -115,6 +115,36 @@ void main() {
     expect(logic, contains('"opCode":"addSourceDirectly"'));
   });
 
+  test('código direto no lugar do componente (tipo v do Pro) vira só o nome, como no Sketchware', () {
+    Map<String, dynamic> b(String id, String op, List<Object> params, String type, {int next = -1}) => {
+          'color': -1, 'id': id, 'nextBlock': next, 'opCode': op, 'parameters': params,
+          'spec': op == 'setText' ? '%m.textview setText %s' : 'add source directly %s.inputOnly',
+          'subStack1': -1, 'subStack2': -1, 'type': type, 'typeName': '',
+        };
+    final logic = [
+      '@MainActivity.java_onCreate_initializeLogic',
+      jsonEncode(b('1', 'addSourceDirectly', ['final TextView c_txt = new TextView(this);'], ' ', next: 2)),
+      jsonEncode(b('2', 'setText', ['@3', 'oi'], ' ')),
+      jsonEncode(b('3', 'addSourceDirectly', ['c_txt'], 'v')),
+    ].join('\n');
+    final src = SwSource(name: 'x', origin: 'x', texts: {
+      'project': jsonEncode({'my_app_name': 'T', 'my_sc_pkg_name': 'com.teste.asdv'}),
+      'file': '@activity\n${jsonEncode({'fileName': 'main', 'fileType': 0, 'keyboardSetting': 0, 'options': 0, 'orientation': 0, 'theme': -1})}',
+      'view': '@main.xml\n',
+      'logic': logic,
+    });
+    final p = SketchwareImport.convert(src).project;
+    final set = p.screens.first.onOpen[1].block!;
+    final v = set.params.first as Block;
+    expect(v.op, 'asdView');
+    expect(v.def!.spec, '%s.inputOnly', reason: 'sem o texto "adicionar código direto" na frente');
+    final java = '${CodeGen.generate(p)['src/com/teste/asdv/MainActivity.java']}';
+    expect(java, contains('c_txt.setText("oi");'));
+    final back = SketchwareImport.fromSwb(SketchwareExport.export(p).swb, 'a.swb').texts['logic']!;
+    expect(back, contains('"parameters":["c_txt"]'));
+    expect(back, contains('"type":"v"'));
+  });
+
   test('segurar item da lista, onPostCreate e onActivityResult', () {
     final p = AppProject(id: 'l', name: 'L', packageName: 'com.teste.lista');
     final s = p.screens.first;
