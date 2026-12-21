@@ -66,7 +66,7 @@ class BlockView extends StatelessWidget {
       top: top,
       bottom: bottom && t != 'f',
       bottomAt: bottomAt,
-      padding: dense ? const EdgeInsets.fromLTRB(8, 6, 10, 6) : const EdgeInsets.fromLTRB(10, 9, 12, 9),
+      padding: dense ? const EdgeInsets.fromLTRB(8, 5, 10, 5) : const EdgeInsets.fromLTRB(10, 6, 12, 6),
       child: content,
     );
   }

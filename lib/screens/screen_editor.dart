@@ -3218,7 +3218,11 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
   final _listKey = GlobalKey<ActionListEditorState>();
   final _drag = BlockDragController();
   final _canvasKey = GlobalKey();
-  final _tc = TransformationController();
+  /// Largura máxima de uma linha de blocos na área (dá para arrastar a área para o lado, como no Pro).
+  static const _lineMax = 4000.0;
+
+  /// Zoom inicial menor, para caber mais blocos na tela como no Sketchware Pro (pinça para aumentar).
+  final _tc = TransformationController(Matrix4.diagonal3Values(0.85, 0.85, 1));
 
   void _dragChanged() {
     if (mounted) setState(() {});
@@ -3418,8 +3422,9 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
               Positioned(
                 left: 12,
                 top: 12,
+                // como no Sketchware Pro: cada bloco numa linha só (antes quebrava em 420 e virava várias linhas)
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
+                  constraints: const BoxConstraints(maxWidth: _lineMax),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -3446,7 +3451,7 @@ class _EventBlocksPageState extends State<EventBlocksPage> {
                   left: l.x,
                   top: l.y,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 420),
+                    constraints: const BoxConstraints(maxWidth: _lineMax),
                     child: ActionListEditor(
                       project: widget.project,
                       screen: widget.screen,

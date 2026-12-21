@@ -155,12 +155,13 @@ class ActionListEditorState extends State<ActionListEditor> {
     return _slotKeys[i];
   }
 
-  Widget _slotBox(bool on, bool end, {Key? key}) => AnimatedContainer(
+  /// [tight]: na área de blocos os blocos ficam colados, como no Sketchware Pro (a sombra só abre espaço ao arrastar).
+  Widget _slotBox(bool on, bool end, {Key? key, bool tight = false}) => AnimatedContainer(
     key: key,
     duration: const Duration(milliseconds: 120),
-    height: on ? 24 : (end ? 22 : 6),
+    height: on ? 24 : (end ? 22 : (tight ? 0 : 6)),
     width: on ? 160 : (end ? 160 : 120),
-    margin: const EdgeInsets.symmetric(vertical: 1),
+    margin: EdgeInsets.symmetric(vertical: tight && !on && !end ? 0 : 1),
     decoration: on
         ? BoxDecoration(
             color: Colors.black26,
@@ -178,7 +179,7 @@ class ActionListEditorState extends State<ActionListEditor> {
     if (dc != null) {
       final k = _slotKey(i);
       dc.register(k, widget.actions, i);
-      return _slotBox(identical(dc.hover?.key, k), end, key: k);
+      return _slotBox(identical(dc.hover?.key, k), end, key: k, tight: true);
     }
     return DragTarget<Block>(
       onWillAcceptWithDetails: (d) => d.data.def?.isReporter != true,
