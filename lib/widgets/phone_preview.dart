@@ -61,6 +61,15 @@ IconData compIcon(CompType t) => switch (t) {
   CompType.youtube => Icons.smart_display_outlined,
 };
 
+/// Tamanhos de quando a peça sai da paleta (como no Sketchware Pro): largura toda / altura toda.
+const proMatchWidth = {
+  CompType.linearH, CompType.scrollH, CompType.relative, CompType.list, CompType.grid, CompType.progress,
+  CompType.seek, CompType.spinner, CompType.search, CompType.web, CompType.calendarView, CompType.timePicker,
+  CompType.datePicker, CompType.cardView, CompType.collapsingToolbar, CompType.lottie, CompType.patternLock,
+  CompType.waveSideBar, CompType.codeView, CompType.mapView, CompType.youtube,
+};
+const proFullHeight = {CompType.linearV, CompType.scrollV, CompType.web, CompType.calendarView};
+
 /// Etiqueta que segue o dedo enquanto arrasta.
 Widget dragChip(BuildContext context, IconData icon, String label) {
   final cs = Theme.of(context).colorScheme;
@@ -135,6 +144,7 @@ class PhonePreview extends StatefulWidget {
 class _PhonePreviewState extends State<PhonePreview> {
   List<AppComponent>? _hoverList; // onde a linha de "soltar aqui" aparece
   int? _hoverAt;
+  Object? _dragging; // o que está sendo arrastado (a sombra tem o formato dele)
   final _keys = <AppComponent, GlobalKey>{};
 
   AppProject get project => widget.project;
@@ -197,7 +207,10 @@ class _PhonePreviewState extends State<PhonePreview> {
                       child: DragTarget<Object>(
                         key: const ValueKey('screenDrop'),
                         onWillAcceptWithDetails: (d) => _editable && _accepts(d.data, top),
-                        onMove: (_) => _hover(top, top.length),
+                        onMove: (d) {
+                          _dragging = d.data;
+                          _hover(top, top.length);
+                        },
                         onAcceptWithDetails: (d) => _drop(d.data, top, top.length),
                         builder: (_, _, _) => fills
                             ? Padding(
@@ -307,6 +320,7 @@ class _PhonePreviewState extends State<PhonePreview> {
   }
 
   void _hover(List<AppComponent>? l, int? at) {
+    if (l == null) _dragging = null;
     if (identical(l, _hoverList) && at == _hoverAt) return;
     setState(() {
       _hoverList = l;
@@ -318,7 +332,42 @@ class _PhonePreviewState extends State<PhonePreview> {
 
   /// Onde a peça vai entrar: caixa cinza, como o "highlight" do ViewPane do Sketchware Pro.
   static const _hl = Color(0x40000000);
-  Widget _line(bool horizontal) => horizontal ? Container(width: 32, height: 40, color: _hl) : Container(height: 24, color: _hl);
+
+  /// Formato da sombra de "soltar aqui": o da peça arrastada, como o highlight do ViewEditor do Pro
+  /// (peça da tela = o tamanho dela; Linear(H) = largura toda; Linear(V) = alta e estreita; o resto 50x30).
+  Size dropSize() {
+    final d = _dragging;
+    if (d is AppComponent) {
+      final box = _keys[d]?.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize && box.size.height > 0) return Size(box.size.width, box.size.height.clamp(16, 240).toDouble());
+    }
+    var width = '';
+    var height = 0.0;
+    if (d is CompType) {
+      width = proMatchWidth.contains(d) ? 'match' : 'wrap';
+      height = proFullHeight.contains(d) ? -1 : 0;
+    } else if (d is WidgetTemplate) {
+      width = '${d.json['width'] ?? ''}';
+      height = (d.json['height'] as num?)?.toDouble() ?? 0;
+    } else if (d is AppComponent) {
+      width = d.width;
+      height = d.height;
+    }
+    final w = width.trim() == 'match' ? double.infinity : (double.tryParse(width.trim()) ?? 50);
+    final h = height == -1 ? 120.0 : (height > 0 ? height.clamp(16, 240).toDouble() : 30.0);
+    return Size(w, h);
+  }
+
+  Widget _line(bool horizontal) {
+    final s = dropSize();
+    final box = Container(
+      key: const ValueKey('dropShadow'),
+      width: s.width.isFinite ? s.width : (horizontal ? 120 : null),
+      height: s.height,
+      color: _hl,
+    );
+    return horizontal || !s.width.isFinite ? box : Align(alignment: Alignment.centerLeft, child: box);
+  }
 
   /// Componente [i] da lista [list]: alvo (metade de cima/esquerda = antes, de baixo/direita = depois).
   Widget _target(List<AppComponent> list, int i, {bool horizontal = false, bool expand = false}) {
@@ -358,6 +407,7 @@ class _PhonePreviewState extends State<PhonePreview> {
         final box = key.currentContext?.findRenderObject() as RenderBox?;
         if (box == null) return;
         final pos = box.globalToLocal(d.offset);
+        _dragging = d.data;
         final before = horizontal ? pos.dx < box.size.width / 2 : pos.dy < box.size.height / 2;
         _hover(list, before ? i : i + 1);
       },
@@ -395,6 +445,7 @@ class _PhonePreviewState extends State<PhonePreview> {
     return DragTarget<Object>(
       onWillAcceptWithDetails: (d) => _accepts(d.data, list),
       onMove: (d) {
+        _dragging = d.data;
         if (!identical(_hoverList, list) || (_hoverAt ?? -1) > list.length) _hover(list, list.length);
       },
       onLeave: (_) {
@@ -427,6 +478,16 @@ class _PhonePreviewState extends State<PhonePreview> {
   static bool _fullHeight(AppComponent c) => c.height == -1 && c.type.isContainer;
 
   static bool _fill(AppComponent c) => ((c.type.hasItemLayout && c.type != CompType.spinner) || c.type == CompType.web) && c.height <= 0;
+
+  /// ProgressBar/SeekBar/RatingBar com altura e cor de fundo (como no Pro, que mostra as duas para todos).
+  static Widget _barBox(AppComponent c, Widget w) => c.background == 0 && c.height <= 0
+      ? w
+      : Container(
+          height: c.height > 0 ? c.height : null,
+          color: c.background == 0 ? null : Color(c.background),
+          alignment: Alignment.centerLeft,
+          child: w,
+        );
 
   Widget _comp(AppComponent c, bool inRow, {bool filled = false}) {
     final fg = _fg, primary = _primary, dark = _dark;
@@ -856,6 +917,7 @@ class _PhonePreviewState extends State<PhonePreview> {
             backgroundColor: primary.withValues(alpha: 0.2),
           ),
         );
+        w = _barBox(c, w);
       case CompType.seek:
         final v = c.max <= 0 ? 0.0 : (c.value / c.max).clamp(0.0, 1.0);
         w = SizedBox(
@@ -881,6 +943,7 @@ class _PhonePreviewState extends State<PhonePreview> {
             },
           ),
         );
+        w = _barBox(c, w);
       case CompType.spinner:
         final items = c.items.split('\n').where((e) => e.trim().isNotEmpty).toList();
         w = Container(
@@ -905,6 +968,7 @@ class _PhonePreviewState extends State<PhonePreview> {
           mainAxisSize: MainAxisSize.min,
           children: [for (var i = 0; i < stars; i++) Icon(i < c.value ? Icons.star : Icons.star_border, color: primary, size: 30)],
         );
+        w = _barBox(c, w);
       case CompType.grid:
         final items = c.items.split('\n').where((e) => e.trim().isNotEmpty).toList();
         final cols = c.columns.clamp(1, 12);

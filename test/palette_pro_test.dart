@@ -1,6 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:criador_apps_ia/widgets/phone_preview.dart';
 
 import 'package:criador_apps_ia/models/app_project.dart';
 import 'package:criador_apps_ia/services/apk_builder.dart';
@@ -104,5 +107,56 @@ void main() {
     expect(youtubeId('https://youtu.be/aqz-KE-bpKQ'), 'aqz-KE-bpKQ');
     expect(youtubeId('aqz-KE-bpKQ'), 'aqz-KE-bpKQ');
     expect(youtubeId('nada'), '');
+  });
+
+  testWidgets('cada peça da paleta aparece na prévia (editor e app) sem erro e gera código sem problema', (t) async {
+    for (final editable in [true, false]) {
+      for (final type in CompType.values) {
+        if (type == CompType.include) continue;
+        final p = AppProject(id: 'x', name: 'X', packageName: 'com.teste.cada');
+        final c = AppComponent(
+          id: 'peca',
+          type: type,
+          width: proMatchWidth.contains(type) ? 'match' : 'wrap',
+          height: proFullHeight.contains(type) ? -1 : 0,
+          children: type.isContainer ? [AppComponent(id: 'dentro', type: CompType.text, text: 'oi')] : [],
+        );
+        p.screens..clear()..add(AppScreen(name: 'main', title: 'X', components: [c]));
+        await t.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 300,
+                child: PhonePreview(
+                  project: p,
+                  screen: p.screens.first,
+                  onMove: editable ? (_, _, _) {} : null,
+                  onDropNew: editable ? (_, _, _) {} : null,
+                ),
+              ),
+            ),
+          ),
+        ));
+        await t.pump();
+        expect(t.takeException(), isNull, reason: '${type.name} (editor: $editable)');
+        if (!editable) expect(CodeGen.problems(p), isEmpty, reason: type.name);
+      }
+    }
+  });
+
+  test('ProgressBar/SeekBar/RatingBar/SearchView aceitam altura e cor de fundo (como no Pro)', () {
+    final p = AppProject(id: 'b', name: 'B', packageName: 'com.teste.barras');
+    p.screens..clear()..add(AppScreen(name: 'main', title: 'B', components: [
+      AppComponent(id: 'barra', type: CompType.progress, height: 20, background: 0xFFEEEEEE),
+      AppComponent(id: 'desliza', type: CompType.seek, height: 40, background: 0xFF112233),
+      AppComponent(id: 'notas', type: CompType.rating, height: 50, background: 0xFF445566),
+      AppComponent(id: 'busca', type: CompType.search, height: 56),
+    ]));
+    final xml = '${CodeGen.generate(p)['res/layout/main.xml']}';
+    String tag(String id) => RegExp('android:id="@\\+id/$id"[^>]*').firstMatch(xml)!.group(0)!;
+    expect(tag('barra'), allOf(contains('layout_height="20dp"'), contains('android:background="#FFEEEEEE"')));
+    expect(tag('desliza'), allOf(contains('layout_height="40dp"'), contains('android:background="#FF112233"')));
+    expect(tag('notas'), allOf(contains('layout_height="50dp"'), contains('android:background="#FF445566"')));
+    expect(tag('busca'), contains('layout_height="56dp"'));
   });
 }

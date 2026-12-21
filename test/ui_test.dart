@@ -276,6 +276,51 @@ void main() {
     expect(find.text('Gerar APK'), findsOneWidget);
   });
 
+  testWidgets('sombra de soltar tem o formato da peça: Linear(V) alta, Linear(H) larga (como no Pro)', (t) async {
+    await big(t);
+    final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Sombra');
+    final sc = p.screens.first;
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    final preview = find.byType(PhonePreview);
+    final first = find.descendant(
+      of: preview,
+      matching: find.byWidgetPredicate((w) => w is DragTarget<Object> && w.key != const ValueKey('screenDrop')),
+    ).first;
+    final paletteList = t.widget(find.ancestor(of: find.text('Layouts'), matching: find.byType(Scrollable)).first);
+    Future<Size> shadowOf(String palette) async {
+      final from = find.descendant(of: find.byType(LongPressDraggable<Object>), matching: find.text(palette));
+      if (from.evaluate().isEmpty) {
+        await t.scrollUntilVisible(from, palette == 'Button' ? 60 : -60, scrollable: find.byWidget(paletteList));
+        await t.pumpAndSettle();
+      }
+      await t.ensureVisible(from);
+      await t.pumpAndSettle();
+      final g = await t.startGesture(t.getCenter(from));
+      await t.pump(const Duration(milliseconds: 300));
+      await g.moveBy(const Offset(30, 0));
+      await t.pump();
+      final to = t.getRect(first).topCenter + const Offset(0, 2);
+      await g.moveTo(to);
+      await t.pump();
+      await g.moveTo(to + const Offset(0, 1));
+      await t.pump();
+      final size = t.getSize(find.byKey(const ValueKey('dropShadow')));
+      await g.moveTo(const Offset(200, 10)); // solta na barra de cima: não cria nada
+      await t.pump();
+      await g.up();
+      await settle(t);
+      return size;
+    }
+
+    final v = await shadowOf('Linear(V)');
+    expect(v.height, greaterThan(v.width), reason: 'Linear(V): $v');
+    final h = await shadowOf('Linear(H)');
+    expect(h.width, greaterThan(h.height * 3), reason: 'Linear(H): $h');
+    final b = await shadowOf('Button');
+    expect(b, const Size(50, 30));
+  });
+
   testWidgets('arrastar na tela: mover, trazer novo e excluir', (t) async {
     await big(t);
     final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Arrastar');

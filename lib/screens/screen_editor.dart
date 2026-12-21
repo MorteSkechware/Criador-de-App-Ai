@@ -387,15 +387,10 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
 
   /// Tamanhos de quando o widget sai da paleta, iguais aos Icon*.getBean() do Sketchware Pro:
   /// o padrão é wrap_content; estes vêm com largura match_parent...
-  static const _proMatchWidth = {
-    CompType.linearH, CompType.scrollH, CompType.relative, CompType.list, CompType.grid, CompType.progress,
-    CompType.seek, CompType.spinner, CompType.search, CompType.web, CompType.calendarView, CompType.timePicker,
-    CompType.datePicker, CompType.cardView, CompType.collapsingToolbar, CompType.lottie, CompType.patternLock,
-    CompType.waveSideBar, CompType.codeView, CompType.mapView, CompType.youtube,
-  };
+  static const _proMatchWidth = proMatchWidth;
 
-  /// ...e estes com altura match_parent.
-  static const _proFullHeight = {CompType.linearV, CompType.scrollV, CompType.web, CompType.calendarView};
+  /// Linear(V)/Scroll(V), WebView e CalendarView saem com a altura toda (match_parent).
+  static const _proFullHeight = proFullHeight;
 
   /// Sobe (-1) ou desce (+1) o widget dentro do mesmo layout (setinhas do painel, como no Sketchware Pro).
   void _shift(AppComponent c, int delta) {
@@ -841,7 +836,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     String colorName(int v) => v == 0 ? 'padrão' : CodeGen.hex(v);
     final family = _families.where((f) => f.contains(t)).firstOrNull;
     final inLinear = const {CompType.linearH, CompType.linearV}.contains(s.parentOf(c)?.type);
-    final noHeight = const {CompType.divider, CompType.rating, CompType.progress, CompType.seek, CompType.search};
+    final noHeight = const {CompType.divider};
     return [
       (
         Icons.width_normal_outlined,
@@ -1066,7 +1061,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
               ..italic = v.contains('italic');
           },
         ),
-      if (t.hasText)
+      if (t.hasText || t == CompType.waveSideBar)
         (Icons.format_color_text, 'Cor do texto', colorName(c.color), () => _propColor(c, 'Cor do texto', c.color, (v) => c.color = v)),
       if (t.hasText)
         (
@@ -1116,7 +1111,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             if (v != null) c.bgImage = v;
           },
         ),
-      if (!const {CompType.space, CompType.web, CompType.progress, CompType.seek, CompType.rating}.contains(t))
+      if (!const {CompType.space, CompType.web}.contains(t))
         (
           Icons.format_color_fill,
           'Cor de fundo',
@@ -1934,7 +1929,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     'android:scaleType' => Icons.aspect_ratio,
     'android:spinnerMode' => Icons.arrow_drop_down_circle_outlined,
     'android:dividerHeight' => Icons.horizontal_rule,
-    'style' => Icons.linear_scale,
+    'style' => Icons.style_outlined,
     'android:indeterminate' => Icons.autorenew,
     'android:firstDayOfWeek' => Icons.calendar_today_outlined,
     'android:weightSum' => Icons.functions,
