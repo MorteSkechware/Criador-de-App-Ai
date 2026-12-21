@@ -38,6 +38,7 @@ import 'component_editor.dart';
 import 'library_manager_page.dart';
 import 'project_screen.dart' show editAppSettings, ProjectScreen;
 import '../widgets/prop_dialogs.dart';
+import '../widgets/color_picker_pro.dart';
 
 String _baseId(CompType t) => switch (t) {
   CompType.text => 'texto',
@@ -853,7 +854,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   /// Todas as propriedades do componente, na ordem do painel "Básico".
   List<(IconData, String, String, Future<void> Function())> _propTiles(AppComponent c) {
     final t = c.type;
-    String colorName(int v) => v == 0 ? 'padrão' : CodeGen.hex(v);
+    String colorName(int v) => v == 0 ? 'NONE' : (v == proTransparent ? 'TRANSPARENT' : CodeGen.hex(v));
     final family = _families.where((f) => f.contains(t)).firstOrNull;
     final inLinear = const {CompType.linearH, CompType.linearV}.contains(s.parentOf(c)?.type);
     final noHeight = const {CompType.divider};
@@ -2021,52 +2022,10 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     if (r?.value != null) c.textSize = r!.value!;
   }
 
-  static const _colors = [
-    0,
-    0xFFFFFFFF,
-    0xFF000000,
-    0xFF424242,
-    0xFF9E9E9E,
-    0xFF3F51B5,
-    0xFF1E88E5,
-    0xFF00897B,
-    0xFF43A047,
-    0xFFFDD835,
-    0xFFF4511E,
-    0xFFE53935,
-    0xFFD81B60,
-    0xFF8E24AA,
-  ];
 
+  /// Cor de uma propriedade: o seletor de tela inteira igual ao ColorPickerDialog do Sketchware Pro.
   Future<void> _propColor(AppComponent c, String label, int value, void Function(int) apply) async {
-    final r = await showDialog<int>(
-      context: context,
-      builder: (ctx) => PropDialog(
-        title: label,
-        icon: _propIcon,
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar'))],
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final col in _colors)
-              GestureDetector(
-                onTap: () => Navigator.pop(ctx, col),
-                child: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: col == 0 ? null : Color(col),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: col == value ? Colors.orange : Colors.grey, width: col == value ? 3 : 1),
-                  ),
-                  child: col == 0 ? const Icon(Icons.format_color_reset, size: 18) : null,
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
+    final r = await showProColorPicker(context, value: value, project: p);
     if (r != null) apply(r);
   }
 

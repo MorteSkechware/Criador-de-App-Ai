@@ -552,6 +552,29 @@ class _PhonePreviewState extends State<PhonePreview> {
           child: w,
         );
 
+  /// Onde fica um widget mais estreito que o Linear(V) de fora, como no Android:
+  /// o layout_gravity dele manda; sem ele, vale o gravity do layout pai.
+  AlignmentDirectional _place(AppComponent c) {
+    String? h(String g) {
+      final p = g.split('|');
+      if (p.contains('center') || p.contains('center_horizontal')) return 'center';
+      if (p.contains('end') || p.contains('right')) return 'end';
+      if (p.contains('start') || p.contains('left')) return 'start';
+      return null;
+    }
+
+    var side = h(c.layoutGravity);
+    if (side == null) {
+      final parent = screen.parentOf(c);
+      if (parent != null && !parent.rowLayout) side = h(parent.align);
+    }
+    return switch (side) {
+      'center' => AlignmentDirectional.center,
+      'end' => AlignmentDirectional.centerEnd,
+      _ => AlignmentDirectional.centerStart,
+    };
+  }
+
   Widget _comp(AppComponent c, bool inRow, {bool filled = false}) {
     final fg = _fg, primary = _primary, dark = _dark;
     final color = c.color == 0 ? fg : Color(c.color);
@@ -941,6 +964,8 @@ class _PhonePreviewState extends State<PhonePreview> {
         w = Container(
           height: c.height > 0 ? c.height : (has ? null : 90),
           constraints: has ? null : const BoxConstraints(minWidth: 90),
+          // ImageView largo: a imagem fica no meio (scaleType fitCenter do Android)
+          alignment: Alignment.center,
           color: c.background == 0 ? null : Color(c.background),
           child: has
               ? projectImage(widget.project, c.text, fit: BoxFit.contain)
@@ -1199,6 +1224,15 @@ class _PhonePreviewState extends State<PhonePreview> {
         final h = c.rowLayout;
         // página cheia (altura "match"): a lista/rolagem de dentro ocupa o resto, como no APK
         final grow = filled && !h && CodeGen.fullPage(c) && c.children.any(CodeGen.growsInPage);
+        final gp = c.align.split('|');
+        final vPlace = grow
+            ? MainAxisAlignment.start
+            : gp.contains('center') || gp.contains('center_vertical')
+            ? MainAxisAlignment.center
+            : gp.contains('bottom')
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start;
+        final tall = filled || c.height > 0;
         final kids = [
           for (var i = 0; i < c.children.length; i++)
             _target(c.children, i, horizontal: h, expand: grow && CodeGen.growsInPage(c.children[i])),
@@ -1206,7 +1240,12 @@ class _PhonePreviewState extends State<PhonePreview> {
         ];
         Widget body = h
             ? Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+                // gravity top/bottom do Linear(H) (sem parte vertical fica center_vertical, como o XML gerado)
+                crossAxisAlignment: switch (c.align.split('|')) {
+                  final g when g.contains('top') => CrossAxisAlignment.start,
+                  final g when g.contains('bottom') => CrossAxisAlignment.end,
+                  _ => CrossAxisAlignment.center,
+                },
                 mainAxisAlignment: switch (c.alignH) {
                   'center' => MainAxisAlignment.center,
                   'end' => MainAxisAlignment.end,
@@ -1214,7 +1253,13 @@ class _PhonePreviewState extends State<PhonePreview> {
                 },
                 children: kids,
               )
-            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: grow ? MainAxisSize.max : MainAxisSize.min, children: kids);
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                // gravity center/bottom de um Linear(V) com altura (tela toda ou em dp) desce os filhos, como no Android
+                mainAxisAlignment: vPlace,
+                mainAxisSize: grow || (vPlace != MainAxisAlignment.start && tall) ? MainAxisSize.max : MainAxisSize.min,
+                children: kids,
+              );
         if (c.type == CompType.scrollV) {
           // altura em dp fica fixa (como no Pro); automática mostra até 260
           body = ConstrainedBox(
@@ -1285,12 +1330,12 @@ class _PhonePreviewState extends State<PhonePreview> {
         widthFactor: inRow || c.alignH.isEmpty || c.alignH == 'start' ? 1 : null,
         child: w,
       );
-      if (!inRow && (c.alignH.isEmpty || c.alignH == 'start')) w = Align(alignment: AlignmentDirectional.centerStart, child: w);
+      if (!inRow && (c.alignH.isEmpty || c.alignH == 'start')) w = Align(alignment: _place(c), child: w);
     }
     final wd = int.tryParse(c.width);
     if (c.type != CompType.circleImage && wd != null && c.weight <= 0) {
       w = Align(
-        alignment: AlignmentDirectional.centerStart,
+        alignment: inRow ? AlignmentDirectional.centerStart : _place(c),
         widthFactor: inRow ? 1 : null,
         child: SizedBox(width: wd.toDouble(), child: w),
       );
@@ -1303,11 +1348,11 @@ class _PhonePreviewState extends State<PhonePreview> {
                 children: [IntrinsicWidth(child: w)],
               )
             : Align(
-                alignment: AlignmentDirectional.centerStart,
+                alignment: _place(c),
                 child: IntrinsicWidth(child: w),
               );
       } else {
-        w = Align(alignment: AlignmentDirectional.centerStart, child: w);
+        w = Align(alignment: _place(c), child: w);
       }
     }
     if (c.alpha != 1) w = Opacity(opacity: c.alpha.clamp(0, 1).toDouble(), child: w);
@@ -1322,7 +1367,7 @@ class _PhonePreviewState extends State<PhonePreview> {
       );
     }
     if (project.freeLayout && c.width.isEmpty && c.weight <= 0 && !inRow && CodeGen.freeWrap(c.type)) {
-      w = Align(alignment: AlignmentDirectional.centerStart, child: w);
+      w = Align(alignment: _place(c), child: w);
     }
     final m = c.margin >= 0 ? c.margin.toDouble() : (project.freeLayout ? 0.0 : null);
     return Container(
