@@ -78,6 +78,17 @@ String _baseId(CompType t) => switch (t) {
   CompType.datePicker => 'data',
   CompType.calendarView => 'calendario',
   CompType.textInput => 'campo',
+  CompType.cardView => 'cardview',
+  CompType.collapsingToolbar => 'collapsing',
+  CompType.lottie => 'lottie',
+  CompType.patternLock => 'pattern',
+  CompType.waveSideBar => 'wavesidebar',
+  CompType.codeView => 'codeview',
+  CompType.otp => 'otp',
+  CompType.adView => 'adview',
+  CompType.mapView => 'mapview',
+  CompType.signIn => 'signin',
+  CompType.youtube => 'youtube',
   CompType.tabLayout => 'abas',
   CompType.bottomNav => 'navegacao',
   CompType.swipeRefresh => 'atualizar',
@@ -334,6 +345,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
         CompType.toggle => 'Ativar',
         CompType.radio => 'Opção',
         CompType.web => 'https://www.wikipedia.org',
+        CompType.codeView => 'public class Main {\n    // seu código\n}',
+        CompType.youtube => 'https://youtu.be/aqz-KE-bpKQ',
         _ => '',
       },
       items: switch (t) {
@@ -350,7 +363,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
         CompType.rating => 3,
         _ => 0,
       },
-      max: t == CompType.rating ? 5 : 100,
+      max: t == CompType.rating ? 5 : (t == CompType.otp ? 4 : 100),
+      textSize: t == CompType.codeView ? 13 : 16,
       hint: t == CompType.textInput ? 'Nome' : (t.isInput ? 'Digite aqui' : (t == CompType.search ? 'Buscar…' : '')),
       color: t == CompType.button || t == CompType.materialButton ? 0xFFFFFFFF : 0,
       // tamanhos de quando sai da paleta, como no Sketchware Pro (IconLinearVertical etc.):
@@ -376,7 +390,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   static const _proMatchWidth = {
     CompType.linearH, CompType.scrollH, CompType.relative, CompType.list, CompType.grid, CompType.progress,
     CompType.seek, CompType.spinner, CompType.search, CompType.web, CompType.calendarView, CompType.timePicker,
-    CompType.datePicker,
+    CompType.datePicker, CompType.cardView, CompType.collapsingToolbar, CompType.lottie, CompType.patternLock,
+    CompType.waveSideBar, CompType.codeView, CompType.mapView, CompType.youtube,
   };
 
   /// ...e estes com altura match_parent.
@@ -416,7 +431,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
   // mesma ordem e grupos da paleta do Sketchware Pro (Layouts, AndroidX, Widgets, List) + extras do Criador
   static const _paletteGroups = <(String, List<CompType>)>[
     ('Layouts', [CompType.linearH, CompType.linearV, CompType.scrollH, CompType.scrollV, CompType.radioGroup, CompType.relative]),
-    ('AndroidX', [CompType.tabLayout, CompType.bottomNav, CompType.card, CompType.textInput, CompType.swipeRefresh]),
+    ('AndroidX', [CompType.tabLayout, CompType.bottomNav, CompType.collapsingToolbar, CompType.cardView, CompType.textInput, CompType.swipeRefresh]),
     (
       'Widgets',
       [
@@ -440,11 +455,13 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       ],
     ),
     ('List', [CompType.list, CompType.grid, CompType.recycler, CompType.spinner, CompType.viewPager]),
+    ('Library', [CompType.waveSideBar, CompType.patternLock, CompType.codeView, CompType.lottie, CompType.otp]),
+    ('Google', [CompType.adView, CompType.mapView, CompType.signIn, CompType.youtube]),
     ('Date & Time', [CompType.analogClock, CompType.digitalClock, CompType.timePicker, CompType.datePicker, CompType.calendarView]),
-    ('Outros', [CompType.include, CompType.space, CompType.divider]),
+    ('Outros', [CompType.card, CompType.include, CompType.space, CompType.divider]),
   ];
   static final _layouts = [for (final g in _paletteGroups.take(2)) ...g.$2, ..._paletteGroups.last.$2];
-  static final _widgets = [for (final g in _paletteGroups.skip(2).take(2)) ...g.$2];
+  static final _widgets = [for (final g in _paletteGroups.skip(2).take(4)) ...g.$2];
 
   static String _paletteName(CompType t) => switch (t) {
     CompType.linearH => 'Linear(H)',
@@ -466,7 +483,18 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     CompType.divider => 'Divisor',
     CompType.space => 'Espaço',
     CompType.radioGroup => 'RadioGroup',
-    CompType.card => 'CardView',
+    CompType.card => 'Cartão',
+    CompType.cardView => 'CardView',
+    CompType.collapsingToolbar => 'CollapsingToolbar',
+    CompType.lottie => 'LottieAnimation',
+    CompType.patternLock => 'PatternLockView',
+    CompType.waveSideBar => 'WaveSideBar',
+    CompType.codeView => 'CodeView',
+    CompType.otp => 'OTPView',
+    CompType.adView => 'AdView',
+    CompType.mapView => 'MapView',
+    CompType.signIn => 'SignInButton',
+    CompType.youtube => 'YoutubePlayer',
     CompType.grid => 'GridView',
     CompType.rating => 'RatingBar',
     CompType.relative => 'RelativeLayout',
@@ -920,6 +948,25 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
           c.text.isEmpty ? '—' : c.text,
           () => _propText(c, 'Endereço do vídeo (https://… ou caminho)', c.text, _set((v) => c.text = v)),
         ),
+      if (t == CompType.lottie)
+        (
+          Icons.animation,
+          'Animação',
+          c.text.isEmpty ? '—' : c.text,
+          () => _propText(c, 'Animação Lottie (link .json ou arquivo em assets)', c.text, _set((v) => c.text = v)),
+        ),
+      if (t == CompType.youtube)
+        (Icons.smart_display_outlined, 'Vídeo', c.text.isEmpty ? '—' : c.text,
+            () => _propText(c, 'Link ou id do vídeo do YouTube', c.text, _set((v) => c.text = v))),
+      if (t == CompType.adView) ...[
+        (Icons.ad_units_outlined, 'Id do anúncio', c.text.isEmpty ? 'teste' : c.text,
+            () => _propText(c, 'adUnitId (vazio = anúncio de teste)', c.text, _set((v) => c.text = v))),
+        (Icons.aspect_ratio, 'adSize', c.hint.isEmpty ? 'BANNER' : c.hint,
+            () => _propText(c, 'adSize (BANNER, LARGE_BANNER, MEDIUM_RECTANGLE, FULL_BANNER, SMART_BANNER)', c.hint, _set((v) => c.hint = v))),
+      ],
+      if (t == CompType.otp)
+        (Icons.pin_outlined, 'Dígitos', '${c.max <= 0 || c.max > 12 ? 4 : c.max}',
+            () => _propNum(c, 'Quantos dígitos', c.max.toDouble().clamp(1, 12), 4, (v) => c.max = v.round().clamp(1, 12), min: 1, max: 12)),
       if (t.hasSuggestions)
         (
           Icons.manage_search,
@@ -2317,6 +2364,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     EventType.videoError => 'onError',
     EventType.dateChange => 'onDateChange',
     EventType.timeChange => 'onTimeChanged',
+    EventType.patternDone => 'onPatternLockComplete',
+    EventType.letterSelected => 'onLetterSelected',
   };
 
   /// Eventos que aparecem para um widget: o principal sempre, os outros depois de adicionados (botão +).

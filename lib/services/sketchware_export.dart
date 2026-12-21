@@ -401,6 +401,17 @@ class _Screen {
         CompType.recycler => 48,
         CompType.viewPager => 31,
         CompType.include => 0,
+        CompType.cardView => 36,
+        CompType.collapsingToolbar => 37,
+        CompType.patternLock => 34,
+        CompType.waveSideBar => 35,
+        CompType.lottie => 44,
+        CompType.youtube => 45,
+        CompType.otp => 46,
+        CompType.codeView => 47,
+        CompType.signIn => 42,
+        CompType.adView => 17,
+        CompType.mapView => 18,
       };
 
   static const _root = 'linear_raiz';
@@ -943,6 +954,8 @@ class _Screen {
           EventType.videoPrepared => 'onPrepared',
           EventType.videoError => 'onError',
           EventType.dateChange => 'onDateChange',
+          EventType.patternDone => 'onPatternLockComplete',
+          EventType.letterSelected => 'onLetterSelected',
           EventType.timeChange => 'onTimeChanged',
         };
         evLines.add(jsonEncode({'eventName': name, 'eventType': drawer ? 4 : 1, 'targetId': id, 'targetType': viewType(c.type)}));

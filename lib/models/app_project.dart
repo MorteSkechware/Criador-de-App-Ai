@@ -47,7 +47,22 @@ enum CompType {
   datePicker('Escolher data', 'DatePicker'),
   calendarView('Calendário', 'CalendarView'),
   // Reaproveita uma Custom View dentro da tela (<include>): cada cópia tem os seus próprios widgets nos blocos
-  include('Incluir layout (include)', 'View');
+  include('Incluir layout (include)', 'View'),
+  // resto da paleta do Sketchware Pro
+  cardView('CardView', 'CardView'),
+  collapsingToolbar('CollapsingToolbar', 'CollapsingToolbarLayout'),
+  // grupo Library do Pro. PatternLock e WaveSideBar são classes que o Criador escreve no app (sem biblioteca);
+  // CodeView e OTPView viram widgets do Android; Lottie precisa da biblioteca (compilar na nuvem)
+  lottie('Animação Lottie', 'LottieAnimationView'),
+  patternLock('Desenho de senha (PatternLock)', 'PatternLockView'),
+  waveSideBar('Barra de letras (WaveSideBar)', 'WaveSideBar'),
+  codeView('Código (CodeView)', 'TextView'),
+  otp('Código OTP', 'EditText'),
+  // grupo Google do Pro (bibliotecas do Google: compilar na nuvem)
+  adView('Anúncio (AdView)', 'AdView'),
+  mapView('Mapa (MapView)', 'MapView'),
+  signIn('Entrar com Google', 'SignInButton'),
+  youtube('YouTube', 'YouTubePlayerView');
 
   const CompType(this.label, this.androidClass);
   final String label;
@@ -63,7 +78,22 @@ enum CompType {
     CompType.swipeRefresh,
     CompType.recycler,
     CompType.viewPager,
+    CompType.cardView,
+    CompType.collapsingToolbar,
   }.contains(this);
+
+  /// Biblioteca do catálogo (LibraryCatalog) que o componente precisa: só compila na nuvem.
+  String? get libModule => switch (this) {
+    CompType.lottie => 'lottie',
+    CompType.youtube => 'youtube',
+    CompType.mapView => 'maps',
+    CompType.signIn => 'gauth',
+    CompType.adView => 'admob',
+    _ => null,
+  };
+
+  /// Classe Java que o Criador escreve dentro do app (no pacote do app).
+  bool get ownClass => this == CompType.patternLock || this == CompType.waveSideBar;
 
   /// Classe Java do campo na Activity (o Campo Material é o EditText de dentro).
   String get javaClass => switch (this) {
@@ -73,6 +103,15 @@ enum CompType {
     CompType.swipeRefresh => 'androidx.swiperefreshlayout.widget.SwipeRefreshLayout',
     CompType.recycler => 'androidx.recyclerview.widget.RecyclerView',
     CompType.viewPager => 'androidx.viewpager.widget.ViewPager',
+    CompType.cardView => 'androidx.cardview.widget.CardView',
+    CompType.collapsingToolbar => 'com.google.android.material.appbar.CollapsingToolbarLayout',
+    CompType.lottie => 'com.airbnb.lottie.LottieAnimationView',
+    CompType.patternLock => 'criador.widget.PatternLockView',
+    CompType.waveSideBar => 'criador.widget.WaveSideBar',
+    CompType.adView => 'com.google.android.gms.ads.AdView',
+    CompType.mapView => 'com.google.android.gms.maps.MapView',
+    CompType.signIn => 'com.google.android.gms.common.SignInButton',
+    CompType.youtube => 'com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView',
     _ => androidClass,
   };
 
@@ -84,7 +123,11 @@ enum CompType {
     CompType.materialButton ||
     CompType.circleImage => [EventType.click, EventType.longClick],
     // layouts também recebem toque (muito usado no Sketchware para "botões" feitos de LinearLayout)
-    CompType.linearH || CompType.linearV || CompType.card || CompType.relative || CompType.include => [EventType.click, EventType.longClick],
+    CompType.linearH || CompType.linearV || CompType.card || CompType.cardView || CompType.relative || CompType.include || CompType.signIn =>
+      [EventType.click, EventType.longClick],
+    CompType.otp => [EventType.textChange],
+    CompType.patternLock => [EventType.patternDone],
+    CompType.waveSideBar => [EventType.letterSelected],
     CompType.input || CompType.textInput || CompType.autoComplete || CompType.multiAutoComplete => [EventType.textChange],
     CompType.search => [EventType.querySubmit, EventType.queryChange],
     CompType.video => [EventType.videoEnd, EventType.videoPrepared, EventType.videoError],
@@ -114,6 +157,7 @@ enum CompType {
     CompType.multiAutoComplete,
     CompType.materialButton,
     CompType.textInput,
+    CompType.codeView,
   }.contains(this);
 
   /// Campo de digitar (EditText e os com sugestões).
@@ -132,7 +176,9 @@ enum CompType {
       this == CompType.radioGroup ||
       this == CompType.card ||
       this == CompType.relative ||
-      this == CompType.swipeRefresh;
+      this == CompType.swipeRefresh ||
+      this == CompType.cardView ||
+      this == CompType.collapsingToolbar;
 
   /// Lista com itens (ListView ou GridView).
   bool get isList => this == CompType.list || this == CompType.grid;
@@ -171,7 +217,9 @@ enum EventType {
   videoPrepared('Ao ficar pronto o vídeo'),
   videoError('Ao dar erro no vídeo'),
   dateChange('Ao mudar a data'),
-  timeChange('Ao mudar a hora');
+  timeChange('Ao mudar a hora'),
+  patternDone('Ao terminar o desenho'),
+  letterSelected('Ao escolher uma letra');
 
   const EventType(this.label);
   final String label;
