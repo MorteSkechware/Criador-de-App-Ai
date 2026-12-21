@@ -10,7 +10,7 @@ O Criador é gratuito. A IA usa a **sua própria chave** do provedor que você e
 Ela fica guardada no armazenamento seguro do aparelho e só é enviada ao provedor que você escolheu.
 
 ### O APK que eu gero é assinado pelo Flutter?
-Não. O Flutter só é usado para construir o próprio Criador. Os apps que você cria são assinados **pelo Criador, no celular**, com a sua chave (Menu → Configurações → Chave de assinatura).
+Não. O Flutter só é usado para construir o próprio Criador. Os apps que você cria são assinados **pelo Criador, no celular**, com a sua chave (Menu → Criar chave de assinatura).
 
 ### Por que o Android pede para desinstalar antes de atualizar?
 Porque a assinatura mudou. Para os seus apps, use sempre a mesma chave (faça backup em `.p12`) e aumente a versão. Para o próprio Criador, as versões oficiais usam uma chave fixa e instalam por cima. Só versões muito antigas pedem para desinstalar uma vez.

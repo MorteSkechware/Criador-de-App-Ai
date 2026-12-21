@@ -34,7 +34,7 @@ import 'package:criador_apps_ia/screens/local_libs_page.dart';
 import 'package:criador_apps_ia/services/local_libs.dart';
 import 'package:criador_apps_ia/services/github_service.dart';
 
-const fonts = '/opt/flutter/bin/cache/artifacts/material_fonts';
+final fonts = '${Platform.environment['FLUTTER_ROOT'] ?? '/opt/flutter'}/bin/cache/artifacts/material_fonts';
 
 Future<void> font(String family, List<String> files) async {
   final l = FontLoader(family);

@@ -48,3 +48,8 @@ app.*.map.json
 .widget_preview/
 
 *.hprof
+
+# chaves de assinatura (nunca no repositório)
+*.jks
+*.keystore
+key.properties

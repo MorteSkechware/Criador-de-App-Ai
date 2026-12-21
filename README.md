@@ -25,7 +25,9 @@
 - **APK no aparelho:** aapt2 → ECJ (Java) → D8 (dex) → apksig (assinatura), tudo offline no celular.
 - **Compatível com o Sketchware / Sketchware Pro:** importa `.swb` e as pastas do app, com um diagnóstico do que vai funcionar antes de importar, e exporta de volta para o Sketchware.
 - **IA monta o app inteiro:** a tela principal, as telas que os botões abrem e os blocos de cada uma (eventos e navegação por Intent).
-- **Menu lateral, Firebase e Spinner personalizado:** Drawer, Firebase Auth e Realtime Database (sem biblioteca, pela API REST) e Spinner com Custom View, igual ao Sketchware Pro.
+- **Gerenciador de bibliotecas (como o Library Manager do Pro):** AppCompat, Material 3, Firebase (Auth e Realtime Database), AdMob e Google Maps num lugar só. Cada tela pode ter StatusBar, Toolbar, Drawer e FAB, com a prévia animada igual à do Pro.
+- **Paleta completa do Pro:** CardView, CollapsingToolbar, Lottie, PatternLock, WaveSideBar, CodeView, OTP, AdView, MapView, CircleImageView, RadioGroup e mais. Seletor de cor de tela inteira (grupos, colors.xml, Nova cor) e coleção de blocos, como no Pro.
+- **Ferramentas extras:** Oficina de APK (manifesto, DEX, assinaturas e reassinar), Analisar pacote (ZIP/APK), Dividir e juntar arquivos e Laboratório de API (testar APIs e gerar servidor Node.js).
 - **Exportar blocos:** os blocos que você ou a IA criam em "Meus blocos" vão direto para a pasta do Sketchware Pro (`.sketchware/resources/block/My Block`) ou viram um arquivo `.json` para compartilhar.
 - **Assistente de IA:** funciona com Claude, ChatGPT, Gemini, DeepSeek, Groq, OpenRouter ou Ollama/LM Studio, usando a sua própria chave. Ele cria apps a partir de uma descrição, corrige erros e monta blocos. Nada é aplicado sem você revisar.
 - **Recursos do projeto:** fontes, assets, imagens, sons, classes Java extras, permissões e AndroidManifest.
@@ -36,11 +38,11 @@
 São duas assinaturas diferentes:
 
 - **Apps que você cria no Criador:** quem assina é o próprio Criador, no celular, com uma chave só sua criada no aparelho (apksig). O Flutter não participa disso.
-- **O APK do Criador:** é feito pelo Flutter no GitHub Actions e, por enquanto, sai assinado com a chave de debug.
+- **O APK do Criador:** é feito pelo Flutter no GitHub Actions e, desde 21/12/2026, sai assinado com uma chave fixa guardada nos segredos do repositório (`CRIADOR_KEYSTORE_BASE64` e `CRIADOR_KEY_PASSWORD`). Por isso as versões novas instalam por cima. Quem tinha uma versão anterior precisa desinstalar uma única vez. Em forks, sem esses segredos, a build usa a chave de debug.
 
 ### Como testar a assinatura no Criador
 
-1. **Veja a chave:** menu (☰) → Configurações → **Chave de assinatura**. Lá aparecem o dono, a validade e o SHA-256 do certificado. Se ainda não houver chave, ela é criada no primeiro APK.
+1. **Veja a chave:** menu (☰) → **Criar chave de assinatura**. Lá aparecem o dono, a validade e o SHA-256 do certificado. Se ainda não houver chave, ela é criada no primeiro APK.
 2. **Gere e instale:** abra um projeto (ex.: Contador de Água) → **Gerar APK** → instale.
 3. **Teste a atualização:** mude um texto, aumente a versão nas configurações do projeto (ex.: 1.0 (1) → 1.1 (2)), gere de novo e instale. O app deve **atualizar por cima**, sem pedir para desinstalar, o que mostra que a assinatura é a mesma.
 4. **Faça backup:** na mesma tela, toque em **Fazer backup (.p12)**. Sem essa chave você não consegue atualizar os apps já instalados.
@@ -65,7 +67,7 @@ O workflow `.github/workflows/build-apk.yml` roda os testes e gera o APK a cada 
 
 ## Observações
 
-- **Assinatura do Criador:** o release ainda usa a chave de debug (`android/app/build.gradle.kts`). Serve para uso pessoal e para distribuir o APK direto. Para a Play Store, crie uma keystore própria e **não** a envie para o repositório (`key.properties`, `*.jks` e `*.keystore` já estão no `.gitignore`).
+- **Assinatura do Criador:** o release usa a chave fixa dos segredos do GitHub quando eles existem, e a de debug quando não (`android/app/build.gradle.kts`). A keystore **nunca** vai para o repositório (`key.properties`, `*.jks` e `*.keystore` estão no `.gitignore`).
 - **Chave dos apps criados:** a chave que assina os apps gerados (`lvl_key.pk8`) é criada dentro do aparelho e não faz parte do código. Faça backup pela tela de assinatura (exportar `.p12`); sem ela você não consegue atualizar os apps já instalados.
 - **HTTP sem HTTPS** fica liberado porque o Ollama/LM Studio roda na rede local, num IP que você escolhe, e o Android não permite liberar uma faixa de IPs.
 - **aapt2 só para ARM:** gerar APK num emulador x86 de PC não funciona; use um celular de verdade.
