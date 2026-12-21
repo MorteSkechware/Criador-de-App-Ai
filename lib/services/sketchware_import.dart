@@ -41,13 +41,17 @@ class SwSource {
   static bool wantedData(String rel) =>
       rel == 'permission' ||
       rel == 'Injection/androidmanifest/app_components.txt' ||
+      rel == 'Injection/androidmanifest/attributes.json' ||
+      rel == 'Injection/androidmanifest/activities_components.json' ||
+      rel == 'Injection/androidmanifest/activity_launcher.txt' ||
       (rel.startsWith('files/java/') && rel.endsWith('.java')) ||
       rel.startsWith('files/assets/') ||
       (rel.startsWith('files/native_libs/') && rel.endsWith('.so')) ||
       rel == 'view_root' ||
       rel == 'library' ||
       rel == 'local_library' ||
-      (rel.startsWith('files/resource/') && (rel.endsWith('.xml') || RegExp(r'\.(png|jpe?g|webp|ttf|otf)$').hasMatch(rel)));
+      (rel.startsWith('files/resource/') && (rel.endsWith('.xml') || RegExp(r'\.(png|jpe?g|webp|ttf|otf)$').hasMatch(rel))) ||
+      RegExp(r'^files/resource/raw/[^/]+\.(mp3|wav|ogg|m4a|aac)$').hasMatch(rel.toLowerCase());
   final String name;
   /// Sons do projeto (resources/sounds): nome do arquivo -> bytes.
   final Map<String, Uint8List> sounds;
@@ -368,7 +372,10 @@ class SketchwareImport {
         final rel = k.substring('files/resource/'.length);
         final base = pth.basenameWithoutExtension(rel).toLowerCase();
         final binary = RegExp(r'\.(png|jpe?g|webp|ttf|otf)$').firstMatch(rel.toLowerCase());
-        if (binary != null) {
+        if (rel.startsWith('raw/') && RegExp(r'\.(mp3|wav|ogg|m4a|aac)$').hasMatch(rel.toLowerCase())) {
+          // sons em res/raw do Pro (Resource Manager) viram sons do projeto
+          if (AppProject.validImage.hasMatch(base) && e.value.length > 8) p.sounds.putIfAbsent(base, () => base64Encode(e.value));
+        } else if (binary != null) {
           // imagens de drawable*/mipmap* viram imagens do projeto; .ttf/.otf de font/ viram fontes (@font/nome)
           if (e.value.length > 8 && e.value.length < 3 * 1024 * 1024) {
             if (binary.group(1)!.startsWith('t') || binary.group(1) == 'otf') {
@@ -389,6 +396,39 @@ class SketchwareImport {
       } else if (k == 'Injection/androidmanifest/app_components.txt') {
         p.manifestApp = utf8.decode(e.value, allowMalformed: true).trim();
         if (p.manifestApp.isNotEmpty) notes.add('Trecho do AndroidManifest (dentro de <application>) importado.');
+      } else if (k == 'Injection/androidmanifest/attributes.json' || k == 'Injection/androidmanifest/activities_components.json') {
+        // AndroidManifest Manager do Pro: atributos das telas/do app e XML dentro de cada <activity>
+        try {
+          final l = jsonDecode(utf8.decode(e.value, allowMalformed: true));
+          if (l is List) {
+            final attrs = k.endsWith('attributes.json');
+            var n = 0;
+            for (final x in l) {
+              if (x is! Map || x['name'] is! String || x['value'] is! String) continue;
+              final name = '${x['name']}'.trim(), value = '${x['value']}';
+              if (name.isEmpty || value.trim().isEmpty) continue;
+              if (attrs) {
+                p.manifestAttrs.add({'name': name, 'value': value});
+              } else {
+                p.activityXml[name] = value;
+              }
+              n++;
+            }
+            if (n > 0) {
+              notes.add(attrs
+                  ? '$n atributo(s) do AndroidManifest Manager importado(s) (telas e app).'
+                  : '$n trecho(s) de XML dentro das telas no manifesto importado(s).');
+            }
+          }
+        } catch (_) {
+          notes.add('Não deu para ler ${k.split('/').last} do AndroidManifest Manager.');
+        }
+      } else if (k == 'Injection/androidmanifest/activity_launcher.txt') {
+        final l = utf8.decode(e.value, allowMalformed: true).trim();
+        if (l.isNotEmpty && !l.contains(' ') && !l.contains('.')) {
+          p.launcher = l;
+          if (l != 'main') notes.add('A tela que abre o app é "$l" (como no Sketchware Pro).');
+        }
       }
     }
     for (final f in drawableFonts) {

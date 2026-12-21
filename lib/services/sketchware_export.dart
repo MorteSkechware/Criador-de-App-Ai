@@ -209,6 +209,16 @@ class SketchwareExport {
     if (comps.isNotEmpty) {
       images['data/Injection/androidmanifest/app_components.txt'] = Uint8List.fromList(utf8.encode(comps));
     }
+    if (p.manifestAttrs.isNotEmpty) {
+      images['data/Injection/androidmanifest/attributes.json'] = Uint8List.fromList(utf8.encode(jsonEncode(p.manifestAttrs)));
+    }
+    if (p.activityXml.isNotEmpty) {
+      images['data/Injection/androidmanifest/activities_components.json'] =
+          Uint8List.fromList(utf8.encode(jsonEncode([for (final e in p.activityXml.entries) {'name': e.key, 'value': e.value}])));
+    }
+    if (p.launcher.isNotEmpty) {
+      images['data/Injection/androidmanifest/activity_launcher.txt'] = Uint8List.fromList(utf8.encode(p.launcher));
+    }
     if (p.manifestTop.trim().isNotEmpty) {
       notes.add('O trecho do manifesto "dentro de <manifest>" não tem lugar no Sketchware Pro e ficou de fora.');
     }

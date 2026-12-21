@@ -282,31 +282,54 @@ class CodeGen {
       ..writeln('<manifest xmlns:android="http://schemas.android.com/apk/res/android"')
       ..writeln('    package="${p.packageName}">');
     perms.addAll(p.permissions.where(AppProject.validPermission.hasMatch));
+    // AndroidManifest Manager do Pro: "_application_permissions" traz o atributo pronto (android:name="...")
+    for (final a in attrsFor(p, '_application_permissions')) {
+      final m = RegExp(r'android:name\s*=\s*"([^"]+)"').firstMatch(a);
+      if (m != null) perms.add(m.group(1)!);
+    }
     for (final perm in perms.toList()..sort()) {
       b.writeln('    <uses-permission android:name="$perm" />');
     }
     if (p.manifestTop.trim().isNotEmpty) b.writeln(_indent(p.manifestTop, '    '));
+    final appAttrs = attrsFor(p, '_application_attrs');
+    final appHas = appAttrs.join(' ');
+    final appLines = [
+      if (usesCrashScreen(p) && !appHas.contains('android:name=')) 'android:name=".CriadorApplication"',
+      if (!appHas.contains('android:label=')) 'android:label="@string/app_name"',
+      if (!appHas.contains('android:icon=')) 'android:icon="@mipmap/ic_launcher"',
+      if (!appHas.contains('android:allowBackup=')) 'android:allowBackup="true"',
+      if (!appHas.contains('android:theme=')) 'android:theme="@style/AppTheme"',
+      ...appAttrs.map((x) => x.trim()).where((x) => x.isNotEmpty),
+    ];
     b
       ..writeln('    <application')
-      ..write(usesCrashScreen(p) ? '        android:name=".CriadorApplication"\n' : '')
-      ..writeln('        android:label="@string/app_name"')
-      ..writeln('        android:icon="@mipmap/ic_launcher"')
-      ..writeln('        android:allowBackup="true"')
-      ..writeln('        android:theme="@style/AppTheme">');
+      ..writeln('${appLines.map((x) => '        $x').join('\n')}>');
+    final start = launcherScreen(p);
     for (final s in p.screens) {
+      // atributos da tela no AndroidManifest Manager (classe ou "todas as telas") trocam os padrões, como no Pro
+      final own = [...attrsFor(p, s.activity), ...attrsFor(p, '_apply_for_all_activities')].map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+      final has = own.join(' ');
       final label = s.title.trim().isEmpty ? '@string/app_name' : xmlText(s.title);
-      final extra = '${const ['', ' android:screenOrientation="portrait"', ' android:screenOrientation="landscape"', ''][s.orientation == 2 ? 3 : s.orientation + 1]}'
-          '${const ['', ' android:windowSoftInputMode="stateVisible"', ' android:windowSoftInputMode="stateHidden"'][s.keyboard]}';
-      if (s.name == 'main') {
-        b
-          ..writeln('        <activity android:name=".${s.activity}" android:label="$label"$extra android:exported="true">')
-          ..writeln('            <intent-filter>')
-          ..writeln('                <action android:name="android.intent.action.MAIN" />')
-          ..writeln('                <category android:name="android.intent.category.LAUNCHER" />')
-          ..writeln('            </intent-filter>')
-          ..writeln('        </activity>');
+      final extra = '${has.contains('android:screenOrientation') ? '' : const ['', ' android:screenOrientation="portrait"', ' android:screenOrientation="landscape"', ''][s.orientation == 2 ? 3 : s.orientation + 1]}'
+          '${has.contains('android:windowSoftInputMode') ? '' : const ['', ' android:windowSoftInputMode="stateVisible"', ' android:windowSoftInputMode="stateHidden"'][s.keyboard]}'
+          '${own.map((x) => ' $x').join()}';
+      final labelAttr = has.contains('android:label=') ? '' : ' android:label="$label"';
+      final inner = (p.activityXml[s.activity] ?? '').trim();
+      final main = identical(s, start);
+      final exported = has.contains('android:exported') ? '' : ' android:exported="${main ? 'true' : 'false'}"';
+      if (main || inner.isNotEmpty) {
+        b.writeln('        <activity android:name=".${s.activity}"$labelAttr$extra$exported>');
+        if (main) {
+          b
+            ..writeln('            <intent-filter>')
+            ..writeln('                <action android:name="android.intent.action.MAIN" />')
+            ..writeln('                <category android:name="android.intent.category.LAUNCHER" />')
+            ..writeln('            </intent-filter>');
+        }
+        if (inner.isNotEmpty) b.writeln(_indent(inner, '            '));
+        b.writeln('        </activity>');
       } else {
-        b.writeln('        <activity android:name=".${s.activity}" android:label="$label"$extra android:exported="false" />');
+        b.writeln('        <activity android:name=".${s.activity}"$labelAttr$extra$exported />');
       }
     }
     if (usesCrashScreen(p)) b.writeln('        <activity android:name=".CriadorDebugActivity" android:label="Erro" android:exported="false" />');
@@ -441,6 +464,18 @@ class CodeGen {
       return 'XML inválido: ${e.message}';
     }
   }
+
+  /// Valores do AndroidManifest Manager do Pro com esse nome (classe da Activity ou _application_*).
+  static List<String> attrsFor(AppProject p, String name) => [
+        for (final a in p.manifestAttrs)
+          if (a['name'] == name && (a['value'] ?? '').trim().isNotEmpty) a['value']!,
+      ];
+
+  /// Tela que abre o app (activity_launcher.txt do Pro); sem ela, a main (ou a primeira).
+  static AppScreen launcherScreen(AppProject p) =>
+      p.screens.where((s) => p.launcher.isNotEmpty && s.name == p.launcher).firstOrNull ??
+      p.screens.where((s) => s.name == 'main').firstOrNull ??
+      p.screens.first;
 
   static String _indent(String xml, String pad) =>
       xml.trim().split('\n').map((l) => l.trim().isEmpty ? '' : '$pad${l.trimRight()}').join('\n');
