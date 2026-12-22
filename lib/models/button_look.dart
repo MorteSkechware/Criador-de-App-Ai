@@ -10,7 +10,6 @@ class ButtonLook {
     this.borderColor = 0,
     this.elevation = 0,
     this.gradient = 0,
-    this.glow = false,
     this.pressScale = 1,
   });
 
@@ -27,9 +26,6 @@ class ButtonLook {
   /// Segunda cor do degradê (ARGB); 0 = cor lisa.
   final int gradient;
 
-  /// Sombra na cor do botão (Android 9+; antes disso a sombra é a normal).
-  final bool glow;
-
   /// Tamanho do botão enquanto o dedo está em cima (1 = não encolhe).
   final double pressScale;
 
@@ -39,7 +35,6 @@ class ButtonLook {
     int? borderColor,
     double? elevation,
     int? gradient,
-    bool? glow,
     double? pressScale,
   }) =>
       ButtonLook(
@@ -48,7 +43,6 @@ class ButtonLook {
         borderColor: borderColor ?? this.borderColor,
         elevation: (elevation ?? this.elevation).clamp(0, 24).toDouble(),
         gradient: gradient ?? this.gradient,
-        glow: glow ?? this.glow,
         pressScale: (pressScale ?? this.pressScale).clamp(0.8, 1).toDouble(),
       );
 
@@ -66,7 +60,6 @@ class ButtonLook {
         if (borderWidth > 0 && borderColor != 0) 'borderColor=${_hex(borderColor)}',
         if (elevation > 0) 'elevation=${_n(elevation)}',
         if (gradient != 0) 'gradient=${_hex(gradient)}',
-        if (glow) 'glow=true',
         if (pressScale < 1) 'scaleOnPress=${_n(pressScale)}',
       ].join('; ');
 
@@ -85,7 +78,6 @@ class ButtonLook {
         'borderColor' when c != null => s.copyWith(borderColor: c),
         'elevation' when n != null => s.copyWith(elevation: n),
         'gradient' when c != null => s.copyWith(gradient: c),
-        'glow' => s.copyWith(glow: raw == 'true'),
         'scaleOnPress' when n != null => s.copyWith(pressScale: n),
         _ => null,
       };
@@ -114,7 +106,7 @@ class ButtonLook {
 
 /// Estilos prontos do botão (nome, cor do botão, estilo).
 const buttonStylePresets = <(String, int, ButtonLook)>[
-  ('Pílula neon', 0xFF06B6D4, ButtonLook(radius: 28, elevation: 12, borderWidth: 1.5, gradient: 0xFF6366F1, glow: true, pressScale: 0.91)),
+  ('Clássico', 0xFF008DCD, ButtonLook(radius: 4, elevation: 2)),
   ('Reto forte', 0xFFF59E0B, ButtonLook(radius: 4, borderWidth: 3, borderColor: 0xFF141824, pressScale: 0.96)),
   ('Aurora', 0xFF38BDF8, ButtonLook(radius: 30, borderWidth: 1, elevation: 8, gradient: 0xFFA855F7, pressScale: 0.94)),
   ('Suave', 0xFF6366F1, ButtonLook(radius: 16, elevation: 3, pressScale: 0.97)),

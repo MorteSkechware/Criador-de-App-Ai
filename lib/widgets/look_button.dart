@@ -24,7 +24,7 @@ class _LookButtonState extends State<LookButton> {
     final clear = (base >> 24) < 0x40;
     final on = clear ? (widget.project.darkTheme ? 0xFFFFFFFF : 0xFF000000) : ThemePalette.onColor(base | 0xFF000000);
     final shape = BorderRadius.circular(l.radius);
-    final shadow = l.glow ? Color(base | 0xFF000000).withValues(alpha: 0.55) : Colors.black38;
+    final shadow = Colors.black38;
     final box = Container(
       constraints: const BoxConstraints(minHeight: 48, minWidth: 88),
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 24),

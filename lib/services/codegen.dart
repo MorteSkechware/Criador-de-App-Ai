@@ -1005,8 +1005,13 @@ class CodeGen {
           ..add('android:layout_height="${height('wrap_content')}"')
           ..add(margin)
           ..add('android:text="${xmlText(c.text)}"')
-          ..add('android:textSize="${c.textSize.round()}sp"')
-          ..add('android:gravity="$gravity"');
+          ..add('android:textSize="${c.textSize.round()}sp"');
+        // botão sem gravidade escolhida: o Android centraliza, como na prévia e no Sketchware Pro
+        if (!c.type.isButton) {
+          a.add('android:gravity="$gravity"');
+        } else if (gravity != 'start') {
+          a.add('android:gravity="${c.alignHasVertical || gravity == 'center' ? gravity : '$gravity|center_vertical'}"');
+        }
         // botão nas cores do papel de parede: o branco padrão sumiria num tema claro, então vale o texto do tema
         final themed = (_proj?.dynamicOn ?? false) && c.type.isButton && c.background == 0 && (c.buttonLook?.gradient ?? 0) == 0;
         if (themed && c.buttonLook != null) {

@@ -10,7 +10,7 @@ class ButtonLookRes {
   static const _mark = 'criador:estilo ';
 
   /// Atributos do layout que o estilo escreve (não são "personalizados").
-  static const ownAttrs = {'android:stateListAnimator', 'app:backgroundTint', 'android:outlineSpotShadowColor', 'android:outlineAmbientShadowColor'};
+  static const ownAttrs = {'android:stateListAnimator', 'app:backgroundTint'};
 
   static String _hex(int argb) => '#${(argb & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0').toUpperCase()}';
 
@@ -36,15 +36,12 @@ class ButtonLookRes {
 
   static List<String> attrs(AppProject p, AppComponent c, {required bool androidx}) {
     final l = c.buttonLook!;
-    final glow = l.glow && l.elevation > 0 && !_themed(p, c);
     return [
       'android:background="@drawable/${drawable(p, c)}"',
       // o MaterialButton pinta o fundo com a cor do tema se isto não for tirado
       if (androidx) 'app:backgroundTint="@null"',
       'android:elevation="${l.elevation}dp"',
       'android:stateListAnimator="${l.pressScale < 1 ? '@animator/${_animator(c)}' : '@null'}"',
-      if (glow) 'android:outlineSpotShadowColor="${_hex(_base(p, c) | 0xFF000000)}"',
-      if (glow) 'android:outlineAmbientShadowColor="${_hex(_base(p, c) | 0xFF000000)}"',
     ];
   }
 
@@ -108,6 +105,13 @@ class ButtonLookRes {
         final m = RegExp('<!-- $_mark(.*?) -->').firstMatch(p.resFiles['drawable/${c.bgImage}.xml'] ?? '');
         final look = ButtonLook.decode(m?.group(1));
         if (look == null) continue;
+        // o Pro não guarda cor transparente (ex.: só contorno): ela volta do desenho
+        final fill = ButtonLook.colorOf(RegExp('(?:<solid|<gradient[^>]*) android:(?:color|startColor)="(#[0-9A-F]{8})"')
+                .allMatches(p.resFiles['drawable/${c.bgImage}.xml']!)
+                .lastOrNull
+                ?.group(1) ??
+            '');
+        if (c.background == 0 && fill != null && fill != p.color) c.background = fill;
         used.add('drawable/${c.bgImage}.xml');
         final anim = c.customAttrs['android:stateListAnimator'] ?? '';
         if (anim.startsWith('@animator/')) used.add('${anim.substring(1)}.xml');

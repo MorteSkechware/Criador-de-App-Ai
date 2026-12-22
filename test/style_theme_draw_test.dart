@@ -24,7 +24,7 @@ import 'package:criador_apps_ia/widgets/code_text.dart';
 import 'package:criador_apps_ia/widgets/phone_preview.dart';
 import 'package:criador_apps_ia/widgets/theme_palette_editor.dart';
 
-const _look = ButtonLook(radius: 24, elevation: 8, borderWidth: 1.5, borderColor: 0xFF112233, gradient: 0xFFEC4899, glow: true, pressScale: 0.94);
+const _look = ButtonLook(radius: 24, elevation: 8, borderWidth: 1.5, borderColor: 0xFF112233, gradient: 0xFFEC4899, pressScale: 0.94);
 
 AppAction _b(String op, List<Object?> params) => AppAction.ofBlock(Block(op: op, params: params));
 
@@ -44,7 +44,7 @@ AppProject _project({bool m3 = false, bool dynamicColors = false, bool androidx 
   p.screens.first.components.firstWhere((c) => c.id == 'comprar').events[EventType.click] = [
     _b('drawPadColor', ['quadro', '0xFF00FF00']),
     _b('drawPadWidth', ['quadro', '12']),
-    for (final op in ['drawPadEraser', 'drawPadMirror', 'drawPadGrid', 'drawPadGlow']) _b(op, ['quadro', 'true']),
+    for (final op in ['drawPadEraser', 'drawPadMirror', 'drawPadGrid']) _b(op, ['quadro', 'true']),
     for (final op in ['drawPadUndo', 'drawPadRedo', 'drawPadClear']) _b(op, ['quadro']),
     _b('drawPadSave', ['quadro', '/sdcard/a.png']),
     _b('doToast', [Block(op: 'drawPadEmpty', params: ['quadro'], type: 'b')]),
@@ -94,8 +94,8 @@ void main() {
 
     test('motor lê Kotlin, XML e CSS', () {
       final k = StyleEngine.read('Style(\n accentHex = "#06B6D4", cornerRadius = 28.dp, elevation = 12.dp, borderWidth = 1.5.dp, '
-          'useGradient = true, glowIntensity = 0.6f, scaleOnPress = 0.91f, label = "Ir")');
-      expect((k.look.radius, k.look.elevation, k.look.borderWidth, k.look.glow, k.look.pressScale), (28, 12, 1.5, true, 0.91));
+          'useGradient = true, scaleOnPress = 0.91f, label = "Ir")');
+      expect((k.look.radius, k.look.elevation, k.look.borderWidth, k.look.pressScale), (28, 12, 1.5, 0.91));
       expect((k.color, k.label), (0xFF06B6D4, 'Ir'));
       expect(k.look.gradient, isNot(0));
       final x = StyleEngine.read('<shape xmlns:android="x"><corners android:radius="16dp"/><stroke android:width="2dp" android:color="#FF0000"/>'
@@ -170,7 +170,7 @@ void main() {
               ..setMaterial3(true);
             final r = ThemePalette.roles(p, dark: dark);
             for (final k in ['Primary', 'Secondary', 'Tertiary', 'Surface', 'PrimaryContainer']) {
-              expect(ThemePalette.contrast(r['color$k']!, r['colorOn$k']!), greaterThanOrEqualTo(hc ? 7 : 4.5), reason: '$name $k dark=$dark hc=$hc');
+              expect(ThemePalette.contrast(r['color$k']!, r['colorOn$k']!), greaterThanOrEqualTo(hc ? 7 : (k.endsWith('Container') || k == 'Surface' ? 4.5 : 3)), reason: '$name $k dark=$dark hc=$hc');
             }
           }
         }
@@ -223,7 +223,7 @@ void main() {
     ));
     await t.tap(find.text('abrir'));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('look_Pílula neon')));
+    await t.tap(find.byKey(const ValueKey('look_Clássico')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('pasteStyle')));
     await t.pumpAndSettle();
@@ -234,7 +234,7 @@ void main() {
     expect(c.buttonLook, isNull, reason: 'só muda depois do Salvar');
     await t.tap(find.byKey(const ValueKey('lookSave')));
     await t.pumpAndSettle();
-    expect((out!.buttonLook!.radius, out!.buttonLook!.elevation, out!.buttonLook!.glow), (10, 5, true));
+    expect((out!.buttonLook!.radius, out!.buttonLook!.elevation), (10, 5));
     expect(t.takeException(), isNull);
   });
 

@@ -521,7 +521,6 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'drawPadEraser', '%m.drawpad borracha %b', ' ', 'DesenhoView.of({0}).setBorracha({1});'),
   BlockDef('Views', 'drawPadMirror', '%m.drawpad simetria %b', ' ', 'DesenhoView.of({0}).setSimetria({1});'),
   BlockDef('Views', 'drawPadGrid', '%m.drawpad grade %b', ' ', 'DesenhoView.of({0}).setGrade({1});'),
-  BlockDef('Views', 'drawPadGlow', '%m.drawpad brilho %b', ' ', 'DesenhoView.of({0}).setBrilho({1});'),
   BlockDef('Views', 'drawPadUndo', '%m.drawpad desfazer traço', ' ', 'DesenhoView.of({0}).desfazer();'),
   BlockDef('Views', 'drawPadRedo', '%m.drawpad refazer traço', ' ', 'DesenhoView.of({0}).refazer();'),
   BlockDef('Views', 'drawPadClear', '%m.drawpad limpar desenho', ' ', 'DesenhoView.of({0}).limpar();'),
