@@ -469,6 +469,9 @@ class _Screen {
       };
 
   /// Id do layout principal: o do projeto importado (o código Java pode citá-lo) ou um nome do Criador.
+  /// Id do ScrollView que faz a tela inteira rolar no Pro.
+  static const scrollRoot = 'rolagem_raiz';
+
   String get _root {
     final r = s.rootId;
     return r.isEmpty || r == 'raiz' || !AppComponent.validId.hasMatch(r) || s.all.any((c) => c.id == r) ? 'linear_raiz' : r;
@@ -766,13 +769,32 @@ class _Screen {
     final fg = dark ? 0xFFFFFFFF : 0xFF000000;
     final out = StringBuffer();
     final fills = s.components.any(CodeGen.fills);
+    // no Criador a tela rola inteira; no Pro isso é um ScrollView com o layout principal dentro
+    final scroll = CodeGen.rootScrolls(s, free: p.freeLayout) && !s.all.any((c) => c.id == scrollRoot);
+    if (scroll) {
+      out.writeln(jsonEncode(_view(
+        id: scrollRoot,
+        type: 12,
+        convert: 'ScrollView',
+        parent: 'root',
+        index: 0,
+        layout: _layout(width: -1, height: -1),
+      )..['inject'] = 'android:fillViewport="true"'));
+    }
+    final main = _layout(width: -1, height: scroll ? -2 : -1, orientation: 1, padding: p.freeLayout ? 0 : 16, bg: dark ? 0xFF121212 : 0x00FFFFFF);
+    if (p.freeLayout) {
+      for (final (i, k) in const ['paddingLeft', 'paddingTop', 'paddingRight', 'paddingBottom'].indexed) {
+        main[k] = s.rootPadding?[i] ?? 0;
+      }
+    }
     out.writeln(jsonEncode(_view(
       id: _root,
       type: 0,
       convert: 'LinearLayout',
-      parent: 'root',
+      parent: scroll ? scrollRoot : 'root',
+      parentType: scroll ? 12 : 0,
       index: 0,
-      layout: _layout(width: -1, height: -1, orientation: 1, padding: p.freeLayout ? 0 : 16, bg: dark ? 0xFF121212 : 0x00FFFFFF),
+      layout: main,
     )));
     void emit(List<AppComponent> list, String parent, {required bool horizontal, required bool top, required int parentType}) {
       for (var i = 0; i < list.length; i++) {

@@ -727,8 +727,12 @@ class CodeGen {
       ..writeln('    android:id="@+id/raiz"')
       ..writeln('    android:layout_width="match_parent"')
       ..writeln('    android:layout_height="${scroll || item ? 'wrap_content' : 'match_parent'}"${scroll ? '' : bgAttr}')
-      ..writeln('    android:orientation="vertical"${free ? '>' : ''}');
-    if (!free) b.writeln('    android:padding="${item ? 8 : 16}dp">');
+      ..writeln('    android:orientation="vertical"${free && s.rootPadding == null ? '>' : ''}');
+    if (!free) {
+      b.writeln('    android:padding="${item ? 8 : 16}dp">');
+    } else if (s.rootPadding case final r?) {
+      b.writeln('    android:paddingLeft="${r[0]}dp"\n    android:paddingTop="${r[1]}dp"\n    android:paddingRight="${r[2]}dp"\n    android:paddingBottom="${r[3]}dp">');
+    }
     for (final c in s.components) {
       // página cheia numa tela que rola: peso 1 (com o fillViewport ocupa a tela toda e ainda rola se crescer)
       b.write(_view(c, top: !free && !scroll && !item, images: drawables(p), free: free, pageInScroll: scroll && !free && fullPage(c)));

@@ -34,12 +34,17 @@ const _animarJava = '''{
     final float[] _ae = {1};
     final float _ad = _av.getResources().getDisplayMetrics().density;
     final Object _ao = _av.getTag(0x7E0A0001);
+    // o encolher ao tocar do botão mexe na mesma escala: volta ao normal, sai durante o efeito e é devolvido no fim
+    _av.setPressed(false);
+    _av.jumpDrawablesToCurrentState();
     float[] _ap = new float[] {_av.getAlpha(), _av.getTranslationX(), _av.getTranslationY(), _av.getScaleX(), _av.getScaleY(), _av.getRotation()};
     if (_ao instanceof android.animation.AnimatorSet && ((android.animation.AnimatorSet) _ao).isStarted()) {
         ((android.animation.AnimatorSet) _ao).cancel();
         _ap = (float[]) _av.getTag(0x7E0A0002);
     }
     _av.setTag(0x7E0A0002, _ap);
+    final android.animation.StateListAnimator _sla = _av.getStateListAnimator();
+    _av.setStateListAnimator(null);
     android.animation.ObjectAnimator _a1 = android.animation.ObjectAnimator.ofPropertyValuesHolder(_av,
         android.animation.PropertyValuesHolder.ofFloat("translationX", _ap[1] + _ae[0] * _ad, _ap[1]),
         android.animation.PropertyValuesHolder.ofFloat("translationY", _ap[2] + _ae[1] * _ad, _ap[2]),
@@ -65,6 +70,12 @@ const _animarJava = '''{
     _as.setDuration(Math.max(1, (long) ({2})));
     _as.setStartDelay(Math.max(0, (long) ({3})));
     _av.setTag(0x7E0A0001, _as);
+    _as.addListener(new android.animation.AnimatorListenerAdapter() {
+        @Override
+        public void onAnimationEnd(android.animation.Animator _an) {
+            _av.setStateListAnimator(_sla);
+        }
+    });
     _as.start();
 }''';
 

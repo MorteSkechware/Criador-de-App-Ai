@@ -821,6 +821,7 @@ class AppScreen {
     this.rootScroll = false,
     this.background = 0,
     this.rootId = '',
+    this.rootPadding,
     List<AppAction>? onFab,
     List<String>? imports,
     Map<String, List<AppAction>>? activityEvents,
@@ -887,6 +888,12 @@ class AppScreen {
   /// O código Java pode citá-lo; o gerador cria um campo com esse nome apontando para a raiz.
   String rootId;
 
+  /// Espaço interno do layout principal (esquerda, cima, direita, baixo) no layout livre; null = nenhum.
+  List<int>? rootPadding;
+
+  static List<int>? _padding(Object? v) =>
+      v is List && v.length == 4 && v.every((x) => x is num) ? [for (final x in v) (x as num).toInt().clamp(0, 500)] : null;
+
   /// Eventos da tela (como os "Activity events" do Sketchware): onBackPressed, onStart, onResume…
   Map<String, List<AppAction>> activityEvents;
   static const activityEventNames = {
@@ -946,6 +953,7 @@ class AppScreen {
     rootScroll: j['rootScroll'] == true,
     background: (j['background'] as num?)?.toInt() ?? 0,
     rootId: RegExp(r'^[A-Za-z_]\w{0,60}$').hasMatch('${j['rootId'] ?? ''}') ? '${j['rootId']}' : '',
+    rootPadding: _padding(j['rootPadding']),
     onFab: _actions(j['onFab']),
     imports: [
       for (final x in (j['imports'] as List? ?? const []))
@@ -982,6 +990,7 @@ class AppScreen {
     if (rootScroll) 'rootScroll': true,
     if (background != 0) 'background': background,
     if (rootId.isNotEmpty) 'rootId': rootId,
+    if (rootPadding != null) 'rootPadding': rootPadding,
     if (onFab.isNotEmpty) 'onFab': onFab.map((a) => a.toJson()).toList(),
     if (imports.isNotEmpty) 'imports': imports,
     if (drawer.isNotEmpty) 'drawer': drawer,

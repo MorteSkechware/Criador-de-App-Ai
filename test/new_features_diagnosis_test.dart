@@ -237,6 +237,20 @@ void main() {
     }
   });
 
+  test('a margem e a rolagem da tela vão no .swb e voltam', () {
+    final p = offlineProject();
+    final view = SketchwareImport.decrypt(SketchwareExport.export(p).files['data/view']!);
+    expect(view, allOf(contains('"id":"rolagem_raiz"'), contains('fillViewport')));
+    final q = viaSwb(p);
+    expect(q.screens.first.rootScroll, isTrue);
+    expect(q.screens.first.rootPadding, [16, 16, 16, 16]);
+    expect(q.screens.first.find('rolagem_raiz'), isNull);
+    final xml = CodeGen.layoutBody(q, q.screens.first);
+    expect(xml, allOf(contains('<ScrollView'), contains('android:paddingLeft="16dp"')));
+    final again = viaSwb(AppProject.fromJson(jsonDecode(jsonEncode(q.toJson())) as Map<String, dynamic>));
+    expect(CodeGen.layoutBody(again, again.screens.first), xml);
+  });
+
   test('com IA: a resposta vira projeto pronto, com deslizes e tudo', () async {
     answer = aiAnswer();
     final r = await AiService.instance.run(AiTask.createApp, 'um caderno de desenhos');

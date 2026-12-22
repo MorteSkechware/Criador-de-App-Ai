@@ -1026,6 +1026,14 @@ class SketchwareImport {
     for (final l in children.values) {
       l.sort((a, b) => ((a['index'] as num?) ?? 0).compareTo((b['index'] as num?) ?? 0));
     }
+    // rolagem da tela inteira exportada pelo Criador: volta a ser "a tela rola" e o layout principal fica na raiz
+    final roll = children['root'];
+    if (roll != null && roll.length == 1 && roll.single['id'] == 'rolagem_raiz' && children['rolagem_raiz']?.length == 1) {
+      final main = Map<String, dynamic>.of(children.remove('rolagem_raiz')!.single);
+      main['layout'] = {...?main['layout'] as Map?, 'height': -1};
+      children['root'] = [main];
+      s.rootScroll = true;
+    }
     final skipped = <String, int>{};
     int nOf(Map m, String k, [int d = 0]) => (m[k] as num?)?.toInt() ?? d;
     CompType? containerOf(Map<String, dynamic> v) {
@@ -1089,6 +1097,8 @@ class SketchwareImport {
         }
         if (wrapper && RegExp(r'^[A-Za-z_]\w{0,60}$').hasMatch(id)) {
           s.rootId = id;
+          final pads = [for (final k in const ['paddingLeft', 'paddingTop', 'paddingRight', 'paddingBottom']) nOf(layout, k).clamp(0, 500)];
+          if (pads.any((x) => x > 0)) s.rootPadding = pads;
           // o fundo do layout principal vira o fundo da tela (antes se perdia: app escuro ficava branco
           // e o texto branco do título sumia)
           final rbg = (layout['backgroundColor'] as num?)?.toInt() ?? 0;

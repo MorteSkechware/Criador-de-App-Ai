@@ -495,6 +495,7 @@ class AiAssistant {
         if (ps == null) continue;
         qs
           ..rootScroll = ps.rootScroll
+          ..rootPadding = ps.rootPadding
           ..background = ps.background;
       }
     }

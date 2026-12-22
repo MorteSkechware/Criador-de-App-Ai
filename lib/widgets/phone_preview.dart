@@ -245,11 +245,11 @@ class _PhonePreviewState extends State<PhonePreview> {
                         onAcceptWithDetails: (d) => _drop(d.data, top, top.length),
                         builder: (_, _, _) => fills
                             ? Padding(
-                                padding: EdgeInsets.all(free ? 0 : 16),
+                                padding: _rootPadding,
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
                               )
                             : SingleChildScrollView(
-                                padding: EdgeInsets.all(free ? 0 : 16),
+                                padding: _rootPadding,
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
                               ),
                       ),
@@ -396,6 +396,12 @@ class _PhonePreviewState extends State<PhonePreview> {
   /// Altura da área da tela (embaixo da barra), para a sombra "match_parent".
   double _areaH = 600;
 
+  EdgeInsets get _rootPadding {
+    if (!project.freeLayout) return const EdgeInsets.all(16);
+    final r = screen.rootPadding;
+    return r == null ? EdgeInsets.zero : EdgeInsets.fromLTRB(r[0].toDouble(), r[1].toDouble(), r[2].toDouble(), r[3].toDouble());
+  }
+
   /// Linear(V)/Scroll(V) do Pro: o highlight tem altura MATCH_PARENT. Na tela, ocupa o que sobra até o fim;
   /// numa linha, a altura da linha; dentro de outro layout, a altura dele (mínimo 120).
   double _fullShadowHeight(List<AppComponent> list, bool horizontal) {
@@ -409,7 +415,7 @@ class _PhonePreviewState extends State<PhonePreview> {
     }
     if (identical(list, screen.components)) {
       final used = list.fold<double>(0, (m, c) => m + h(c));
-      final pad = project.freeLayout ? 0 : 32;
+      final pad = _rootPadding.vertical;
       final rest = _areaH - pad - used;
       return rest < 120 ? 120 : rest;
     }
