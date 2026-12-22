@@ -733,6 +733,11 @@ APP COMPLETO (obrigatório):
   tela com os botões/chaves do menu; "id|apps" fica por cima de outros apps; blocos floatingMenuShow, floatingMenuExpand,
   floatingMenuCollapse, floatingMenuSetText, floatingMenuSetColor; eventos onOpen/onClose). O layout do painel fica na tela
   e os widgets dele têm eventos normais em logic (target = id do widget).
+- TIPOS DE TELA (pelo final do nome): "x_fragment" = Fragment (aparece dentro de outra tela), "x_dialog_fragment" = janela,
+  "x_bottomdialog_fragment" = painel de baixo; sem esses finais é uma tela normal. Só use quando fizer sentido. Janela e painel
+  abrem com goTo ou dialogFragmentShow("nome da tela") e fecham com finishActivity. Fragment dentro de um layout: fragmentShow("id do
+  layout", "nome da tela"). Páginas: viewPager + componente "fragmentAdapter" (vars), bloco pagerSetFragmentAdapter(viewpager,
+  fragmentAdapter, quantidade) e os eventos onTabAdded (returnTitle) e onFragmentAdded (if position = n: returnFragment("nome")).
 - VISUAL PERSONALIZADO: use blocos de estilo no onOpenBlocks (setGradientBackground, setCornerRadiusView,
   setRadiusAndStrokeView, setElevation) e, quando quiser um fundo pronto, desenhe em resFiles [{path:"drawable/fundo_x.xml",
   content:"<shape …><gradient android:startColor=… android:endColor=… android:angle=…/><corners android:radius=…/></shape>"}]

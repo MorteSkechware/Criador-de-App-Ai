@@ -423,7 +423,7 @@ class _PaletteState extends State<BlockPalette> {
   static const _viewNames = {
     'textview': 'TextView', 'edittext': 'EditText', 'checkbox': 'CheckBox', 'compoundButton': 'CheckBox/Switch',
     'imageview': 'ImageView', 'seekbar': 'SeekBar', 'progressbar': 'ProgressBar', 'spinner': 'Spinner',
-    'switch': 'Switch', 'listview': 'ListView/GridView', 'webview': 'WebView', 'cardview': 'Cartão', 'gridview': 'GridView', 'view': 'uma view',
+    'switch': 'Switch', 'listview': 'ListView/GridView', 'webview': 'WebView', 'cardview': 'Cartão', 'gridview': 'GridView', 'patternview': 'PatternLockView', 'youtubeview': 'YouTube Player', 'viewpager': 'ViewPager', 'view': 'uma view',
   };
 
   Widget _missingBar(Set<Object> missing) {
@@ -552,7 +552,7 @@ class _PaletteState extends State<BlockPalette> {
     final vars = [
       for (final v in widget.screen.vars)
         if (v.kind.reporter.isNotEmpty) Block.variable(v.name, v.kind.reporter),
-      for (final a in realArgs(widget.args))
+      for (final a in realArgs(widget.args).where((a) => !a.startsWith('@')))
         if (a.contains(':'))
           Block(op: 'getArg', spec: a.substring(0, a.indexOf(':')), type: a.endsWith(':') ? 's' : a.substring(a.indexOf(':') + 1))
         else
@@ -1050,6 +1050,7 @@ class _VarsPageState extends State<VarsPage> {
         VarKind.timePickerDialog => Icons.schedule,
         VarKind.bottomSheet => Icons.vertical_align_top,
         VarKind.floatingMenu => Icons.bubble_chart,
+        VarKind.fragmentAdapter => Icons.view_carousel_outlined,
         VarKind.custom => Icons.code,
         VarKind.boolean => Icons.toggle_on_outlined,
         VarKind.number => Icons.pin_outlined,

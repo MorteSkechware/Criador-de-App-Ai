@@ -30,19 +30,54 @@ enum CustomPreset {
   const CustomPreset(this.label);
   final String label;
 
-  List<AppComponent> build() => this == none
-      ? []
-      : [for (var i = 1; i <= 7; i++) AppComponent(id: 'textview$i', type: CompType.text, text: 'TextView', padding: 8)];
+  List<AppComponent> build() => this == none ? [] : AppIdeas.sampleTexts();
+}
+
+/// Nome da tela nova a partir do título, com o final que diz o tipo dela no Sketchware Pro
+/// ("Início" + Fragment = inicio_fragment) e sem repetir nome.
+String newScreenName(AppProject p, String title, ScreenType type) {
+  final base = AppProject.slug(title);
+  var n = '$base${type.suffix}', i = 2;
+  while (p.screen(n) != null || p.customView(n) != null || n == 'main') {
+    n = '$base$i${type.suffix}';
+    i++;
+  }
+  return n;
+}
+
+/// Escolha do tipo da tela: Activity, Fragment, DialogFragment ou BottomSheet, como no Sketchware Pro.
+class ScreenTypePicker extends StatelessWidget {
+  const ScreenTypePicker({super.key, required this.value, required this.onChanged});
+  final ScreenType value;
+  final ValueChanged<ScreenType> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final t in ScreenType.values)
+            ChoiceChip(
+              key: ValueKey('screenType:${t.name}'),
+              label: Text(t.label),
+              selected: t == value,
+              onSelected: (_) => onChanged(t),
+            ),
+        ]),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(value.hint, style: const TextStyle(fontSize: 12)),
+        ),
+      ]);
 }
 
 /// Caixa "Nova tela": título, o que a tela tem (StatusBar, Toolbar, Drawer, FAB, como no Sketchware Pro)
 /// e modelo (Em branco, Painel, Lista, Detalhe com ação, Perfil e planos). Devolve null se cancelar.
-Future<({String title, ScreenKind kind, ScreenFeatures features, CustomPreset preset})?> askNewScreen(BuildContext context, {bool custom = false}) {
+Future<({String title, ScreenKind kind, ScreenType type, ScreenFeatures features, CustomPreset preset})?> askNewScreen(BuildContext context, {bool custom = false}) {
   final c = TextEditingController();
   var kind = ScreenKind.blank;
+  var type = ScreenType.activity;
   var preset = CustomPreset.none;
   var statusBar = true, toolbar = true, drawer = false, fab = false;
-  return showDialog<({String title, ScreenKind kind, ScreenFeatures features, CustomPreset preset})>(
+  return showDialog<({String title, ScreenKind kind, ScreenType type, ScreenFeatures features, CustomPreset preset})>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, set) => AlertDialog(
@@ -81,6 +116,19 @@ Future<({String title, ScreenKind kind, ScreenFeatures features, CustomPreset pr
             ],
             if (!custom) ...[
               const SizedBox(height: 12),
+              const Text('Tipo', style: TextStyle(fontWeight: FontWeight.w600)),
+              ScreenTypePicker(
+                value: type,
+                onChanged: (t) => set(() {
+                  type = t;
+                  // Fragment não tem barra própria: usa a da tela onde aparece
+                  if (t != ScreenType.activity) {
+                    drawer = false;
+                    if (kind == ScreenKind.empty) kind = ScreenKind.blank;
+                  }
+                }),
+              ),
+              const SizedBox(height: 12),
               const Text('A tela tem', style: TextStyle(fontWeight: FontWeight.w600)),
               Wrap(spacing: 8, runSpacing: 4, children: [
                 for (final (key, label, icon, on, toggle) in [
@@ -96,6 +144,7 @@ Future<({String title, ScreenKind kind, ScreenFeatures features, CustomPreset pr
                   }),
                   ('fab', 'FAB', Icons.add_circle_outline, fab, () => fab = !fab),
                 ])
+                  if (type == ScreenType.activity || key == 'fab')
                   FilterChip(
                     key: ValueKey('newScreenFeature:$key'),
                     avatar: Icon(icon, size: 18),
@@ -114,16 +163,24 @@ Future<({String title, ScreenKind kind, ScreenFeatures features, CustomPreset pr
               const Text('Modelo', style: TextStyle(fontWeight: FontWeight.w600)),
               RadioGroup<ScreenKind>(
                 groupValue: kind,
-                onChanged: (v) => set(() => kind = v ?? ScreenKind.blank),
+                onChanged: (v) => set(() {
+                  kind = v ?? ScreenKind.blank;
+                  // modelos de Activity do Pro: Empty é tela cheia; Basic e Text têm as duas barras
+                  if (const {ScreenKind.blank, ScreenKind.empty, ScreenKind.text}.contains(kind)) {
+                    statusBar = toolbar = kind != ScreenKind.empty;
+                    if (!toolbar) drawer = false;
+                  }
+                }),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   for (final k in ScreenKind.values)
+                    if (type == ScreenType.activity || k != ScreenKind.empty)
                     RadioListTile<ScreenKind>(
                       key: ValueKey('newScreenKind:${k.name}'),
                       value: k,
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: Text(k.label),
-                      subtitle: Text(k.help, style: const TextStyle(fontSize: 12)),
+                      title: Text(k == ScreenKind.blank && type != ScreenType.activity ? 'Em branco' : k.label),
+                      subtitle: k == ScreenKind.blank && type != ScreenType.activity ? null : Text(type == ScreenType.activity ? k.help : k.help.replaceFirst('Com Toolbar e ', ''), style: const TextStyle(fontSize: 12)),
                     ),
                 ]),
               ),
@@ -136,6 +193,7 @@ Future<({String title, ScreenKind kind, ScreenFeatures features, CustomPreset pr
             onPressed: () => Navigator.pop(ctx, (
               title: c.text.trim(),
               kind: kind,
+              type: custom ? ScreenType.activity : type,
               features: (statusBar: statusBar, toolbar: toolbar, drawer: drawer, fab: fab),
               preset: preset,
             )),

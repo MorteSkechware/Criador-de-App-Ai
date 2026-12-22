@@ -217,7 +217,7 @@ class _Parser {
     final m = RegExp(r'(var|arg):([A-Za-z_][A-Za-z0-9_]*)').matchAsPrefix(src, i);
     if (m != null) {
       i = m.end;
-      if (m.group(1) == 'arg') return Block(op: 'getArg', spec: m.group(2)!, type: switch (m.group(2)) { 'isChecked' => 'b', 'charSeq' || 'response' || 'message' || 'tag' || 'result' => 's', _ => 'd' });
+      if (m.group(1) == 'arg') return Block(op: 'getArg', spec: m.group(2)!, type: switch (m.group(2)) { 'isChecked' => 'b', 'charSeq' || 'letter' || 'pattern' || 'response' || 'message' || 'tag' || 'result' => 's', _ => 'd' });
       return Block(op: 'getVar', spec: m.group(2)!, type: 's');
     }
     final name = RegExp(r'[A-Za-z_<>=+\-*/%&|][A-Za-z0-9_&|]*').matchAsPrefix(src, i);

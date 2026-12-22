@@ -193,12 +193,9 @@ class SketchwareDiagnosis {
           _few(converted)));
     }
 
-    // 3) Fragments do Sketchware Pro (telas "*_fragment") viram telas comuns aqui
-    final fragments = p.screens.where((s) => s.name.endsWith('_fragment')).map((s) => s.name);
-    if (fragments.isNotEmpty) {
-      final usedAsFragment = java.values.any((c) => RegExp(r'FragmentActivity\(\)|extends\s+[\w.]*Fragment\w*PagerAdapter').hasMatch(c));
-      issues.add(CompatIssue(usedAsFragment ? CompatLevel.blocker : CompatLevel.warning,
-          'Telas Fragment do Sketchware Pro viram telas comuns (Fragment ainda não é suportado)', _few(fragments)));
+    // 3) Kotlin: o celular não tem o compilador
+    if (p.kotlinFiles.isNotEmpty) {
+      issues.add(CompatIssue(CompatLevel.warning, 'Classes em Kotlin: este projeto só compila em "Compilar na nuvem"', _few(p.kotlinFiles.keys)));
     }
 
     // 4) Blocos

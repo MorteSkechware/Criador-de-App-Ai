@@ -23,6 +23,17 @@ class XmlLayout {
   final _ignored = <String>{};
   final _custom = <String>{};
 
+  /// Atributos que o Criador escreve sozinho em cada peça de biblioteca (não são "personalizados").
+  static const _ownAttrs = {
+    CompType.codeView: {'typeface', 'textIsSelectable'},
+    CompType.otp: {'minEms', 'maxLength', 'inputType', 'letterSpacing', 'gravity', 'hint'},
+    CompType.cardView: {'cardCornerRadius', 'cardElevation', 'cardUseCompatPadding', 'cardBackgroundColor'},
+    CompType.collapsingToolbar: {'contentScrim'},
+    CompType.lottie: {'lottie_autoPlay', 'lottie_loop', 'lottie_url', 'lottie_fileName'},
+    CompType.youtube: {'autoPlay', 'videoId'},
+    CompType.adView: {'adSize', 'adUnitId'},
+  };
+
   static const _known = {
     'id', 'layout_width', 'layout_height', 'layout_weight', 'text', 'hint', 'textSize', 'textColor', 'textStyle',
     'background', 'backgroundTint', 'gravity', 'padding', 'orientation', 'max', 'progress', 'numStars', 'rating',
@@ -102,6 +113,17 @@ class XmlLayout {
   CompType? _type(XmlElement e) {
     final tag = _local(e);
     return switch (tag) {
+      'TextView' when _attr(e, 'typeface') == 'monospace' && _attr(e, 'textIsSelectable') == 'true' => CompType.codeView,
+      'EditText' when _attr(e, 'letterSpacing') == '0.6' && _attr(e, 'maxLength') != null => CompType.otp,
+      'CardView' when _attr(e, 'cardUseCompatPadding') != null => CompType.cardView,
+      'CollapsingToolbarLayout' => CompType.collapsingToolbar,
+      'LottieAnimationView' => CompType.lottie,
+      'PatternLockView' => CompType.patternLock,
+      'WaveSideBar' => CompType.waveSideBar,
+      'AdView' => CompType.adView,
+      'MapView' => CompType.mapView,
+      'SignInButton' => CompType.signIn,
+      'YouTubePlayerView' => CompType.youtube,
       'TextView' || 'AppCompatTextView' || 'MaterialTextView' => CompType.text,
       'MaterialButton' => CompType.materialButton,
       // o gerador escreve o Botão Material como <Button textAllCaps="false">
@@ -219,7 +241,7 @@ class XmlLayout {
     c.customAttrs = {};
     for (final a in e.attributes) {
       if (a.name.prefix == 'xmlns' || a.name.local == 'xmlns') continue;
-      if (_known.contains(a.name.local)) continue;
+      if (_known.contains(a.name.local) || (_ownAttrs[t]?.contains(a.name.local) ?? false)) continue;
       if ((a.name.prefix == 'android' || a.name.prefix == 'app' || a.name.qualified == 'style') && AppComponent.validAttr.hasMatch(a.name.qualified)) {
         c.customAttrs[a.name.qualified] = a.value;
         _custom.add(a.name.qualified);
@@ -307,12 +329,46 @@ class XmlLayout {
           c.text = project.images.keys.firstWhere((k) => CodeGen.drawableName(k) == n, orElse: () => n);
           if (!project.images.containsKey(c.text)) notes.add('Imagem "$n" não está em Imagens do projeto.');
         }
+      case CompType.lottie:
+        c.text = _attr(e, 'lottie_url') ?? _attr(e, 'lottie_fileName') ?? '';
+      case CompType.youtube:
+        c.text = _attr(e, 'videoId') ?? '';
+      case CompType.adView:
+        final size = _attr(e, 'adSize') ?? '', unit = _attr(e, 'adUnitId') ?? '';
+        c
+          ..hint = size == 'BANNER' ? '' : size
+          ..text = unit == CodeGen.testAdmobBanner || unit == project.admobBanner ? '' : unit;
+        if (lg == 'center_horizontal') c.layoutGravity = ''; // já é o padrão do anúncio
+      case CompType.codeView:
+        if (c.padding == 12) c.padding = 8; // 12dp já é o padrão dele
+        if (c.color == 0xFFE6E6E6) c.color = 0;
+        if (c.background == 0xFF263238) c.background = 0;
+      case CompType.otp:
+        c
+          ..max = int.tryParse(_attr(e, 'maxLength') ?? '') ?? 4
+          ..hint = '';
+      case CompType.cardView:
+        final cor = _color(_attr(e, 'cardBackgroundColor')) ?? 0;
+        c.background = cor == 0xFFFFFFFF ? 0 : cor;
+      case CompType.waveSideBar || CompType.mapView:
+        // a cor e a posição do mapa vão no código Java, não no XML
+        if (prev != null) {
+          c
+            ..color = prev.color
+            ..text = prev.text
+            ..hint = prev.hint;
+        }
       default:
     }
     if (t.isContainer) {
       var kids = e.childElements.toList();
       // ScrollView: o LinearLayout de dentro só embrulha
-      if ((t == CompType.scrollV || t == CompType.scrollH || t == CompType.swipeRefresh) && kids.length == 1 && _local(kids.first) == 'LinearLayout' && _id(kids.first) == null) {
+      if (const {CompType.scrollV, CompType.scrollH, CompType.swipeRefresh, CompType.cardView, CompType.collapsingToolbar}.contains(t) && kids.length == 1 && _local(kids.first) == 'LinearLayout' && _id(kids.first) == null) {
+        if (t == CompType.cardView || t == CompType.collapsingToolbar) {
+          c.padding = _dp(_attr(kids.first, 'padding'))?.round() ?? c.padding;
+          final gi = _attr(kids.first, 'gravity') ?? '';
+          c.align = gi.contains('center_horizontal') || gi == 'center' ? 'center' : (gi.contains('end') || gi.contains('right') ? 'end' : 'start');
+        }
         kids = kids.first.childElements.toList();
       }
       for (final k in kids) {

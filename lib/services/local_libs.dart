@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -63,6 +64,51 @@ class LocalLibs {
       for (final n in names)
         if (Directory(p.join(r.path, n)).existsSync() && LocalLib(Directory(p.join(r.path, n))).hasDex) p.join(r.path, n),
     ];
+  }
+
+  /// Pastas dos .jar guardados no projeto (nome.jar -> base64). Cada um é convertido (dex) uma vez só;
+  /// o final do nome da pasta muda com o conteúdo, então trocar o .jar gera de novo.
+  static Future<List<String>> dirsForJars(Map<String, String> jars) async {
+    final out = <String>[];
+    for (final e in jars.entries) {
+      final bytes = base64Decode(e.value);
+      final d = Directory(p.join((await root()).path, 'jar_${safeName(p.basenameWithoutExtension(e.key))}_${getCrc32(bytes).toRadixString(16)}'));
+      if (!d.existsSync()) await d.create(recursive: true);
+      final lib = LocalLib(d);
+      if (!lib.hasDex) {
+        await File(p.join(d.path, 'classes.jar')).writeAsBytes(bytes);
+        final problem = await dex(lib);
+        if (problem != null) {
+          await d.delete(recursive: true);
+          throw PlatformException(code: 'jar', message: '${e.key}: $problem');
+        }
+      }
+      out.add(d.path);
+    }
+    return out;
+  }
+
+  /// Bibliotecas locais que vieram dentro do backup .swb (local_libs/nome/…). As que já existem ficam como estão.
+  /// Devolve as que não deu para converter (nome: motivo).
+  static Future<List<String>> installBackup(Map<String, Map<String, Uint8List>> libs) async {
+    final problems = <String>[];
+    for (final l in libs.entries) {
+      final d = Directory(p.join((await root()).path, l.key));
+      if (safeName(l.key) != l.key || d.existsSync()) continue;
+      for (final f in l.value.entries) {
+        final to = p.normalize(p.join(d.path, f.key));
+        if (!p.isWithin(d.path, to)) continue;
+        await File(to).create(recursive: true);
+        await File(to).writeAsBytes(f.value);
+      }
+      if (!d.existsSync()) continue;
+      final lib = LocalLib(d);
+      if (!lib.hasDex) {
+        final problem = lib.hasJar ? await dex(lib) : 'sem classes.jar';
+        if (problem != null) problems.add('${l.key}: $problem');
+      }
+    }
+    return problems;
   }
 
   static Future<void> delete(String name) async {

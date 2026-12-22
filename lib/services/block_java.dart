@@ -1,6 +1,7 @@
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'codegen.dart';
+import 'fragment_java.dart';
 
 class _Bad implements Exception {
   _Bad(this.reason);
@@ -78,13 +79,18 @@ class BlockJava {
     if (comp != null && !s.vars.any((v) => v.kind == comp)) {
       throw _Bad('adicione o componente ${comp.name[0].toUpperCase()}${comp.name.substring(1)} nesta tela (aba Componente)');
     }
+    var java = d.java;
+    if (b.op == 'intentSetScreen' && b.params.length > 1 && (screenOf(p, '${b.params[1]}')?.isFragment ?? false)) {
+      // um Fragment não abre por Intent: abre dentro da tela que mostra Fragments
+      java = '{0}.setClass(getApplicationContext(), ${FragmentJava.hostClass}.class);\n{0}.putExtra("${FragmentJava.hostExtra}", {1}.class.getName());';
+    }
     final values = _params(b, d);
     // "repeat" importado do Sketchware Pro com o id do bloco: a variável fica _repeat<id> (_r + epeat<id>),
     // como no Pro, para o código Java colado dentro do laço continuar achando ela
     final u = b.op == 'repeat' && RegExp(r'^\d+$').hasMatch(b.spec) ? 'epeat${b.spec}' : '${_u++}';
     final pad = _pad(ind);
     // {s1}/{s2} já vêm recuados; o que vem depois deles (ex.: "}") fica no recuo do bloco
-    final body = d.java
+    final body = java
         .split('\n')
         .map((l) => RegExp(r'^\s*\{s[12]\}').hasMatch(l)
             ? l.replaceFirstMapped(RegExp(r'^\s*(\{s[12]\})(.*)$'), (m) => '${m.group(1)}${m.group(2)!.isEmpty ? '' : '$pad${m.group(2)}'}')
@@ -119,7 +125,7 @@ class BlockJava {
     if (b.op == 'getArg') {
       final a = args[b.spec];
       if (a == null) throw _Bad('"${b.spec}" não existe neste evento');
-      final ty = argTypes[b.spec] ?? switch (b.spec) { 'isChecked' => 'b', 'charSeq' => 's', _ => 'd' };
+      final ty = argTypes[b.spec] ?? switch (b.spec) { 'isChecked' => 'b', 'charSeq' || 'letter' || 'pattern' => 's', _ => 'd' };
       if (ty.isEmpty) throw _Bad('"${b.spec}" é um componente/lista: use numa escolha, não como valor');
       return (a, ty);
     }
@@ -165,6 +171,10 @@ class BlockJava {
     for (var i = 0; i < toks.length; i++) {
       final v = i < b.params.length ? b.params[i] : '';
       final t = toks[i];
+      if (_patternParam(b.op, i, v, out) case final dots?) {
+        out.add(dots);
+        continue;
+      }
       if (d.category == myBlocksCategory && t.startsWith('m.') && !_knownMenu(t.substring(2))) {
         out.add(v is Block ? expr(v, 's') : '${v ?? ''}'); // escolha que só o Sketchware conhece: valor cru
         continue;
@@ -221,6 +231,8 @@ class BlockJava {
 
   /// Blocos que só funcionam dentro de certos eventos (como no Sketchware).
   static const _contextOnly = <String, (String, String)>{
+    'returnTitle': ('@titulo', 'só funciona no evento "Título de cada página" (onTabAdded) do FragmentAdapter'),
+    'returnFragment': ('@fragment', 'só funciona no evento "Fragment de cada página" (onFragmentAdded) do FragmentAdapter'),
     'setRecyclerViewLayoutParams': ('@view', 'só funciona em "ao montar cada item" (onBindCustomView)'),
     'menuAddItem': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
     'menuAddSubmenu': ('@menu', 'só funciona em "Ao criar o menu" (onCreateOptionsMenu)'),
@@ -276,6 +288,8 @@ class BlockJava {
     'timepicker': {CompType.timePicker},
     'datepicker': {CompType.datePicker},
     'ratingbar': {CompType.rating},
+    'patternview': {CompType.patternLock},
+    'youtubeview': {CompType.youtube},
   };
 
   /// Escolha de componente visual (ex.: %m.textview).
@@ -288,12 +302,13 @@ class BlockJava {
       fixedMenus.containsKey(k) ||
       const {
         'activity', 'visible', 'color', 'calendarField', 'intentAction', 'resource', 'sound', 'font', 'submenu', //
-        'resource_bg', 'image', 'drawable', 'Permission', 'ResString', 'menu', 'menuitem', 'inputstream', 'import',
+        'fragment', 'dialogFragment', 'resource_bg', 'image', 'drawable', 'Permission', 'ResString', 'menu', 'menuitem', 'inputstream', 'import',
       }.contains(k);
 
   /// Escolhas com opções fixas (os valores são os mesmos do Sketchware).
   static const fixedMenus = <String, List<String>>{
     'animatorproperty': ['rotation', 'alpha', 'translationX', 'translationY', 'scaleX', 'scaleY', 'rotationX', 'rotationY'],
+    'patternviewmode': ['CORRECT', 'AUTO_DRAW', 'WRONG'],
     'aniRepeatMode': ['RESTART', 'REVERSE'],
     'aniInterpolator': ['Linear', 'Accelerate', 'Decelerate', 'AccelerateDeccelerate', 'Bounce'],
     'intentFlags': ['CLEAR_TOP', 'NEW_TASK', 'SINGLE_TOP', 'CLEAR_TASK', 'NO_HISTORY'],
@@ -391,6 +406,8 @@ class BlockJava {
     if (vk != null) return [for (final v in s.vars) if (v.kind == vk) v.name];
     return switch (kind) {
       'activity' => [for (final x in p.screens) x.name],
+      'fragment' => [for (final x in p.screens) if (x.type == ScreenType.fragment) x.name],
+      'dialogFragment' => [for (final x in p.screens) if (x.type.isDialog) x.name],
       'resource' || 'resource_bg' || 'image' => [...p.images.keys],
       'drawable' => [...p.images.keys, ...p.xmlDrawables],
       'menu' => [for (final k in p.resFiles.keys) if (k.startsWith('menu/')) k.substring(5, k.length - 4)],
@@ -409,6 +426,19 @@ class BlockJava {
       'intentAction' => const ['ACTION_VIEW', 'ACTION_SEND', 'ACTION_DIAL', 'ACTION_CALL', 'ACTION_EDIT'],
       _ => const [],
     };
+  }
+
+  /// Tela pelo nome ("home_fragment") ou pela classe ("HomeFragmentActivity"), como o Sketchware Pro grava.
+  static AppScreen? screenOf(AppProject p, String v) =>
+      p.screens.where((x) => x.activity == v).firstOrNull ??
+      p.screen(v.endsWith('Activity') ? v.substring(0, v.length - 8).toLowerCase() : v);
+
+  /// Desenho do PatternLock escolhido num bloco: o do evento (parâmetro "pattern") ou, sem escolha, o que está na tela.
+  String? _patternParam(String op, int i, Object? v, List<String> before) {
+    if (i != 1 || !op.startsWith('patternTo')) return null;
+    final name = v is Block ? (v.op == 'getArg' ? v.spec : '') : '${v ?? ''}'.trim();
+    if (v is! Block && name.isEmpty) return '${before.first}.getPatternDots()';
+    return name == 'pattern' ? args['@pontos'] ?? (args.containsKey('pattern') ? '_pontos' : null) : null;
   }
 
   String _menu(String kind, String v) {
@@ -434,9 +464,16 @@ class BlockJava {
         if (s.vars.any((x) => x.name == v && x.kind == VarKind.string)) return v;
         throw _Bad('opção "$v" inválida para "method"');
       case 'activity':
-        final name = v.endsWith('Activity') ? v.substring(0, v.length - 8).toLowerCase() : v;
-        final sc = p.screen(name) ?? p.screens.where((x) => x.activity == v).firstOrNull;
+        final sc = screenOf(p, v);
         if (sc == null) throw _Bad('tela "$v" não existe');
+        return sc.activity;
+      case 'fragment' || 'dialogFragment':
+        final sc = screenOf(p, v);
+        if (sc == null) throw _Bad('tela "$v" não existe');
+        final dialog = kind == 'dialogFragment';
+        if (dialog ? !sc.type.isDialog : sc.type != ScreenType.fragment) {
+          throw _Bad('a tela "$v" é ${sc.type.label}; aqui precisa ser ${dialog ? 'DialogFragment ou BottomSheet' : 'Fragment'} (crie uma em Nova tela)');
+        }
         return sc.activity;
       case 'color':
         return _color(v);

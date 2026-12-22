@@ -1935,6 +1935,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       EventType.timeChange => const ['hour', 'minute'],
       EventType.videoError => const ['what', 'extra'],
       EventType.querySubmit || EventType.queryChange || EventType.textChange => const ['charSeq:s'],
+      EventType.patternDone || EventType.patternProgress => const ['pattern:s'],
+      EventType.letterSelected => const ['letter:s'],
       _ => const [],
     },
   );
@@ -2353,6 +2355,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     EventType.dateChange => 'onDateChange',
     EventType.timeChange => 'onTimeChanged',
     EventType.patternDone => 'onPatternLockComplete',
+    EventType.patternStart => 'onPatternLockStarted',
+    EventType.patternProgress => 'onPatternLockProgress',
+    EventType.patternClear => 'onPatternLockCleared',
     EventType.letterSelected => 'onLetterSelected',
   };
 
@@ -2938,7 +2943,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     final r = await askNewScreen(context, custom: custom);
     final name = r?.title;
     if (name == null || name.isEmpty || !mounted) return;
-    final ns = AppIdeas.buildScreen(r!.kind, name: p.freeLayoutName(name), title: name)..title = ''; // toolbar vazia como no Pro
+    final ns = AppIdeas.buildScreen(r!.kind, name: custom ? p.freeLayoutName(name) : newScreenName(p, name, r.type), title: name)..title = ''; // toolbar vazia como no Pro
     if (!custom) applyScreenFeatures(p, ns, r.features);
     if (custom && r.preset != CustomPreset.none) ns.components = r.preset.build();
     (custom ? p.customViews : p.screens).add(ns);
@@ -3007,7 +3012,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
               () => _push(SoundsPage(project: p)),
             ),
             item(Icons.font_download_outlined, 'Gerenciador de fontes', 'Importar fontes diferentes', () => _push(FontsPage(project: p))),
-            item(Icons.coffee_outlined, 'Gerenciador Java', 'Importar arquivos Java', () => _push(JavaFilesPage(project: p))),
+            item(Icons.coffee_outlined, 'Gerenciador Java', 'Classes Java e Kotlin', () => _push(JavaFilesPage(project: p))),
             item(Icons.folder_outlined, 'Gerenciador de recursos', 'Arquivos XML de res/ (drawable, anim, menu…)', () => _push(ResFilesPage(project: p)),
                 key: const ValueKey('drawerRes')),
             item(Icons.folder_special_outlined, 'Editor de recursos', 'strings, cores e estilos (values/)', () => _push(ResFilesPage(project: p, valuesOnly: true))),

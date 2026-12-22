@@ -130,7 +130,11 @@ AppProject blocksApp() {
     }),
     AppComponent(id: 'relativo', type: CompType.relative, children: [AppComponent(id: 'no_rel', type: CompType.text, text: 'r')]),
     AppComponent(id: 'calendario', type: CompType.calendarView, height: 300),
+    AppComponent(id: 'senha', type: CompType.patternLock, height: 300),
+    AppComponent(id: 'clipe', type: CompType.youtube, height: 200),
   ]);
+  p.screens.add(AppScreen(name: 'parte_fragment', title: 'Parte'));
+  p.screens.add(AppScreen(name: 'aviso_dialog_fragment', title: 'Aviso'));
   // PNG mínimo 1x1
   p.images['foto'] = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   // More Block com parâmetros, chamado no onCreate
@@ -247,6 +251,8 @@ AppProject blocksApp() {
   Block make(BlockDef d) => switch (d.op) {
         'asdString' => Block(op: d.op, params: ['"txt" + 1']),
         'asdNumber' => Block(op: d.op, params: ['Math.max(1, 2)']),
+        'asdView' => Block(op: d.op, params: ['String.valueOf(1)']),
+        'getResStr' => Block(op: d.op, params: ['app_name']),
         'asdBoolean' => Block(op: d.op, params: ['"a".isEmpty()']),
         _ => Block(op: d.op, params: [for (final t in d.params) fill(t, 0)]),
       };
@@ -257,7 +263,7 @@ AppProject blocksApp() {
       });
   final acts = <AppAction>[];
   for (final d in blockDefs) {
-    if (const {'setRecyclerViewLayoutParams', 'menuAddItem', 'menuAddSubmenu', 'submenuAddItem', 'menuClear'}.contains(d.op)) continue; // testados nos eventos certos
+    if (const {'setRecyclerViewLayoutParams', 'menuAddItem', 'menuAddSubmenu', 'submenuAddItem', 'menuClear', 'returnTitle', 'returnFragment'}.contains(d.op)) continue; // testados nos eventos certos
     if (d.op == 'break' || d.op == 'continue' || d.category == moreBlocksCategory) continue; // "devolver" só vale dentro de More Block
     final b = make(d);
     if (d.isReporter) {
@@ -471,7 +477,7 @@ void main() {
     final projects = [for (final t in appTemplates) t.build('App ${t.title}'), everything(), blocksApp(), livre];
     for (final p in projects) {
       final files = CodeGen.generate(p);
-      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0) + (CodeGen.usesFirebase(p) ? 1 : 0) + (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth)) ? 1 : 0) + files.keys.where((k) => k.endsWith('/FileUtil.java') || k.endsWith('/SketchwareUtil.java') || k.endsWith('/FloatingMenu.java')).length);
+      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0) + (CodeGen.usesFirebase(p) ? 1 : 0) + (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth)) ? 1 : 0) + files.keys.where((k) => k.endsWith('/FileUtil.java') || k.endsWith('/SketchwareUtil.java') || k.endsWith('/FloatingMenu.java') || k.startsWith('src/criador/') || k.endsWith('/CriadorFragmentActivity.java')).length);
       if (out != null) {
         for (final e in files.entries) {
           final f = File('$out/${p.packageName}/${e.key}')..createSync(recursive: true);

@@ -277,7 +277,7 @@ void main() {
   });
 
   testWidgets('Nova tela: escolher o modelo Lista e o Drawer, como no Sketchware Pro', (t) async {
-    ({String title, ScreenKind kind, ScreenFeatures features, CustomPreset preset})? r;
+    ({String title, ScreenKind kind, ScreenType type, ScreenFeatures features, CustomPreset preset})? r;
     await t.pumpWidget(MaterialApp(
       home: Builder(
         builder: (ctx) => Scaffold(
@@ -348,7 +348,7 @@ void main() {
   });
 
   testWidgets('Nova Custom View: explicação e modelo "Item de lista básico" do Pro (7 TextViews)', (t) async {
-    ({String title, ScreenKind kind, ScreenFeatures features, CustomPreset preset})? r;
+    ({String title, ScreenKind kind, ScreenType type, ScreenFeatures features, CustomPreset preset})? r;
     await t.pumpWidget(MaterialApp(
       home: Builder(
         builder: (ctx) => Scaffold(

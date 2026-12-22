@@ -55,7 +55,7 @@ class AiAssistant {
   /// Cópia de antes da última mudança aplicada, por projeto (para "Desfazer").
   static final undo = <String, Map<String, dynamic>>{};
 
-  static const _binary = ['images', 'sounds', 'fonts', 'assets'];
+  static const _binary = ['images', 'sounds', 'fonts', 'assets', 'nativeLibs', 'jars'];
 
   /// Projeto como vai para a IA: sem ícone, datas e dados de conta.
   static String context(AppProject p, {String? buildLog, String materials = ''}) {

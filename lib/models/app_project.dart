@@ -80,6 +80,7 @@ enum CompType {
     CompType.viewPager,
     CompType.cardView,
     CompType.collapsingToolbar,
+    CompType.youtube,
   }.contains(this);
 
   /// Biblioteca do catálogo (LibraryCatalog) que o componente precisa: só compila na nuvem.
@@ -126,7 +127,7 @@ enum CompType {
     CompType.linearH || CompType.linearV || CompType.card || CompType.cardView || CompType.relative || CompType.include || CompType.signIn =>
       [EventType.click, EventType.longClick],
     CompType.otp => [EventType.textChange],
-    CompType.patternLock => [EventType.patternDone],
+    CompType.patternLock => [EventType.patternDone, EventType.patternStart, EventType.patternProgress, EventType.patternClear],
     CompType.waveSideBar => [EventType.letterSelected],
     CompType.input || CompType.textInput || CompType.autoComplete || CompType.multiAutoComplete => [EventType.textChange],
     CompType.search => [EventType.querySubmit, EventType.queryChange],
@@ -219,7 +220,10 @@ enum EventType {
   dateChange('Ao mudar a data'),
   timeChange('Ao mudar a hora'),
   patternDone('Ao terminar o desenho'),
-  letterSelected('Ao escolher uma letra');
+  letterSelected('Ao escolher uma letra'),
+  patternStart('Ao começar o desenho'),
+  patternProgress('Durante o desenho'),
+  patternClear('Ao limpar o desenho');
 
   const EventType(this.label);
   final String label;
@@ -761,6 +765,33 @@ class LooseStack {
   Map<String, dynamic> toJson() => {'x': x.roundToDouble(), 'y': y.roundToDouble(), 'actions': actions.map((a) => a.toJson()).toList()};
 }
 
+/// Tipos de tela do Sketchware Pro. O final do nome diz o tipo ("home_fragment" é um Fragment).
+enum ScreenType {
+  activity('Activity', '', 'Tela inteira do app'),
+  fragment('Fragment', '_fragment', 'Pedaço de tela: aparece dentro de outra tela (abas, ViewPager)'),
+  dialogFragment('DialogFragment', '_dialog_fragment', 'Janela que abre por cima da tela'),
+  bottomSheet('BottomSheet', '_bottomdialog_fragment', 'Painel que sobe de baixo da tela');
+
+  const ScreenType(this.label, this.suffix, this.hint);
+  final String label;
+  final String suffix;
+  final String hint;
+
+  /// Abre por cima da tela com show().
+  bool get isDialog => this == dialogFragment || this == bottomSheet;
+
+  static ScreenType of(String name) => switch (name) {
+    _ when name.endsWith('_bottomdialog_fragment') => bottomSheet,
+    _ when name.endsWith('_dialog_fragment') => dialogFragment,
+    _ when name.endsWith('_fragment') => fragment,
+    _ => activity,
+  };
+
+  /// Nome sem o final do tipo ("home_fragment" -> "home").
+  String shortName(String name) =>
+      suffix.isNotEmpty && name.endsWith(suffix) ? name.substring(0, name.length - suffix.length) : name;
+}
+
 class AppScreen {
   AppScreen({
     required this.name,
@@ -877,6 +908,12 @@ class AppScreen {
 
   static final validName = RegExp(r'^[a-z][a-z0-9_]{0,59}$');
   String get activity => '${name.split('_').map((s) => s.isEmpty ? '' : '${s[0].toUpperCase()}${s.substring(1)}').join()}Activity';
+
+  /// Tipo da tela (Activity, Fragment, DialogFragment, BottomSheet). Como no Sketchware Pro, vem do final do nome.
+  ScreenType get type => ScreenType.of(name);
+
+  /// Não é uma Activity: aparece dentro de outra tela ou por cima dela.
+  bool get isFragment => type != ScreenType.activity;
 
   factory AppScreen.fromJson(Map<String, dynamic> j) => AppScreen(
     name: '${j['name'] ?? 'main'}',
@@ -1116,10 +1153,17 @@ class AppProject {
     this.mapsApiKey = '',
     List<String>? localLibs,
     Map<String, String>? nativeLibs,
+    Map<String, String>? kotlinFiles,
+    Map<String, String>? jars,
+    Map<String, String>? proguard,
+    this.proguardRules = '',
   }) : manifestAttrs = manifestAttrs ?? [],
        activityXml = activityXml ?? {},
        localLibs = localLibs ?? [],
        nativeLibs = nativeLibs ?? {},
+       kotlinFiles = kotlinFiles ?? {},
+       jars = jars ?? {},
+       proguard = proguard ?? {},
        customBlocks = customBlocks ?? [],
        fonts = fonts ?? {},
        assets = assets ?? {},
@@ -1215,6 +1259,20 @@ class AppProject {
   /// Bibliotecas nativas (Native Library Manager do Sketchware Pro): "abi/libnome.so" -> base64.
   /// Viram lib/`abi`/libnome.so dentro do APK (System.loadLibrary("nome")).
   Map<String, String> nativeLibs;
+
+  /// Classes Kotlin do projeto (nome.kt -> código). Só compilam na nuvem: o celular não tem o compilador Kotlin.
+  Map<String, String> kotlinFiles;
+  static final validKotlinFile = RegExp(r'^[A-Za-z][A-Za-z0-9_]{0,60}\.kt$');
+
+  /// Bibliotecas .jar guardadas dentro do projeto (files/library/jar do Sketchware Pro): nome.jar -> base64.
+  Map<String, String> jars;
+  static final validJar = RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.\-]{0,80}\.jar$');
+
+  /// ProGuard do Sketchware Pro: opções ("enabled", "shrink", "obfuscate"…, com "true"/"false") e as regras.
+  /// Encolhe e embaralha o código ao compilar na nuvem.
+  Map<String, String> proguard;
+  String proguardRules;
+  bool get proguardOn => proguard['enabled'] == 'true';
 
   /// Arquiteturas aceitas para as bibliotecas nativas.
   static const nativeAbis = ['arm64-v8a', 'armeabi-v7a', 'armeabi', 'x86', 'x86_64'];
@@ -1424,6 +1482,16 @@ class AppProject {
         for (final e in ((j['nativeLibs'] as Map?) ?? const {}).entries)
           if (validNativeLib.hasMatch('${e.key}')) '${e.key}': '${e.value}',
       },
+      kotlinFiles: {
+        for (final e in ((j['kotlinFiles'] as Map?) ?? const {}).entries)
+          if (validKotlinFile.hasMatch('${e.key}')) '${e.key}': '${e.value}',
+      },
+      jars: {
+        for (final e in ((j['jars'] as Map?) ?? const {}).entries)
+          if (validJar.hasMatch('${e.key}')) '${e.key}': '${e.value}',
+      },
+      proguard: {for (final e in ((j['proguard'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'},
+      proguardRules: '${j['proguardRules'] ?? ''}',
     );
     if (!p.screens.any((s) => s.name == 'main')) {
       p.screens.insert(0, AppScreen(name: 'main'));
@@ -1479,6 +1547,10 @@ class AppProject {
     if (mapsApiKey.isNotEmpty) 'mapsApiKey': mapsApiKey,
     if (localLibs.isNotEmpty) 'localLibs': localLibs,
     if (nativeLibs.isNotEmpty) 'nativeLibs': nativeLibs,
+    if (kotlinFiles.isNotEmpty) 'kotlinFiles': kotlinFiles,
+    if (jars.isNotEmpty) 'jars': jars,
+    if (proguard.isNotEmpty) 'proguard': proguard,
+    if (proguardRules.trim().isNotEmpty) 'proguardRules': proguardRules,
   };
 
   AppProject duplicate() => AppProject.fromJson({...toJson(), 'id': newId(), 'name': '$name (cópia)', 'packageName': '$packageName.copia'});

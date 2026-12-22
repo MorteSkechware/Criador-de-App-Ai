@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/app_project.dart';
 import '../services/apk_builder.dart';
 import '../core/compiler/compiler_modules.dart';
+import '../services/local_libs.dart';
 import '../services/sketchware_import.dart';
 import '../services/sketchware_blocks.dart';
 import '../services/storage.dart';
@@ -132,6 +133,10 @@ class _SketchwareScreenState extends State<SketchwareScreen> with WidgetsBinding
       );
       if (ok != true) return;
       await Storage.instance.save(r.project);
+      if (src.localLibs.isNotEmpty) {
+        final problems = await LocalLibs.installBackup(src.localLibs);
+        if (problems.isNotEmpty) _msg('Biblioteca que não deu para preparar: ${problems.join('; ')}');
+      }
       if (mounted) Navigator.pop<AppProject>(context, r.project);
     } catch (e) {
       _msg('Não foi possível ler: $e');

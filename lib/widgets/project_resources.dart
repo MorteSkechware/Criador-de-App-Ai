@@ -78,7 +78,7 @@ class ProjectResourcesCard extends StatelessWidget {
             AssetsPage(project: p)),
         tile(Icons.memory_outlined, 'Bibliotecas nativas (.so)',
             p.nativeLibs.isEmpty ? 'Nenhuma' : '${p.nativeLibs.length} arquivo(s)', NativeLibsPage(project: p)),
-        tile(Icons.coffee_outlined, 'Arquivos Java', p.javaFiles.isEmpty ? 'Nenhuma classe extra' : '${p.javaFiles.length} classe(s)',
+        tile(Icons.coffee_outlined, 'Arquivos Java e Kotlin', p.javaFiles.isEmpty && p.kotlinFiles.isEmpty ? 'Nenhuma classe extra' : '${p.javaFiles.length + p.kotlinFiles.length} classe(s)',
             JavaFilesPage(project: p)),
         tile(Icons.verified_user_outlined, 'Permissões', extraPerms == 0 ? 'Só as automáticas' : '+$extraPerms escolhida(s)',
             PermissionsPage(project: p)),
@@ -401,11 +401,11 @@ class _JavaFilesPageState extends State<JavaFilesPage> {
     final n = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Nova classe Java'),
+        title: const Text('Nova classe'),
         content: TextField(
           controller: c,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Nome da classe', helperText: 'Começa com maiúscula, ex.: Util'),
+          decoration: const InputDecoration(labelText: 'Nome da classe', helperText: 'Começa com maiúscula, ex.: Util (Util.kt = Kotlin)'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
@@ -414,6 +414,19 @@ class _JavaFilesPageState extends State<JavaFilesPage> {
       ),
     );
     if (n == null || !mounted) return;
+    if (n.endsWith('.kt')) {
+      if (!RegExp(r'^[A-Z]').hasMatch(n) || !AppProject.validKotlinFile.hasMatch(n)) return _snack(context, 'Nome inválido. Ex.: Util.kt');
+      final cls = n.replaceAll('.kt', '');
+      if (p.kotlinFiles.containsKey(n) || p.javaFiles.containsKey('$cls.java')) return _snack(context, 'Já existe "$cls".');
+      p.kotlinFiles[n] = 'package ${p.packageName}\n\n'
+          'object $cls {\n'
+          '    @JvmStatic\n'
+          '    fun ola(nome: String): String = "Olá, \$nome!"\n'
+          '}\n';
+      await _save(p);
+      if (mounted) await _edit(n);
+      return;
+    }
     final file = '${n.replaceAll(RegExp(r'\.java$'), '')}.java';
     if (!AppProject.validJavaFile.hasMatch(file)) return _snack(context, 'Nome inválido. Ex.: Util, MinhaClasse.');
     if (p.javaFiles.containsKey(file) || p.screens.any((s) => '${s.activity}.java' == file)) {
@@ -435,7 +448,11 @@ class _JavaFilesPageState extends State<JavaFilesPage> {
     final r = await FilePicker.platform.pickFiles(type: FileType.any, withData: true, allowMultiple: true);
     if (r == null || !mounted) return;
     for (final f in r.files) {
-      if (f.bytes == null || !f.name.endsWith('.java')) continue;
+      if (f.bytes == null || !RegExp(r'\.(java|kt)$').hasMatch(f.name)) continue;
+      if (AppProject.validKotlinFile.hasMatch(f.name)) {
+        p.kotlinFiles[f.name] = utf8.decode(f.bytes!, allowMalformed: true);
+        continue;
+      }
       if (!AppProject.validJavaFile.hasMatch(f.name)) {
         _snack(context, '"${f.name}": nome de classe inválido.');
         continue;
@@ -446,20 +463,26 @@ class _JavaFilesPageState extends State<JavaFilesPage> {
     if (mounted) setState(() {});
   }
 
+  bool _kotlin(String file) => file.endsWith('.kt');
+  Map<String, String> _filesOf(String file) => _kotlin(file) ? p.kotlinFiles : p.javaFiles;
+
   Future<void> _edit(String file) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => TextEditPage(
           title: file,
-          initial: p.javaFiles[file] ?? '',
-          hint: 'Classe usada pelas telas (ex.: $file → ${file.replaceAll('.java', '')}.ola("Ana") num bloco Java).',
+          initial: _filesOf(file)[file] ?? '',
+          hint: _kotlin(file)
+              ? 'Classe Kotlin: compila só em "Compilar na nuvem".'
+              : 'Classe usada pelas telas (ex.: $file → ${file.replaceAll('.java', '')}.ola("Ana") num bloco Java).',
           validate: (v) {
+            if (_kotlin(file)) return v.trim().isEmpty ? 'O arquivo está vazio.' : null;
             final cls = file.replaceAll('.java', '');
             return RegExp('(class|interface|enum)\\s+$cls\\b').hasMatch(v) ? null : 'O código precisa declarar "class $cls".';
           },
           onSave: (v) async {
-            p.javaFiles[file] = v;
+            _filesOf(file)[file] = v;
             await _save(p);
           },
         ),
@@ -470,11 +493,11 @@ class _JavaFilesPageState extends State<JavaFilesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final names = p.javaFiles.keys.toList()..sort();
+    final names = [...p.javaFiles.keys, ...p.kotlinFiles.keys]..sort();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Arquivos Java'),
-        actions: [SaveAction(project: p), IconButton(tooltip: 'Importar .java', icon: const Icon(Icons.file_open_outlined), onPressed: _import)],
+        title: const Text('Java e Kotlin'),
+        actions: [SaveAction(project: p), IconButton(tooltip: 'Importar .java ou .kt', icon: const Icon(Icons.file_open_outlined), onPressed: _import)],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _new,
@@ -491,14 +514,14 @@ class _JavaFilesPageState extends State<JavaFilesPage> {
                   child: ListTile(
                     leading: const Icon(Icons.code),
                     title: Text(n),
-                    subtitle: Text(CodeGen.javaFile(p, n, p.javaFiles[n]!).$1.replaceFirst('src/', '')),
+                    subtitle: Text((_kotlin(n) ? CodeGen.kotlinFile(p, n, p.kotlinFiles[n]!) : CodeGen.javaFile(p, n, p.javaFiles[n]!)).$1.replaceFirst('src/', '')),
                     onTap: () => _edit(n),
                     trailing: IconButton(
                       tooltip: 'Remover',
                       icon: const Icon(Icons.delete_outline),
                       onPressed: () async {
                         if (!await _confirm(context, 'Remover "$n"?', 'Código que usa esta classe deixa de compilar.')) return;
-                        p.javaFiles.remove(n);
+                        _filesOf(n).remove(n);
                         await _save(p);
                         if (mounted) setState(() {});
                       },
@@ -508,6 +531,115 @@ class _JavaFilesPageState extends State<JavaFilesPage> {
             ]),
     );
   }
+}
+
+// ============================================================================
+// Bibliotecas .jar do projeto (files/library/jar do Sketchware Pro)
+// ============================================================================
+class ProjectJarsPage extends StatefulWidget {
+  const ProjectJarsPage({super.key, required this.project});
+  final AppProject project;
+
+  @override
+  State<ProjectJarsPage> createState() => _ProjectJarsPageState();
+}
+
+class _ProjectJarsPageState extends State<ProjectJarsPage> {
+  AppProject get p => widget.project;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = p.jars.keys.toList()..sort();
+    return Scaffold(
+      appBar: AppBar(title: const Text('.jar do projeto'), actions: [SaveAction(project: p)]),
+      body: names.isEmpty
+          ? _empty(Icons.inventory_2_outlined, 'Nenhum .jar neste projeto. Para adicionar bibliotecas, use Bibliotecas locais.')
+          : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
+              for (final n in names)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.inventory_2_outlined),
+                    title: Text(n),
+                    subtitle: Text(_kb(p.jars[n]!)),
+                    trailing: IconButton(
+                      tooltip: 'Remover',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        if (!await _confirm(context, 'Remover "$n"?', 'Código que usa esta biblioteca deixa de compilar.')) return;
+                        p.jars.remove(n);
+                        await _save(p);
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                ),
+            ]),
+    );
+  }
+}
+
+// ============================================================================
+// ProGuard (Code Shrinking Manager do Sketchware Pro)
+// ============================================================================
+class ProguardPage extends StatefulWidget {
+  const ProguardPage({super.key, required this.project});
+  final AppProject project;
+
+  @override
+  State<ProguardPage> createState() => _ProguardPageState();
+}
+
+class _ProguardPageState extends State<ProguardPage> {
+  AppProject get p => widget.project;
+
+  Widget _switch(String key, String title, String sub, {required bool normal, bool enabled = true}) => SwitchListTile(
+        key: ValueKey('proguard:$key'),
+        title: Text(title),
+        subtitle: Text(sub),
+        value: (p.proguard[key] ?? '$normal') == 'true',
+        onChanged: !enabled
+            ? null
+            : (v) async {
+                setState(() => p.proguard[key] = '$v');
+                await _save(p);
+              },
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('ProGuard'), actions: [SaveAction(project: p)]),
+        body: ListView(children: [
+          _switch('enabled', 'Usar ProGuard', 'Deixa o APK menor e o código mais difícil de copiar. Vale em "Compilar na nuvem".', normal: false),
+          const Divider(height: 1),
+          _switch('shrink', 'Encolher', 'Tira o código que o app não usa', normal: true, enabled: p.proguardOn),
+          _switch('obfuscate', 'Embaralhar nomes', 'Troca os nomes das classes e métodos', normal: true, enabled: p.proguardOn),
+          _switch('optimize', 'Otimizar', 'Melhora o código gerado', normal: false, enabled: p.proguardOn),
+          ListTile(
+            leading: const Icon(Icons.rule),
+            title: const Text('Regras'),
+            subtitle: Text(p.proguardRules.trim().isEmpty ? 'Nenhuma regra sua' : '${p.proguardRules.trim().split('\n').length} linha(s)'),
+            trailing: const Icon(Icons.chevron_right),
+            enabled: p.proguardOn,
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TextEditPage(
+                    title: 'proguard-rules.pro',
+                    initial: p.proguardRules,
+                    hint: 'Uma regra por linha, ex.: -keep class com.exemplo.** { *; }',
+                    onSave: (v) async {
+                      p.proguardRules = v;
+                      await _save(p);
+                    },
+                  ),
+                ),
+              );
+              if (mounted) setState(() {});
+            },
+          ),
+        ]),
+      );
 }
 
 // ============================================================================

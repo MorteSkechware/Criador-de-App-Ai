@@ -10,7 +10,9 @@ import '../models/app_project.dart';
 
 /// Os 4 jeitos de montar uma tela (mais a tela vazia).
 enum ScreenKind {
-  blank('Em branco', 'Tela vazia, como no Sketchware Pro.'),
+  blank('Basic', 'Em branco, com StatusBar e Toolbar.'),
+  empty('Empty', 'Em branco e em tela cheia, sem Toolbar.'),
+  text('Text', 'Com Toolbar e 7 textos prontos.'),
   dashboard('Painel', 'Título, três números em cartões e um botão principal.'),
   feed('Lista', 'Título, campo de busca e uma lista de itens.'),
   detail('Detalhe com ação', 'Cartão com os detalhes, barra de progresso e botão de concluir.'),
@@ -380,6 +382,10 @@ class AppIdeas {
   static const _muted = 0xFF757575;
 
   /// Monta a tela [kind]. [next] = tela aberta pelo botão principal ('' = mostra uma mensagem).
+  /// 7 TextViews com 8 de espaço em volta: o modelo "Text" das telas e os da Custom View no Pro.
+  static List<AppComponent> sampleTexts() =>
+      [for (var i = 1; i <= 7; i++) AppComponent(id: 'textview$i', type: CompType.text, text: 'TextView', padding: 8)];
+
   static AppScreen buildScreen(
     ScreenKind kind, {
     required String name,
@@ -397,6 +403,12 @@ class AppIdeas {
     switch (kind) {
       case ScreenKind.blank:
         break;
+      case ScreenKind.empty:
+        s
+          ..toolbar = false
+          ..statusBar = false;
+      case ScreenKind.text:
+        c.addAll(sampleTexts());
       case ScreenKind.dashboard:
         c.add(_text('titulo', title, size: 24, bold: true));
         if (subtitle.isNotEmpty) c.add(_text('subtitulo', subtitle, size: 14, color: _muted));
@@ -475,7 +487,7 @@ class AppIdeas {
     for (var i = 0; i < sketches.length; i++) {
       final sk = sketches[i];
       p.screens.add(buildScreen(
-        sk.kind == ScreenKind.blank ? ScreenKind.dashboard : sk.kind,
+        const {ScreenKind.blank, ScreenKind.empty, ScreenKind.text}.contains(sk.kind) ? ScreenKind.dashboard : sk.kind,
         name: names[i],
         title: sk.title,
         subtitle: sk.subtitle,

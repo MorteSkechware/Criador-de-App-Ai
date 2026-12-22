@@ -10,7 +10,9 @@ import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../models/pro_view_props.dart';
 import 'codegen.dart';
+import 'block_java.dart';
 import 'floating_menu_lite.dart';
+import 'fragment_java.dart';
 import 'logo.dart';
 
 /// Resultado da exportação: arquivos do projeto no formato do Sketchware Pro.
@@ -60,6 +62,8 @@ class SketchwareExport {
     final p = AppProject.fromJson(original.toJson()); // cópia: o projeto do usuário não muda
     useProjectBlocks(p.customBlocks);
     final notes = <String>[];
+    // a tela que abre um Fragment sozinho é do Criador: vai junto como classe Java do projeto
+    if (CodeGen.usesFragmentHost(p)) p.javaFiles.putIfAbsent('${FragmentJava.hostClass}.java', () => FragmentJava.host(p.packageName));
     final now = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
     final reg = '${now.year}${two(now.month)}${two(now.day)}${two(now.hour)}${two(now.minute)}${two(now.second)}';
@@ -90,10 +94,10 @@ class SketchwareExport {
         'fileType': 0,
         'keyboardSetting': s.keyboard,
         // 1 = barra de título, 2 = tela cheia (sem barra de status), 4 = menu lateral (drawer), 8 = botão flutuante (FAB)
-        'options': (s.toolbar ? 1 : 0) |
-            (s.statusBar ? 0 : 2) |
+        'options': (s.toolbar && !s.isFragment ? 1 : 0) |
+            (s.statusBar || s.isFragment ? 0 : 2) |
             (s.fab ? 8 : 0) |
-            (s.drawer.isNotEmpty && p.customView(s.drawer) != null ? 4 : 0),
+            (CodeGen.hasDrawer(p, s) ? 4 : 0),
         'orientation': s.orientation,
         'theme': -1,
       }));
@@ -191,6 +195,16 @@ class SketchwareExport {
     for (final e in p.javaFiles.entries) {
       images['data/files/java/${e.key}'] = Uint8List.fromList(utf8.encode(CodeGen.javaFile(p, e.key, e.value).$2));
     }
+    for (final e in p.kotlinFiles.entries) {
+      images['data/files/java/${e.key}'] = Uint8List.fromList(utf8.encode(CodeGen.kotlinFile(p, e.key, e.value).$2));
+    }
+    for (final e in p.jars.entries) {
+      try {
+        images['data/files/library/jar/${e.key}'] = base64Decode(e.value);
+      } catch (_) {
+        notes.add('Biblioteca "${e.key}" está corrompida e ficou de fora.');
+      }
+    }
     for (final e in p.resFiles.entries) {
       if (AppProject.validResFile.hasMatch(e.key)) images['data/files/resource/${e.key}'] = Uint8List.fromList(utf8.encode(e.value));
     }
@@ -232,8 +246,8 @@ class SketchwareExport {
       'data/permission': Uint8List.fromList(utf8.encode(jsonEncode(CodeGen.permissionsOf(p)))),
       'data/custom_blocks': Uint8List.fromList(utf8.encode(jsonEncode(custom))),
       'data/stringfog': Uint8List.fromList(utf8.encode('{"enabled":"false"}')),
-      'data/proguard': Uint8List.fromList(utf8.encode('{"debug":"false","enabled":"false"}')),
-      'data/proguard-rules.pro': Uint8List(0),
+      'data/proguard': Uint8List.fromList(utf8.encode(jsonEncode({'debug': 'false', 'enabled': 'false', ...p.proguard}))),
+      'data/proguard-rules.pro': Uint8List.fromList(utf8.encode(p.proguardRules)),
       'resources/icons/icon.png': icon,
       'resources/images/.nomedia': Uint8List(0),
       'resources/sounds/.nomedia': Uint8List(0),
@@ -357,7 +371,7 @@ const _compType = <VarKind, int>{
   VarKind.mediaPlayer: 8, VarKind.soundPool: 9, VarKind.objectAnimator: 10, VarKind.filePicker: 16,
   VarKind.requestNetwork: 17, VarKind.textToSpeech: 18, VarKind.speechToText: 19, VarKind.firebase: 6, VarKind.firebaseAuth: 12, VarKind.firebaseStorage: 14,
   VarKind.gyroscope: 11, VarKind.bluetooth: 20, VarKind.locationManager: 21, VarKind.camera: 15,
-  VarKind.progressDialog: 23, VarKind.datePickerDialog: 24, VarKind.timePickerDialog: 25,
+  VarKind.progressDialog: 23, VarKind.datePickerDialog: 24, VarKind.timePickerDialog: 25, VarKind.fragmentAdapter: 27,
 };
 
 class _Screen {
@@ -420,7 +434,11 @@ class _Screen {
         CompType.mapView => 18,
       };
 
-  static const _root = 'linear_raiz';
+  /// Id do layout principal: o do projeto importado (o código Java pode citá-lo) ou um nome do Criador.
+  String get _root {
+    final r = s.rootId;
+    return r.isEmpty || r == 'raiz' || !AppComponent.validId.hasMatch(r) || s.all.any((c) => c.id == r) ? 'linear_raiz' : r;
+  }
 
   String _uniq(String base) {
     var n = base, i = 2;
@@ -491,7 +509,8 @@ class _Screen {
       if (a.type == ActionType.block) {
         if (a.block != null) {
           _fixBlock(a.block!, inItem, itemList);
-          out.add(a);
+          final code = _fragmentCode(a.block!);
+          out.add(code == null ? a : _b('addSourceDirectly', [code]));
         }
         continue;
       }
@@ -505,7 +524,27 @@ class _Screen {
     return out;
   }
 
+  /// Blocos de Fragment que só o Criador tem viram o Java deles (o Sketchware Pro não conhece).
+  String? _fragmentCode(Block b) {
+    String cls(int i) => '${b.params.elementAtOrNull(i) ?? ''}';
+    return switch (b.op) {
+      'fragmentShow' => 'getSupportFragmentManager().beginTransaction().replace(${cls(0)}.getId(), new ${cls(1)}()).commitAllowingStateLoss();',
+      'dialogFragmentShow' => 'new ${cls(0)}().show(getSupportFragmentManager(), "${cls(0)}");',
+      'intentSetScreen' when BlockJava.screenOf(p, cls(1))?.isFragment ?? false =>
+        '${cls(0)}.setClass(getApplicationContext(), ${FragmentJava.hostClass}.class);\n'
+            '${cls(0)}.putExtra("${FragmentJava.hostExtra}", ${cls(1)}.class.getName());',
+      _ => null,
+    };
+  }
+
   void _fixBlock(Block b, bool inItem, String? itemList) {
+    // o Sketchware Pro guarda a classe da tela (HomeFragmentActivity), não o nome dela
+    final toks = b.def?.params ?? const [];
+    for (var i = 0; i < b.params.length && i < toks.length; i++) {
+      final v = b.params[i];
+      if (v is! String || !const {'m.activity', 'm.fragment', 'm.dialogFragment'}.contains(toks[i])) continue;
+      b.params[i] = BlockJava.screenOf(p, v)?.activity ?? v;
+    }
     b.sub1 = _acts(b.sub1, inItem, itemList);
     b.sub2 = _acts(b.sub2, inItem, itemList);
     for (final x in b.params) {
@@ -580,6 +619,15 @@ class _Screen {
       case ActionType.goTo:
         final sc = p.screen(a.screen);
         if (sc == null) return [];
+        if (sc.isFragment) {
+          return [
+            _b('addSourceDirectly', [
+              sc.type.isDialog
+                  ? 'new ${sc.activity}().show(getSupportFragmentManager(), "${sc.name}");'
+                  : 'startActivity(new Intent(getApplicationContext(), ${FragmentJava.hostClass}.class).putExtra("${FragmentJava.hostExtra}", ${sc.activity}.class.getName()));',
+            ]),
+          ];
+        }
         return [_b('intentSetScreen', [_intent, sc.activity]), _b('startActivity', [_intent])];
       case ActionType.back:
         return [_b('finishActivity', [])];
@@ -962,6 +1010,9 @@ class _Screen {
           EventType.videoError => 'onError',
           EventType.dateChange => 'onDateChange',
           EventType.patternDone => 'onPatternLockComplete',
+          EventType.patternStart => 'onPatternLockStarted',
+          EventType.patternProgress => 'onPatternLockProgress',
+          EventType.patternClear => 'onPatternLockCleared',
           EventType.letterSelected => 'onLetterSelected',
           EventType.timeChange => 'onTimeChanged',
         };
@@ -1083,6 +1134,10 @@ class _Chain {
         }
       }
       if (b.op == 'javaOff' && params.isEmpty && b.params.isNotEmpty) params.add('${b.params.first}');
+      // bloco do usuário que não veio inteiro: o código tem lacunas ({s1}), então vai como comentário para não quebrar o app
+      if (b.op == 'javaOff' && b.spec.startsWith('Meu bloco') && params.isNotEmpty) {
+        params[0] = '/* ${'${params[0]}'.replaceAll('*/', '* /')} */';
+      }
     }
     final type = isVar ? b.type : (b.op == 'javaOff' ? ' ' : (b.op == 'asdView' ? 'v' : (d?.type ?? b.type)));
     m.addAll({
@@ -1091,7 +1146,7 @@ class _Chain {
       'nextBlock': -1,
       'opCode': op,
       'parameters': params,
-      'spec': isVar || b.op == 'definedFunc' ? b.spec : (b.op == 'javaOff' ? 'código Java %s.inputOnly' : (d?.spec ?? b.spec)),
+      'spec': isVar || b.op == 'definedFunc' ? b.spec : (b.op == 'javaOff' ? 'código Java %s.inputOnly' : (d?.spec.replaceAll(RegExp(r'%m\.fragment\b'), '%m.activity') ?? b.spec)),
       'subStack1': -1,
       'subStack2': -1,
       'type': type.isEmpty ? ' ' : type,

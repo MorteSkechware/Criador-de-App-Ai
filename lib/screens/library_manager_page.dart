@@ -7,7 +7,7 @@ import '../models/app_project.dart';
 import '../services/cloud_build.dart' show GoogleServicesInfo;
 import '../services/codegen.dart';
 import '../services/storage.dart';
-import '../widgets/project_resources.dart' show NativeLibsPage;
+import '../widgets/project_resources.dart' show NativeLibsPage, ProguardPage, ProjectJarsPage;
 import 'local_libs_page.dart';
 
 /// Gerenciador de bibliotecas, como o Library Manager do Sketchware Pro:
@@ -73,6 +73,9 @@ class _LibraryManagerPageState extends State<LibraryManagerPage> {
               null, LocalLibsPage(project: p), 'libLocal'),
           item(Icons.memory_outlined, 'Bibliotecas nativas', p.nativeLibs.isEmpty ? 'Adicionar arquivos .so' : '${p.nativeLibs.length} arquivo(s)', null,
               NativeLibsPage(project: p), 'libNative'),
+          if (p.jars.isNotEmpty)
+            item(Icons.folder_zip_outlined, '.jar do projeto', '${p.jars.length} arquivo(s)', null, ProjectJarsPage(project: p), 'libJars'),
+          item(Icons.shield_outlined, 'ProGuard', 'Encolher e proteger o código do app', p.proguardOn, ProguardPage(project: p), 'libProguard'),
         ],
       ),
     );

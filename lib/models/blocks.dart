@@ -416,6 +416,35 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'pagerSetOffscreenPageLimit', '%m.viewpager manter %d páginas carregadas', ' ', '{0}.setOffscreenPageLimit((int)({1}));'),
   BlockDef('Views', 'pagerGetOffscreenPageLimit', 'páginas carregadas de %m.viewpager', 'd', '(double) {0}.getOffscreenPageLimit()'),
   BlockDef('Views', 'ViewPagerNotifyOnDtatChange', '%m.viewpager atualizar', ' ', '{0}_custom.notifyDataSetChanged();'),
+  BlockDef('Views', 'pagerSetFragmentAdapter', '%m.viewpager mostrar as telas de %m.fragmentAdapter quantidade %d', ' ',
+      '{1}.setTabCount((int)({2}));\n{0}.setAdapter({1});'),
+  BlockDef('Views', 'fragmentShow', '%m.view mostrar dentro dele a tela %m.fragment', ' ',
+      '_fragmentos().beginTransaction().replace({0}.getId(), new {1}()).commitAllowingStateLoss();'),
+  // o "if (true)" deixa pôr outros blocos depois sem o Java reclamar de código que nunca roda
+  BlockDef('Views', 'returnTitle', 'devolver título %s', ' ', 'if (true) return {0};'),
+  BlockDef('Views', 'returnFragment', 'devolver Fragment %m.fragment', ' ', 'if (true) return new {0}();'),
+  BlockDef('Componentes', 'dialogFragmentShow', 'abrir a janela %m.dialogFragment', ' ', 'new {0}().show(_fragmentos(), "{0}");'),
+  // PatternLock (desenho de senha)
+  BlockDef('Views', 'patternToString', '%m.patternview desenho %m.listStr em texto', 's', 'criador.widget.PatternLockUtils.patternToString({0}, {1})'),
+  BlockDef('Views', 'patternToMD5', '%m.patternview desenho %m.listStr em MD5', 's', 'criador.widget.PatternLockUtils.patternToMD5({0}, {1})'),
+  BlockDef('Views', 'patternToSha1', '%m.patternview desenho %m.listStr em SHA1', 's', 'criador.widget.PatternLockUtils.patternToSha1({0}, {1})'),
+  BlockDef('Views', 'patternSetDotCount', '%m.patternview pontos por linha %d', ' ', '{0}.setDotCount((int)({1}));'),
+  BlockDef('Views', 'patternSetNormalStateColor', '%m.patternview cor dos pontos %m.color', ' ', '{0}.setNormalStateColor({1});'),
+  BlockDef('Views', 'patternSetCorrectStateColor', '%m.patternview cor do desenho %m.color', ' ', '{0}.setCorrectStateColor({1});'),
+  BlockDef('Views', 'patternSetWrongStateColor', '%m.patternview cor do desenho errado %m.color', ' ', '{0}.setWrongStateColor({1});'),
+  BlockDef('Views', 'patternSetViewMode', '%m.patternview mostrar como %m.patternviewmode', ' ',
+      '{0}.setViewMode(criador.widget.PatternLockView.PatternViewMode.{1});'),
+  BlockDef('Views', 'patternLockClear', '%m.patternview limpar desenho', ' ', '{0}.clearPattern();'),
+  // YouTube
+  BlockDef('Views', 'YTPVLifecycle', '%m.youtubeview pausar junto com a tela', ' ', 'getLifecycle().addObserver({0});'),
+  BlockDef('Views', 'YTPVSetListener', '%m.youtubeview preparar o vídeo %s', 'c',
+      '{0}.addYouTubePlayerListener(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener() {\n'
+          '    @Override public void onReady(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
+          '        youTubePlayer.cueVideo(_videoId({1}), 0);\n{s1}    }\n});'),
+  BlockDef('Views', 'YTPVSetListenerAutoplay', '%m.youtubeview tocar o vídeo %s', 'c',
+      '{0}.addYouTubePlayerListener(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener() {\n'
+          '    @Override public void onReady(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
+          '        youTubePlayer.loadVideo(_videoId({1}), 0);\n{s1}    }\n});'),
   BlockDef('Views', 'setupWithViewPager', '%m.tablayout ligar com %m.viewpager', ' ', '{0}.setupWithViewPager({1});'),
   // menu da barra do app (onCreateOptionsMenu)
   BlockDef('Views', 'menuAddItem', 'menu adicionar id %d título %s', ' ', 'menu.add(0, (int)({0}), 0, {1});'),
@@ -876,6 +905,7 @@ enum VarKind {
   timePickerDialog('TimePickerDialog (escolher hora)', 'timepickerdialog', ''),
   bottomSheet('BottomSheet (painel de baixo)', 'bottomsheet', ''),
   floatingMenu('Menu flutuante (mod menu)', 'floatingmenu', ''),
+  fragmentAdapter('FragmentAdapter (páginas com Fragments)', 'fragmentAdapter', ''),
   custom('Declaração Java', 'custom', '');
 
   const VarKind(this.label, this.menu, this.reporter);
@@ -944,6 +974,10 @@ enum VarKind {
           ],
         VarKind.timePickerDialog => const [
             VarEvent('onTimeSet', 'Ao escolher a hora', {'hour': ('_hour', 'd'), 'minute': ('_minute', 'd')}),
+          ],
+        VarKind.fragmentAdapter => const [
+            VarEvent('onTabAdded', 'Título de cada página (use "devolver título")', {'position': ('_position', 'd'), '@titulo': ('', '')}),
+            VarEvent('onFragmentAdded', 'Fragment de cada página (use "devolver Fragment")', {'position': ('_position', 'd'), '@fragment': ('', '')}),
           ],
         VarKind.bottomSheet => const [VarEvent('onDismiss', 'Ao fechar o painel')],
         VarKind.floatingMenu => const [VarEvent('onOpen', 'Ao abrir o menu'), VarEvent('onClose', 'Ao fechar o menu')],
@@ -1044,8 +1078,12 @@ class ScreenVar {
         VarKind.timePickerDialog => 'private TimePickerDialog $name;\n    private TimePickerDialog.OnTimeSetListener _${name}_listener;',
         VarKind.bottomSheet => 'private android.app.Dialog $name;',
         VarKind.floatingMenu => 'private FloatingMenu $name;',
+        VarKind.fragmentAdapter => 'private $adapterClass $name;',
         VarKind.custom => extra.trim().endsWith(';') ? extra.trim() : '${extra.trim()};',
       };
+
+  /// Classe do adaptador de Fragments, com o mesmo nome do Sketchware Pro (pager -> PagerFragmentAdapter).
+  String get adapterClass => '${name[0].toUpperCase()}${name.substring(1)}FragmentAdapter';
 
   /// Inicialização no onCreate (antes da lógica).
   String? get init => switch (kind) {

@@ -26,6 +26,24 @@ void main() {
     }
   });
 
+  test('editor XML: toda peça da paleta volta com o mesmo tipo', () {
+    for (final t in CompType.values.where((t) => t != CompType.include)) {
+      final p = AppProject(id: 'x', name: 'X', packageName: 'com.t.x');
+      final s = p.screens.first;
+      s.components
+        ..clear()
+        ..add(AppComponent(id: 'peca', type: t, text: 'abc', height: 200, padding: t.isContainer ? 10 : 8, children: [
+          if (t.isContainer) AppComponent(id: 'dentro', type: CompType.text, text: 'oi'),
+        ]));
+      final xml = CodeGen.layoutBody(p, s);
+      final r = XmlLayout(p, s).parse(xml);
+      expect(r.components.single.type, t, reason: xml);
+      expect(r.components.single.customAttrs, isEmpty, reason: t.name);
+      final copy = AppScreen(name: s.name, title: s.title, components: r.components);
+      expect(CodeGen.layoutBody(p, copy), xml, reason: '${t.name}: ${r.notes}');
+    }
+  });
+
   test('editor XML: mudanças à mão viram componentes', () {
     final p = appTemplates.first.build('XML');
     final s = p.screens.first;
