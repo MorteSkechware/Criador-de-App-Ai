@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/motions_page.dart';
 import 'code_text.dart';
 import '../models/app_project.dart';
 import '../services/codegen.dart';
@@ -73,6 +74,7 @@ class ProjectResourcesCard extends StatelessWidget {
     final man = (p.manifestTop.trim().isNotEmpty ? 1 : 0) + (p.manifestApp.trim().isNotEmpty ? 1 : 0);
     return Card(
       child: Column(children: [
+        tile(Icons.animation, 'Animações', p.motions.isEmpty ? 'Letreiros e fundos animados' : '${p.motions.length} animação(ões)', MotionsPage(project: p)),
         tile(Icons.font_download_outlined, 'Fontes', p.fonts.isEmpty ? 'Nenhuma (.ttf/.otf)' : '${p.fonts.length} fonte(s)',
             FontsPage(project: p)),
         tile(Icons.folder_zip_outlined, 'Assets (arquivos extras)', p.assets.isEmpty ? 'Nenhum' : '${p.assets.length} arquivo(s)',

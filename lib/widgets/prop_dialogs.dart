@@ -425,3 +425,62 @@ Future<SidesPick?> pickSides(BuildContext context, String title, List<int> curre
     }),
   );
 }
+
+/// Cartão de propriedade igual ao property_grid_item do Sketchware Pro (80×80, ícone 24, título 11 sp).
+class PropCard extends StatelessWidget {
+  const PropCard(this.icon, this.label, this.value, this.onTap, {super.key, this.accent = false, this.tapKey});
+  final IconData icon;
+  final String label, value;
+  final VoidCallback onTap;
+  final bool accent;
+  final Key? tapKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fg = accent ? cs.onPrimaryContainer : cs.onSurface;
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: Material(
+        color: accent ? cs.primaryContainer : cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: tapKey,
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: SizedBox(
+            width: 80,
+            height: 80,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 24, color: fg),
+                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: value.isEmpty ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, height: 1.15, color: fg),
+                  ),
+                ),
+                if (value.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      value.split('\n').first,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -8,6 +8,8 @@ import 'package:path/path.dart' as pth;
 import '../models/app_project.dart';
 import 'codegen.dart';
 import 'prompt_sanitizer.dart';
+import 'motion_folder.dart';
+import 'motion_java.dart';
 import 'sketchware_import.dart';
 
 /// Um arquivo do aparelho que pode servir de material para a IA (imagem, fonte, XML, Java)
@@ -377,6 +379,7 @@ class LocalMaterials {
     copy.name = name;
     // o que a tela usa vem junto
     for (final c in copy.all) {
+      if (MotionJava.uses(src, c)) MotionFolder.bring(src, q, c.bgImage, (n) => c.bgImage = n);
       for (final img in [c.text, c.bgImage]) {
         if (img.isNotEmpty && src.images.containsKey(img) && !q.images.containsKey(img)) q.images[img] = src.images[img]!;
       }

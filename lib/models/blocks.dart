@@ -27,6 +27,82 @@ class BlockDef {
   static final specToken = RegExp(r'%(?:s\.[A-Za-z]+|m\.[A-Za-z0-9_]+|[sdb])');
 }
 
+// As duas marcas guardam na própria peça a animação e o lugar certo dela: tocar de novo no meio do
+// caminho recomeça sem deixar a peça torta.
+const _animarJava = '''{
+    final View _av = {0};
+    final float[] _ae = {1};
+    final float _ad = _av.getResources().getDisplayMetrics().density;
+    final Object _ao = _av.getTag(0x7E0A0001);
+    float[] _ap = new float[] {_av.getAlpha(), _av.getTranslationX(), _av.getTranslationY(), _av.getScaleX(), _av.getScaleY(), _av.getRotation()};
+    if (_ao instanceof android.animation.AnimatorSet && ((android.animation.AnimatorSet) _ao).isStarted()) {
+        ((android.animation.AnimatorSet) _ao).cancel();
+        _ap = (float[]) _av.getTag(0x7E0A0002);
+    }
+    _av.setTag(0x7E0A0002, _ap);
+    android.animation.ObjectAnimator _a1 = android.animation.ObjectAnimator.ofPropertyValuesHolder(_av,
+        android.animation.PropertyValuesHolder.ofFloat("translationX", _ap[1] + _ae[0] * _ad, _ap[1]),
+        android.animation.PropertyValuesHolder.ofFloat("translationY", _ap[2] + _ae[1] * _ad, _ap[2]),
+        android.animation.PropertyValuesHolder.ofFloat("scaleX", _ap[3] * _ae[2], _ap[3]),
+        android.animation.PropertyValuesHolder.ofFloat("scaleY", _ap[4] * _ae[2], _ap[4]),
+        android.animation.PropertyValuesHolder.ofFloat("rotation", _ap[5] + _ae[3], _ap[5]));
+    android.animation.ObjectAnimator _a2 = android.animation.ObjectAnimator.ofFloat(_av, "alpha", _ap[0] * _ae[4], _ap[0]);
+    _a1.setInterpolator({4});
+    if ({5}) {
+        _a1.setRepeatCount(-1);
+        _a1.setRepeatMode(2);
+        _a2.setRepeatCount(-1);
+        _a2.setRepeatMode(2);
+    }
+    _av.setTranslationX(_ap[1] + _ae[0] * _ad);
+    _av.setTranslationY(_ap[2] + _ae[1] * _ad);
+    _av.setScaleX(_ap[3] * _ae[2]);
+    _av.setScaleY(_ap[4] * _ae[2]);
+    _av.setRotation(_ap[5] + _ae[3]);
+    _av.setAlpha(_ap[0] * _ae[4]);
+    android.animation.AnimatorSet _as = new android.animation.AnimatorSet();
+    _as.playTogether(_a1, _a2);
+    _as.setDuration(Math.max(1, (long) ({2})));
+    _as.setStartDelay(Math.max(0, (long) ({3})));
+    _av.setTag(0x7E0A0001, _as);
+    _as.start();
+}''';
+
+const _pararJava = '''{
+    final View _av = {0};
+    final Object _ao = _av.getTag(0x7E0A0001);
+    if (_ao instanceof android.animation.AnimatorSet && ((android.animation.AnimatorSet) _ao).isStarted()) {
+        ((android.animation.AnimatorSet) _ao).cancel();
+        final float[] _ap = (float[]) _av.getTag(0x7E0A0002);
+        _av.setAlpha(_ap[0]);
+        _av.setTranslationX(_ap[1]);
+        _av.setTranslationY(_ap[2]);
+        _av.setScaleX(_ap[3]);
+        _av.setScaleY(_ap[4]);
+        _av.setRotation(_ap[5]);
+    }
+}''';
+
+// o degradê precisa da largura do texto, que só existe depois de desenhar a tela
+const _textoDegradeJava = '''{
+    final TextView _tv = {0};
+    final int _t1 = {1}, _t2 = {2};
+    _tv.setTextColor(_t1);
+    _tv.post(new Runnable() {
+        @Override
+        public void run() {
+            if (_tv.getLayout() == null) return;
+            float _x0 = _tv.getWidth(), _x1 = 0;
+            for (int _i = 0; _i < _tv.getLayout().getLineCount(); _i++) {
+                _x0 = Math.min(_x0, _tv.getLayout().getLineLeft(_i));
+                _x1 = Math.max(_x1, _tv.getLayout().getLineRight(_i));
+            }
+            _tv.getPaint().setShader(_t1 == _t2 || _x1 <= _x0 ? null : new android.graphics.LinearGradient(_x0, 0, _x1, 0, _t1, _t2, android.graphics.Shader.TileMode.CLAMP));
+            _tv.invalidate();
+        }
+    });
+}''';
+
 /// Operação interna: grupo de blocos vindo da coleção (a paleta devolve, o editor desfaz o grupo).
 const collectionGroupOp = '__colecao';
 
@@ -379,6 +455,10 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'setStrokeView', '%m.view borda %d cor da borda %m.color fundo %m.color', ' ', '{0}.setBackground(_fundo(0, (int)({1}), {2}, {3}));'),
   BlockDef('Views', 'setGradientBackground', '%m.view degradê de %m.color até %m.color', ' ',
       '{0}.setBackground(new GradientDrawable(GradientDrawable.Orientation.BR_TL, new int[] {{1}, {2}}));'),
+  // animações do Criador: o código é inteiro (sem ajudantes), para ir igual para o Sketchware Pro
+  BlockDef('Views', 'animarEfeito', '%m.view animar efeito %m.efeitoAnim duração %d ms atraso %d ms curva %m.curvaAnim repetir sempre %b', ' ', _animarJava),
+  BlockDef('Views', 'pararEfeito', '%m.view parar animação', ' ', _pararJava),
+  BlockDef('Views', 'textoDegrade', '%m.textview degradê no texto de %m.color até %m.color', ' ', _textoDegradeJava),
   BlockDef('Views', 'setElevation', '%m.view sombra (elevação) %d', ' ', '{0}.setElevation((float)({1}));'),
   BlockDef('Views', 'performClick', '%m.view simular toque', ' ', '{0}.performClick();'),
   BlockDef('Views', 'checkViewVisibility', 'visibilidade de %m.view é %m.visible', 'b', '({0}.getVisibility() == View.{1})'),

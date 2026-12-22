@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/motion.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
@@ -687,7 +688,7 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
       };
 
   /// App inteiro (tela principal + telas que os botões abrem + lógica em blocos).
-  static const _fullAppRules = '''
+  static final _fullAppRules = '''
 APP COMPLETO (obrigatório):
 - Crie o app INTEIRO, não só a tela principal: name, color ("#RRGGBB"), darkTheme e screens.
   A primeira tela é "main". Cada botão, cartão ou item que leva a outro lugar abre uma tela que VOCÊ cria em screens,
@@ -747,6 +748,11 @@ APP COMPLETO (obrigatório):
   setRadiusAndStrokeView, setElevation) e, quando quiser um fundo pronto, desenhe em resFiles [{path:"drawable/fundo_x.xml",
   content:"<shape …><gradient android:startColor=… android:endColor=… android:angle=…/><corners android:radius=…/></shape>"}]
   e ponha bgImage: "fundo_x" no componente. Cores combinando com a cor do app.
+- ANIMAÇÃO (opcional, com moderação): no onOpenBlocks, animarEfeito faz uma peça entrar com movimento, args [id, efeito, duração ms,
+  atraso ms, curva, "true" para repetir sempre]. Efeitos: ${EntryEffect.presets.keys.join(', ')}. Curvas: ${MotionCurve.presets.keys.join(', ')}.
+  Ex.: ["titulo","De baixo","600","0","Desacelera","false"]; atrasos de 100 em 100 ms nas peças seguintes. Só Pulsar e Flutuar
+  repetem. Letreiro, capa ou banner animado pronto: um linearV sem filhos com bgImage "modelo:Título", ex. "letreiro:Loja da Ana".
+  Modelos: ${AiAppBuilder.motionModels.keys.join(', ')} (o fundo_movimento serve de fundo para um linearV com filhos). textoDegrade põe degradê nas letras de um título: [id, cor inicial, cor final]. Visual limpo, sem brilho exagerado.
 - Use todos os eventos que fizerem sentido (click, longClick, textChanged, checkedChange, itemClick, itemLongClick,
   bindItem, pageSelected, refresh…) e componentes (timer, requestNetwork, dialog, sharedPreferences, mediaPlayer,
   textToSpeech, filePicker, camera…) em vars. Ids claros em minúsculas (btn_entrar, campo_email, lista_produtos).

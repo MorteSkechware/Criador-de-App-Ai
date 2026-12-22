@@ -33,6 +33,10 @@ import '../widgets/project_resources.dart';
 import '../widgets/more_block_page.dart';
 import '../widgets/my_blocks.dart';
 import '../widgets/phone_preview.dart';
+import '../services/block_java.dart';
+import '../widgets/entry_effect_dialog.dart';
+import 'motion_studio_page.dart';
+import 'motions_page.dart';
 import 'screen_settings_page.dart';
 import 'ai_settings_screen.dart';
 import 'build_screen.dart';
@@ -798,6 +802,12 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     if (list == null) return;
     final i = list.indexOf(c);
     list.removeAt(i);
+    // a animação de entrada vai junto (e volta no Desfazer)
+    final entries = [
+      for (final a in s.onOpen)
+        if (a.block?.op == 'animarEfeito' && s.find('${a.block!.params.firstOrNull}') == null) a,
+    ];
+    s.onOpen.removeWhere(entries.contains);
     if (_selected == c.id) _selected = null;
     _save();
     final m = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
@@ -811,6 +821,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
           label: 'Desfazer',
           onPressed: () {
             list.insert(i.clamp(0, list.length), c);
+            s.onOpen.addAll(entries);
             _save();
           },
         ),
@@ -1133,7 +1144,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             final v = await pickChoice(
               context,
               'Recurso de fundo',
-              {'': 'Nenhum', for (final n in p.images.keys) n: n},
+              {'': 'Nenhum', for (final n in p.images.keys) n: n, if (!p.isCustomView(s)) for (final n in p.motions.keys) n: '$n (animação)'},
               c.bgImage,
               icon: _propIcon,
               thumbs: (k) => Container(
@@ -1142,7 +1153,11 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                   borderRadius: BorderRadius.circular(6),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: k.isEmpty ? null : projectImage(p, k, fit: BoxFit.cover),
+                child: k.isEmpty
+                    ? null
+                    : p.images.containsKey(k) || !p.motions.containsKey(k)
+                    ? projectImage(p, k, fit: BoxFit.cover)
+                    : MotionThumb(project: p, motion: p.motions[k]!),
               ),
               leading: (ctx) => TextButton(
                 onPressed: () async {
@@ -1155,6 +1170,18 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             if (v != null) c.bgImage = v;
           },
         ),
+      if (!p.isCustomView(s) && t != CompType.space) ...[
+        if (p.motions.containsKey(c.bgImage))
+          (Icons.movie_edit, 'Editar animação', c.bgImage, () => _push(MotionStudioPage(project: p, name: c.bgImage))),
+        (
+          Icons.animation,
+          'Animação de entrada',
+          EntryAnimation.label(s, c.id),
+          () async {
+            await pickEntryAnimation(context, s, c, color: p.color);
+          },
+        ),
+      ],
       if (!const {CompType.space, CompType.web}.contains(t))
         (
           Icons.format_color_fill,
@@ -1684,54 +1711,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     _save();
   }
 
-  /// Cartão de propriedade igual ao property_grid_item do Sketchware Pro (80×80, ícone 24, título 11 sp).
-  Widget _propCard(IconData icon, String label, String value, VoidCallback onTap, {bool accent = false, Key? key}) {
-    final cs = Theme.of(context).colorScheme;
-    final fg = accent ? cs.onPrimaryContainer : cs.onSurface;
-    return Padding(
-      padding: const EdgeInsets.all(4),
-      child: Material(
-        color: accent ? cs.primaryContainer : cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          key: key,
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: SizedBox(
-            width: 80,
-            height: 80,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 24, color: fg),
-                const SizedBox(height: 6),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    maxLines: value.isEmpty ? 2 : 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, height: 1.15, color: fg),
-                  ),
-                ),
-                if (value.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(
-                      value.split('\n').first,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _propCard(IconData icon, String label, String value, VoidCallback onTap, {bool accent = false, Key? key}) =>
+      PropCard(icon, label, value, onTap, accent: accent, tapKey: key);
 
   /// "Ver tudo": todas as propriedades em lista, como a tela de propriedades do Sketchware Pro
   /// (property_input_item: ícone à esquerda, nome 16 sp e valor 14 sp).
@@ -2022,6 +2003,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       if (a.type == ActionType.ifCond && a.cond == 'marcado' && a.text == old) a.text = n;
       a.text = a.text.replaceAll('{$old}', '{$n}');
       a.text2 = a.text2.replaceAll('{$old}', '{$n}');
+      if (a.block != null) BlockJava.renameView(a.block!, old, n);
     }
     _selected = n;
     return null;
@@ -3053,6 +3035,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
               'Importar músicas e efeitos sonoros',
               () => _push(SoundsPage(project: p)),
             ),
+            item(Icons.animation, 'Animações', 'Criar letreiros e fundos animados, guardar na pasta', () => _push(MotionsPage(project: p, screen: s)),
+                key: const ValueKey('drawerMotions')),
             item(Icons.font_download_outlined, 'Gerenciador de fontes', 'Importar fontes diferentes', () => _push(FontsPage(project: p))),
             item(Icons.coffee_outlined, 'Gerenciador Java', 'Classes Java e Kotlin', () => _push(JavaFilesPage(project: p))),
             item(Icons.folder_outlined, 'Gerenciador de recursos', 'Arquivos XML de res/ (drawable, anim, menu…)', () => _push(ResFilesPage(project: p)),

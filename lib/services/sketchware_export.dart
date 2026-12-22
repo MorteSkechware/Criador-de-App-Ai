@@ -12,6 +12,7 @@ import '../models/pro_view_props.dart';
 import 'button_look_res.dart';
 import 'codegen.dart';
 import 'draw_pad_lite.dart';
+import 'motion_java.dart';
 import 'block_java.dart';
 import 'floating_menu_lite.dart';
 import 'fragment_java.dart';
@@ -68,6 +69,8 @@ class SketchwareExport {
     if (CodeGen.usesFragmentHost(p)) p.javaFiles.putIfAbsent('${FragmentJava.hostClass}.java', () => FragmentJava.host(p.packageName));
     // estilo dos botões: desenho e animação viram recursos do projeto
     p.resFiles.addAll(ButtonLookRes.files(p));
+    // animações do Estúdio: classes Java do projeto
+    p.javaFiles.addAll(MotionJava.files(p));
     // Área de desenho: o Pro não tem; vai como LinearLayout e a classe do projeto desenha dentro dele
     if ([...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type == CompType.drawPad))) {
       p.javaFiles['DesenhoView.java'] = drawPadJava.replaceFirst('package PKG;', 'package ${p.packageName};');
@@ -141,7 +144,20 @@ class SketchwareExport {
       }
     }
 
+    final ownOps = {for (final s in p.screens) for (final a in CodeGen.actionsOf(s)) if (MotionJava.blockOps.contains(a.block?.op)) a.block!.op};
     final custom = [
+      // blocos de animação do Criador: o Pro recebe com o mesmo nome e código
+      for (final d in ownOps.map((o) => blockDefByOp[o]!))
+        {
+          'code': toFormat(CustomBlock(name: d.op, spec: d.spec, type: d.type, java: d.java)),
+          'color': _signed(blockColor(d)),
+          'name': d.op,
+          'paletteColor': 0,
+          'spec': _proSpec(d.spec),
+          'spec2': '',
+          'type': d.type,
+          'typeName': '',
+        },
       for (final c in p.customBlocks)
         if (c.problem == null)
           {
@@ -264,6 +280,9 @@ class SketchwareExport {
     };
     return SwExport(files, notes);
   }
+
+  /// Escolhas que só o Criador tem (efeito e curva) viram campo de código no Pro.
+  static String _proSpec(String spec) => spec.replaceAll(RegExp(r'%m\.(efeitoAnim|curvaAnim)\b'), '%s.inputOnly');
 
   static String _library(AppProject p) => [
         for (final e in const {'firebaseDB': 0, 'compat': 1, 'admob': 2, 'googleMap': 3}.entries)
@@ -490,6 +509,9 @@ class _Screen {
         init.add(_b('webViewLoadUrl', [c.id, c.text.trim()]));
       }
     }
+    for (final c in s.all.where((c) => !c.isIncluded && MotionJava.uses(p, c))) {
+      init.add(_b('addSourceDirectly', [MotionJava.apply(c.id, c.bgImage)]));
+    }
     for (final c in s.all.where((c) => c.type == CompType.drawPad && !c.isIncluded)) {
       init.add(_b('addSourceDirectly', ['DesenhoView.of(${c.id});']));
     }
@@ -551,6 +573,7 @@ class _Screen {
   }
 
   void _fixBlock(Block b, bool inItem, String? itemList) {
+    MotionJava.toSketchware(b);
     // o Sketchware Pro guarda a classe da tela (HomeFragmentActivity), não o nome dela
     final toks = b.def?.params ?? const [];
     for (var i = 0; i < b.params.length && i < toks.length; i++) {
@@ -880,7 +903,7 @@ class _Screen {
       if (look) ...ButtonLookRes.attrs(p, c, androidx: SketchwareExport._needsCompat(p)).where((x) => !c.customAttrs.keys.any((k) => x.startsWith('$k='))),
       if (c.type == CompType.drawPad) 'android:tag="${CodeGen.drawPadTag(c)}"',
       if (c.rotation != 0) 'android:rotation="${c.rotation}"',
-      if (c.bgImage.isNotEmpty) 'android:background="@drawable/${CodeGen.drawableName(c.bgImage)}"',
+      if (c.bgImage.isNotEmpty && !MotionJava.uses(p, c)) 'android:background="@drawable/${CodeGen.drawableName(c.bgImage)}"',
       for (final e in c.customAttrs.entries)
         if (AppComponent.validAttr.hasMatch(e.key) && e.key != 'android:id' && !inBean.contains(e.key)) '${e.key}="${CodeGen.attrValue(e.value)}"',
     ];
@@ -1168,7 +1191,7 @@ class _Chain {
       'nextBlock': -1,
       'opCode': op,
       'parameters': params,
-      'spec': isVar || b.op == 'definedFunc' ? b.spec : (b.op == 'javaOff' ? 'código Java %s.inputOnly' : (d?.spec.replaceAll(RegExp(r'%m\.fragment\b'), '%m.activity') ?? b.spec)),
+      'spec': isVar || b.op == 'definedFunc' ? b.spec : (b.op == 'javaOff' ? 'código Java %s.inputOnly' : (d == null ? b.spec : SketchwareExport._proSpec(d.spec).replaceAll(RegExp(r'%m\.fragment\b'), '%m.activity'))),
       'subStack1': -1,
       'subStack2': -1,
       'type': type.isEmpty ? ' ' : type,

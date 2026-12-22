@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'blocks.dart';
+import 'motion.dart';
 import 'button_look.dart';
 
 /// Tipos de componente: cada um vira uma View nativa do Android.
@@ -1148,6 +1149,7 @@ class AppProject {
     List<AppScreen>? customViews,
     Map<String, String>? fonts,
     Map<String, String>? assets,
+    Map<String, Motion>? motions,
     Map<String, String>? javaFiles,
     Map<String, String>? resFiles,
     List<String>? permissions,
@@ -1184,6 +1186,7 @@ class AppProject {
        customBlocks = customBlocks ?? [],
        fonts = fonts ?? {},
        assets = assets ?? {},
+       motions = motions ?? {},
        javaFiles = javaFiles ?? {},
        resFiles = resFiles ?? {},
        permissions = permissions ?? [],
@@ -1346,6 +1349,9 @@ class AppProject {
   /// Arquivos extras do app (Assets Manager): caminho (ex.: dados/lista.json) -> base64. Viram assets/`caminho`.
   Map<String, String> assets;
 
+  /// Animações do Estúdio: nome -> camadas. Uma peça usa a animação pelo nome, em [AppComponent.bgImage].
+  Map<String, Motion> motions;
+
   /// Classes Java extras (Java Manager): Nome.java -> código. Sem "package", usa o pacote do app.
   Map<String, String> javaFiles;
 
@@ -1489,6 +1495,10 @@ class AppProject {
         for (final e in ((j['assets'] as Map?) ?? const {}).entries)
           if (validAsset.hasMatch('${e.key}') && !'${e.key}'.contains('..')) '${e.key}': '${e.value}',
       },
+      motions: {
+        for (final e in ((j['motions'] as Map?) ?? const {}).entries)
+          if (Motion.validName.hasMatch('${e.key}') && e.value is Map) '${e.key}': Motion.fromJson(e.value as Map),
+      },
       javaFiles: {
         for (final e in ((j['javaFiles'] as Map?) ?? const {}).entries)
           if (validJavaFile.hasMatch('${e.key}')) '${e.key}': '${e.value}',
@@ -1574,6 +1584,7 @@ class AppProject {
     if (customBlocks.isNotEmpty) 'customBlocks': customBlocks.map((c) => c.toJson()).toList(),
     if (fonts.isNotEmpty) 'fonts': fonts,
     if (assets.isNotEmpty) 'assets': assets,
+    if (motions.isNotEmpty) 'motions': {for (final e in motions.entries) e.key: e.value.toJson()},
     if (javaFiles.isNotEmpty) 'javaFiles': javaFiles,
     if (resFiles.isNotEmpty) 'resFiles': resFiles,
     if (permissions.isNotEmpty) 'permissions': permissions,
@@ -1601,6 +1612,22 @@ class AppProject {
     if (proguard.isNotEmpty) 'proguard': proguard,
     if (proguardRules.trim().isNotEmpty) 'proguardRules': proguardRules,
   };
+
+  /// Guarda uma animação com um nome livre (letreiro, letreiro_2…) e devolve o nome.
+  String addMotion(String base, Motion m) {
+    // palavra por palavra, para o espaço virar _
+    var b = base.split(RegExp(r'[\s_-]+')).map((w) => slug('x$w').substring(1)).where((w) => w.isNotEmpty).join('_');
+    if (!RegExp(r'^[a-z]').hasMatch(b)) b = 'animacao_$b';
+    if (b.length > 34) b = b.substring(0, 34);
+    b = b.replaceAll(RegExp(r'_+$'), '');
+    if (!Motion.validName.hasMatch(b)) b = 'animacao';
+    var n = b;
+    for (var i = 2; motions.containsKey(n) || images.containsKey(n) || resFiles.containsKey('drawable/$n.xml'); i++) {
+      n = '${b}_$i';
+    }
+    motions[n] = m;
+    return n;
+  }
 
   AppProject duplicate() => AppProject.fromJson({...toJson(), 'id': newId(), 'name': '$name (cópia)', 'packageName': '$packageName.copia'});
 }

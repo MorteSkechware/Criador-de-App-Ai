@@ -10,6 +10,7 @@ import 'ai_app_builder.dart';
 import 'button_look_res.dart';
 import 'codegen.dart';
 import 'draw_pad_lite.dart';
+import 'motion_java.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../models/pro_view_props.dart';
@@ -822,6 +823,7 @@ class SketchwareImport {
   /// Peças do Criador que viajaram no .swb como recursos e código comuns: voltam a ser estilo de botão e Área de desenho.
   static void _ownPieces(AppProject p) {
     ButtonLookRes.restore(p);
+    MotionJava.restore(p);
     var pads = false;
     for (final s in [...p.screens, ...p.customViews]) {
       for (final c in s.all.where((c) => c.type == CompType.drawPad)) {

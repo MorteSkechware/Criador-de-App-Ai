@@ -1,5 +1,6 @@
 import '../models/app_project.dart';
 import '../models/blocks.dart';
+import '../models/motion.dart';
 import 'block_java.dart';
 import 'codegen.dart';
 
@@ -414,12 +415,37 @@ class AiAppBuilder {
     return s;
   }
 
+  /// A IA pede uma animação pronta escrevendo "modelo:Título" no fundo da peça (ex.: "letreiro:Loja da Ana").
+  /// O Criador monta as camadas; depois dá para abrir e mudar tudo no Estúdio.
+  static const motionModels = <String, String>{
+    'letreiro': 'Letreiro',
+    'cartao_destaque': 'Cartão com destaque',
+    'promocao': 'Promoção',
+    'titulo_simples': 'Título simples',
+    'fundo_movimento': 'Fundo em movimento',
+  };
+
+  static void aiMotions(AppProject p) {
+    for (final s in p.screens) {
+      for (final c in s.all.where((c) => !c.isIncluded && c.bgImage.isNotEmpty && !p.motions.containsKey(c.bgImage) && !p.images.containsKey(c.bgImage))) {
+        final at = c.bgImage.indexOf(':');
+        final key = (at < 0 ? c.bgImage : c.bgImage.substring(0, at)).trim();
+        final title = at < 0 ? '' : c.bgImage.substring(at + 1).trim();
+        if (!motionModels.containsKey(key) || p.resFiles.containsKey('drawable/$key.xml')) continue;
+        final m = Motion.templates[motionModels[key]]!(title.isEmpty ? p.name : title, p.color);
+        c.bgImage = p.addMotion(key, m);
+        if (c.height == 0 && c.children.isEmpty) c.height = m.height;
+      }
+    }
+  }
+
   /// Tira as referências a imagens/fundos/Custom Views que não estão no projeto (senão o APK não compila).
   /// [keep]: nomes que ainda podem chegar (materiais sugeridos esperando confirmação).
   /// [only]: se dado, só mexe nesses nomes (ex.: materiais que o criador recusou).
   static List<String> dropMissingRefs(AppProject p, {Set<String> keep = const {}, Set<String>? only}) {
     final notes = <String>[];
-    bool has(String n) => p.images.containsKey(n) || p.resFiles.keys.any((k) => k.startsWith('drawable') && k.endsWith('/$n.xml'));
+    aiMotions(p);
+    bool has(String n) => p.images.containsKey(n) || p.motions.containsKey(n) || p.resFiles.keys.any((k) => k.startsWith('drawable') && k.endsWith('/$n.xml'));
     bool drop(String n) => n.isNotEmpty && !keep.contains(n) && (only == null || only.contains(n)) && !has(n);
     for (final s in [...p.screens, ...p.customViews]) {
       for (final c in s.all.where((c) => !c.isIncluded)) {

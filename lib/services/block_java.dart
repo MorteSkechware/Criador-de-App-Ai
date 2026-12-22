@@ -1,5 +1,6 @@
 import '../models/app_project.dart';
 import '../models/blocks.dart';
+import '../models/motion.dart';
 import 'codegen.dart';
 import 'fragment_java.dart';
 
@@ -296,6 +297,19 @@ class BlockJava {
   /// Escolha de componente visual (ex.: %m.textview).
   static bool isViewMenu(String k) => _compKinds.containsKey(k);
 
+  /// Peça que mudou de nome: troca nos campos de escolha de peça, também nos blocos encaixados.
+  static void renameView(Block b, String old, String name) {
+    final kinds = b.def?.params ?? const <String>[];
+    for (var i = 0; i < b.params.length; i++) {
+      final v = b.params[i];
+      if (v is Block) {
+        renameView(v, old, name);
+      } else if (v == old && i < kinds.length && kinds[i].startsWith('m.') && isViewMenu(kinds[i].substring(2))) {
+        b.params[i] = name;
+      }
+    }
+  }
+
   static bool _knownMenu(String k) =>
       _compKinds.containsKey(k) ||
       k == 'list' ||
@@ -303,7 +317,7 @@ class BlockJava {
       fixedMenus.containsKey(k) ||
       const {
         'activity', 'visible', 'color', 'calendarField', 'intentAction', 'resource', 'sound', 'font', 'submenu', //
-        'fragment', 'dialogFragment', 'resource_bg', 'image', 'drawable', 'Permission', 'ResString', 'menu', 'menuitem', 'inputstream', 'import',
+        'fragment', 'dialogFragment', 'resource_bg', 'image', 'drawable', 'Permission', 'ResString', 'menu', 'menuitem', 'inputstream', 'import', 'efeitoAnim', 'curvaAnim',
       }.contains(k);
 
   /// Escolhas com opções fixas (os valores são os mesmos do Sketchware).
@@ -416,6 +430,8 @@ class BlockJava {
       _ when !fixedMenus.containsKey(kind) && customTypeVars(s, kind).isNotEmpty => customTypeVars(s, kind),
       'sound' => [...p.sounds.keys],
       'font' => ['default_font', ...p.fonts.keys],
+      'efeitoAnim' => EntryEffect.presets.keys.toList(),
+      'curvaAnim' => MotionCurve.presets.keys.toList(),
       _ when fixedMenus.containsKey(kind) => fixedMenus[kind]!,
       'visible' => const ['VISIBLE', 'INVISIBLE', 'GONE'],
       'submenu' => const ['submenu1', 'submenu2', 'submenu3'],
@@ -523,6 +539,16 @@ class BlockJava {
         return v;
       case 'fabVisible':
         return v == 'hide' ? 'GONE' : 'VISIBLE';
+      case 'efeitoAnim':
+        final e = EntryEffect.presets[EntryEffect.nameOf(v)];
+        if (e != null) return e.java;
+        // efeito com números próprios, escrito à mão no Sketchware Pro
+        if (RegExp(r'^new float\[\] ?\{(-?[\d.]+f?, ?){4}-?[\d.]+f?\}$').hasMatch(v)) return v;
+        throw _Bad('efeito "$v" não existe (use ${EntryEffect.presets.keys.join(', ')})');
+      case 'curvaAnim':
+        final c = MotionCurve.parse(v);
+        if (c == null) throw _Bad('curva "$v" não existe (use ${MotionCurve.presets.keys.join(', ')})');
+        return c.java;
       case 'aniInterpolator':
         return switch (v) {
           'Accelerate' => 'new android.view.animation.AccelerateInterpolator()',

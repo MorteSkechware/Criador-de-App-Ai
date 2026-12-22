@@ -7,6 +7,7 @@ import '../models/app_project.dart';
 import '../services/codegen.dart';
 import '../models/widget_collection.dart';
 import 'images_page.dart';
+import 'motion_view.dart';
 import '../services/storage.dart';
 
 IconData compIcon(CompType t) => switch (t) {
@@ -1321,6 +1322,15 @@ class _PhonePreviewState extends State<PhonePreview> {
       w = Stack(
         children: [
           Positioned.fill(child: projectImage(widget.project, c.bgImage, fit: BoxFit.cover)),
+          w,
+        ],
+      );
+    }
+    final motion = widget.project.images.containsKey(c.bgImage) ? null : widget.project.motions[c.bgImage];
+    if (motion != null) {
+      w = Stack(
+        children: [
+          Positioned.fill(child: MotionView(motion: motion, project: widget.project, playing: !_editable)),
           w,
         ],
       );

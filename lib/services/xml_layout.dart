@@ -4,6 +4,7 @@ import '../models/app_project.dart';
 import 'button_look_res.dart';
 import 'codegen.dart';
 import 'draw_pad_lite.dart';
+import 'motion_java.dart';
 
 /// Resultado de ler um layout XML editado à mão.
 class XmlLayoutResult {
@@ -276,6 +277,8 @@ class XmlLayout {
       final n = bgRes.substring(10);
       c.bgImage = project.images.keys.firstWhere((k) => CodeGen.drawableName(k) == n, orElse: () => n);
     }
+    // a animação do Estúdio não aparece no XML: continua se ninguém escolheu outro fundo
+    if (c.bgImage.isEmpty && prev != null && MotionJava.uses(project, prev)) c.bgImage = prev.bgImage;
     final text = _attr(e, 'text');
     if (text != null) c.text = _text(text);
     final hint = _attr(e, 'hint') ?? _attr(e, 'queryHint');

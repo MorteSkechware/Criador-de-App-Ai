@@ -1037,7 +1037,7 @@ void main() {
     await settle(t);
     await t.scrollUntilVisible(find.text('Mostrar código-fonte'), 120,
         scrollable: find.descendant(of: find.byKey(const ValueKey('designDrawer')), matching: find.byType(Scrollable)));
-    await t.drag(find.descendant(of: find.byKey(const ValueKey('designDrawer')), matching: find.byType(Scrollable)), const Offset(0, -150));
+    await Scrollable.ensureVisible(t.element(find.text('Mostrar código-fonte')), alignment: 0.5);
     await settle(t);
     await t.tap(find.text('Mostrar código-fonte'));
     await settle(t);
@@ -1049,7 +1049,7 @@ void main() {
     await settle(t);
     await t.scrollUntilVisible(find.text('Editor XML direto'), 120,
         scrollable: find.descendant(of: find.byKey(const ValueKey('designDrawer')), matching: find.byType(Scrollable)));
-    await t.drag(find.descendant(of: find.byKey(const ValueKey('designDrawer')), matching: find.byType(Scrollable)), const Offset(0, -150));
+    await Scrollable.ensureVisible(t.element(find.text('Editor XML direto')), alignment: 0.5);
     await settle(t);
     await t.tap(find.text('Editor XML direto'));
     await settle(t);

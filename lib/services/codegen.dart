@@ -2,6 +2,7 @@ import 'androidx_attrs.dart';
 import 'bluetooth_lite.dart';
 import 'button_look_res.dart';
 import 'draw_pad_lite.dart';
+import 'motion_java.dart';
 import 'floating_menu_lite.dart';
 import 'fragment_java.dart';
 import 'glide_lite.dart';
@@ -134,7 +135,7 @@ class CodeGen {
         if (AppProject.validNativeLib.hasMatch(e.key)) files['jniLibs/${e.key}'] = base64Decode(e.value);
       } catch (_) {}
     }
-    for (final e in p.javaFiles.entries) {
+    for (final e in {...p.javaFiles, ...MotionJava.files(p)}.entries) {
       if (!AppProject.validJavaFile.hasMatch(e.key)) continue;
       final (path, code) = javaFile(p, e.key, e.value);
       files[path] = code;
@@ -3033,6 +3034,8 @@ class _JavaScreen {
           if (c.text.trim().isNotEmpty) b.writeln('        ${c.id}.loadUrl(_url(${CodeGen.javaStr(c.text.trim())}));');
         default:
       }
+      // animação do Estúdio como fundo (depois do fundo que o cartão e o botão põem)
+      if (MotionJava.uses(p, c)) b.writeln('        ${MotionJava.apply(c.id, c.bgImage)}');
       if (c.type == CompType.tabLayout) {
         final tabs = c.items.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
         for (final t in tabs) {
