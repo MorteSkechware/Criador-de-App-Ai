@@ -1290,7 +1290,6 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       ),
       onOff(Icons.grid_on, 'Grade', o.grid, (v) => o.copyWith(grid: v)),
       onOff(Icons.flip, 'Simetria', o.mirror, (v) => o.copyWith(mirror: v)),
-      onOff(Icons.auto_awesome_outlined, 'Brilho', o.glow, (v) => o.copyWith(glow: v)),
     ];
   }
 

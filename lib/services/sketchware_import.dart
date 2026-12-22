@@ -1168,7 +1168,7 @@ class SketchwareImport {
       bold: (((text['textType'] as num?)?.toInt() ?? 0) & 1) == 1,
       color: type == CompType.button && color == 0 ? 0xFFFFFFFF : color,
       background: bg,
-      align: alignOf(g),
+      align: type.isButton && g != 0 && alignOf(g) == 'start' ? 'start|top' : alignOf(g),
       height: ((type.hasItemLayout && type != CompType.spinner) || type == CompType.web || type == CompType.image || type == CompType.drawPad) ? (h > 0 ? h : 0) : 0,
     );
     if (type.hasItemLayout) c.itemLayout = '${v['customView'] ?? ''}'.trim();

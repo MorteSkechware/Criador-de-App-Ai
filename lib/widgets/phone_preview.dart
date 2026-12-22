@@ -1435,7 +1435,6 @@ class _DrawPadPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
     void draw() {
-      if (o.glow) canvas.drawPath(path, pen..color = line.withValues(alpha: 0.28)..strokeWidth = o.width * 2.3);
       canvas.drawPath(path, pen..color = line..strokeWidth = o.width.toDouble());
     }
 

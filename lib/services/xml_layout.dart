@@ -289,6 +289,8 @@ class XmlLayout {
     if (t == CompType.divider && c.background == 0x1F000000) c.background = 0;
     final g = _attr(e, 'gravity') ?? '';
     c.align = g.contains('center_horizontal') || g == 'center' || g.endsWith('|center') ? 'center' : (g.contains('end') || g.contains('right') ? 'end' : 'start');
+    // no botão "start" quer dizer sem gravidade (centralizado): a escolhida no XML fica escrita por inteiro
+    if (t.isButton && c.align == 'start' && RegExp(r'start|left').hasMatch(g)) c.align = g.contains('center_vertical') ? 'start|center_vertical' : 'start|top';
     final w = double.tryParse(_attr(e, 'layout_weight') ?? '');
     final h = _attr(e, 'layout_height');
     final hw = _attr(e, 'layout_width');

@@ -90,12 +90,15 @@ class ThemePalette {
     return (max(x, y) + 0.05) / (min(x, y) + 0.05);
   }
 
-  /// Branco ou preto: o que ler melhor por cima.
-  static int onColor(int bg) => contrast(0xFFFFFFFF, bg) >= contrast(0xFF000000, bg) ? 0xFFFFFFFF : 0xFF000000;
+  /// Texto em cima de uma cor: branco quando dá para ler (como nos botões do Android), senão preto.
+  static int onColor(int bg) => contrast(0xFFFFFFFF, bg) > 3 ? 0xFFFFFFFF : 0xFF000000;
+
+  /// Branco ou preto: o de maior contraste.
+  static int _best(int bg) => contrast(0xFFFFFFFF, bg) >= contrast(0xFF000000, bg) ? 0xFFFFFFFF : 0xFF000000;
 
   /// [c] clareada ou escurecida até ter o contraste pedido sobre [bg].
   static int readable(int c, int bg, double ratio) {
-    final to = onColor(bg);
+    final to = _best(bg);
     for (var t = 0.0; t < 1; t += 0.05) {
       final x = mix(c, to, t);
       if (contrast(x, bg) >= ratio) return x;

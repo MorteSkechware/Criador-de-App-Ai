@@ -97,7 +97,6 @@ class StyleEngine {
       'box-shadow\\s*:\\s*-?[\\d.]+(?:px)?\\s+$_num',
     ]);
     final scale = number('encolher ao tocar', ['\\bscaleOnPress\\s*=\\s*$_num', 'scale\\(\\s*$_num\\s*\\)']);
-    final glow = number('brilho', ['\\bglowIntensity\\s*=\\s*$_num']);
     final textSize = number('tamanho do texto', [
       '\\bfontSize\\s*=\\s*$_num',
       'android:textSize\\s*=\\s*"$_num',
@@ -137,7 +136,6 @@ class StyleEngine {
         borderColor: borderColor,
         elevation: elevation,
         gradient: gradient != 0 || wants != null ? gradient : null,
-        glow: glow == null ? null : glow > 0.2,
         pressScale: scale,
       ),
       color: base,

@@ -589,6 +589,7 @@ class AiAssistant {
         if (x.textSize != y.textSize) props.add('tamanho do texto');
         if (x.bold != y.bold) props.add('negrito');
         if (x.color != y.color || x.background != y.background) props.add('cores');
+        if (x.buttonLook != y.buttonLook) props.add('estilo do botão');
         if (x.align != y.align) props.add('alinhamento');
         if (x.height != y.height) props.add('altura');
         if (x.padding != y.padding && y.type.isContainer) props.add('espaço interno');

@@ -105,14 +105,6 @@ class _ButtonLookPageState extends State<ButtonLookPage> {
             colorTile('lookGradient', 'Segunda cor (degradê)', _l.gradient, 'sem degradê', (v) => _c.buttonLook = _l.copyWith(gradient: v)),
             if (_l.borderWidth > 0)
               colorTile('lookBorderColor', 'Cor da borda', _l.borderColor, 'automática', (v) => _c.buttonLook = _l.copyWith(borderColor: v)),
-            SwitchListTile(
-              key: const ValueKey('lookGlow'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Brilho'),
-              subtitle: const Text('Sombra na cor do botão (Android 9 ou mais novo).'),
-              value: _l.glow,
-              onChanged: (v) => _set(_l.copyWith(glow: v, elevation: v && _l.elevation == 0 ? 8 : null)),
-            ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               key: const ValueKey('lookRemove'),

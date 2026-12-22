@@ -1,8 +1,8 @@
-/// Opções da Área de desenho, guardadas no campo "hint" do componente: "espessura=8; grade; simetria; brilho".
+/// Opções da Área de desenho, guardadas no campo "hint" do componente: "espessura=8; grade; simetria".
 class DrawPadOptions {
-  const DrawPadOptions({this.width = 8, this.grid = false, this.mirror = false, this.glow = false});
+  const DrawPadOptions({this.width = 8, this.grid = false, this.mirror = false});
   final int width;
-  final bool grid, mirror, glow;
+  final bool grid, mirror;
 
   factory DrawPadOptions.of(String v) {
     final parts = v.toLowerCase().split(RegExp(r'[;,]')).map((x) => x.trim()).toSet();
@@ -11,14 +11,13 @@ class DrawPadOptions {
       width: (int.tryParse(w?.group(1) ?? '') ?? 8).clamp(1, 80),
       grid: parts.contains('grade'),
       mirror: parts.contains('simetria'),
-      glow: parts.contains('brilho'),
     );
   }
 
-  DrawPadOptions copyWith({int? width, bool? grid, bool? mirror, bool? glow}) =>
-      DrawPadOptions(width: width ?? this.width, grid: grid ?? this.grid, mirror: mirror ?? this.mirror, glow: glow ?? this.glow);
+  DrawPadOptions copyWith({int? width, bool? grid, bool? mirror}) =>
+      DrawPadOptions(width: width ?? this.width, grid: grid ?? this.grid, mirror: mirror ?? this.mirror);
 
-  String encode() => ['espessura=$width', if (grid) 'grade', if (mirror) 'simetria', if (glow) 'brilho'].join('; ');
+  String encode() => ['espessura=$width', if (grid) 'grade', if (mirror) 'simetria'].join('; ');
 }
 
 /// Área de desenhar com o dedo (assinatura, rabisco, pintura). Uma classe só, sem biblioteca, no pacote do app.
@@ -48,7 +47,7 @@ public class DesenhoView extends View {
         final Path path = new Path();
         int cor;
         float largura;
-        boolean borracha, brilho, simetria;
+        boolean borracha, simetria;
     }
 
     private final ArrayList<Traco> tracos = new ArrayList<Traco>();
@@ -59,7 +58,7 @@ public class DesenhoView extends View {
     private float ultimoX, ultimoY;
     private int cor = Color.BLACK;
     private float espessura = 8;
-    private boolean borracha, simetria, grade, brilho;
+    private boolean borracha, simetria, grade;
 
     public DesenhoView(Context c) {
         this(c, null);
@@ -97,7 +96,6 @@ public class DesenhoView extends View {
                 else if (p.startsWith("cor=")) cor = Color.parseColor(p.substring(4));
                 else if (p.equals("grade")) grade = true;
                 else if (p.equals("simetria")) simetria = true;
-                else if (p.equals("brilho")) brilho = true;
             } catch (IllegalArgumentException e) {
                 // valor torto no layout: fica o padrao
             }
@@ -111,7 +109,6 @@ public class DesenhoView extends View {
     public void setCor(int c) { cor = c; borracha = false; }
     public void setEspessura(double e) { espessura = (float) Math.max(1, e); }
     public void setBorracha(boolean b) { borracha = b; }
-    public void setBrilho(boolean b) { brilho = b; }
     public void setSimetria(boolean b) { simetria = b; invalidate(); }
     public void setGrade(boolean b) { grade = b; invalidate(); }
     public boolean vazio() { return tracos.isEmpty(); }
@@ -178,7 +175,6 @@ public class DesenhoView extends View {
                 atual.cor = cor;
                 atual.largura = dp(borracha ? espessura * 2 : espessura);
                 atual.borracha = borracha;
-                atual.brilho = brilho && !borracha;
                 atual.simetria = simetria;
                 atual.path.moveTo(x, y);
                 atual.path.lineTo(x + 0.1f, y);
@@ -245,11 +241,6 @@ public class DesenhoView extends View {
 
     private void traco(Canvas c, Traco t) {
         pincel.setXfermode(t.borracha ? new PorterDuffXfermode(PorterDuff.Mode.CLEAR) : null);
-        if (t.brilho) {
-            pincel.setColor((t.cor & 0xFFFFFF) | 0x47000000);
-            pincel.setStrokeWidth(t.largura * 2.3f);
-            c.drawPath(t.path, pincel);
-        }
         pincel.setColor(t.cor);
         pincel.setStrokeWidth(t.largura);
         c.drawPath(t.path, pincel);

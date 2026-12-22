@@ -625,8 +625,8 @@ Modelo do app:
   -1 = match_parent). paddingSides/marginSides (opcionais) = [esquerda, cima, direita, baixo] em dp, quando os lados diferem.
   buttonStyle (só em button e materialButton; "" = botão comum) = visual do botão, ex.:
   "cornerRadius=24; elevation=8; gradient=#EC4899; scaleOnPress=0.94". Chaves: cornerRadius 0 a 40, borderWidth, borderColor,
-  elevation 0 a 24, gradient (segunda cor; a primeira é background), glow=true, scaleOnPress 0.8 a 1. Prefira isto a drawable.
-  drawPad (desenhar com o dedo, assinatura): color = cor do traço, hint = "espessura=8; grade; simetria; brilho" (só o que quiser);
+  elevation 0 a 24, gradient (segunda cor; a primeira é background), scaleOnPress 0.8 a 1. Prefira isto a drawable.
+  drawPad (desenhar com o dedo, assinatura): color = cor do traço, hint = "espessura=8; grade; simetria" (só o que quiser);
   blocos drawPad… limpam, desfazem, salvam em PNG e dizem se está vazio.
   Layouts linearH (lado a lado), linearV (um embaixo do outro) e scrollV (rolagem) guardam componentes em children;
   padding = espaço interno (dp); weight (dentro de linearH) divide a largura, ex.: 1. Sem layout: children [].
