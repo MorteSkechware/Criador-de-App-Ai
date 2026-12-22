@@ -11,6 +11,7 @@ import 'button_look_res.dart';
 import 'codegen.dart';
 import 'draw_pad_lite.dart';
 import 'motion_java.dart';
+import 'theme_palette.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../models/pro_view_props.dart';
@@ -824,6 +825,7 @@ class SketchwareImport {
   static void _ownPieces(AppProject p) {
     ButtonLookRes.restore(p);
     MotionJava.restore(p);
+    ThemePalette.fromSwb(p);
     var pads = false;
     for (final s in [...p.screens, ...p.customViews]) {
       for (final c in s.all.where((c) => c.type == CompType.drawPad)) {

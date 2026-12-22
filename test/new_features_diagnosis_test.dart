@@ -362,12 +362,21 @@ void main() {
   });
 
   test('os dois tipos de projeto salvam, exportam em .swb e abrem de novo sem nada que impeça o Sketchware', () async {
+    final full = offlineProject()
+      ..secondaryColor = 0xFF06B6D4
+      ..highContrast = true
+      ..nightColor = 0xFF93C5FD;
+    final back = viaSwb(full);
+    expect(CodeGen.generate(back)['res/values/styles.xml'], CodeGen.generate(full)['res/values/styles.xml']);
+    expect(CodeGen.generate(back)['res/values-night/styles.xml'], CodeGen.generate(full)['res/values-night/styles.xml']);
+    expect(back.resFiles.keys, isNot(contains('values/criador_tema.xml')));
     for (final p in [simpleProject(), offlineProject(), offlineProject(m3: false)]) {
       expect(CodeGen.problems(p), isEmpty);
       final before = jsonEncode(p.toJson());
       final ex = SketchwareExport.export(p);
       expect(jsonEncode(p.toJson()), before, reason: 'exportar não muda o projeto');
-      expect(ex.notes, isEmpty, reason: 'nada ficou de fora');
+      // só o tema completo não cabe no Sketchware Pro: avisa, e volta inteiro no Criador
+      expect(ex.notes, p.material3 ? [contains('só a cor principal')] : isEmpty);
       final d = SketchwareDiagnosis.of(SketchwareImport.fromSwb(ex.swb, 'x.swb'));
       expect([for (final i in d.issues) if (i.level != CompatLevel.info) '$i'], isEmpty);
       await Storage.instance.save(d.project..id = '${p.id}_swb');

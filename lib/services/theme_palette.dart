@@ -7,6 +7,32 @@ import '../models/app_project.dart';
 class ThemePalette {
   ThemePalette._();
 
+  /// O Sketchware Pro só guarda a cor principal: o resto do tema viaja no .swb como comentário num arquivo de
+  /// recursos vazio, que não muda nada lá e volta aqui.
+  static const swbFile = 'values/criador_tema.xml';
+
+  static bool hasExtras(AppProject p) => p.followSystemTheme || (p.material3 && p.themePalette);
+
+  static String toSwb(AppProject p) => '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+      '    <!-- criador:tema paleta=${p.themePalette}; segunda=${p.secondaryColor}; terceira=${p.tertiaryColor}; '
+      'contraste=${p.highContrast}; celular=${p.followSystemTheme}; noite=${p.nightColor} -->\n</resources>\n';
+
+  static void fromSwb(AppProject p) {
+    final x = p.resFiles.remove(swbFile);
+    final m = {
+      for (final m in RegExp(r'(\w+)=(\w+)').allMatches(RegExp('<!-- criador:tema (.*?) -->').firstMatch(x ?? '')?.group(1) ?? '')) m[1]!: m[2]!,
+    };
+    if (m.isEmpty) return;
+    int color(String k) => int.tryParse(m[k] ?? '') ?? 0;
+    p
+      ..themePalette = m['paleta'] == 'true'
+      ..secondaryColor = color('segunda')
+      ..tertiaryColor = color('terceira')
+      ..highContrast = m['contraste'] == 'true'
+      ..followSystemTheme = m['celular'] == 'true'
+      ..nightColor = color('noite');
+  }
+
   /// Trios prontos (nome, cor do app, segunda, terceira).
   static const presets = <(String, int, int, int)>[
     ('Índigo', 0xFF6366F1, 0xFF06B6D4, 0xFFF472B6),

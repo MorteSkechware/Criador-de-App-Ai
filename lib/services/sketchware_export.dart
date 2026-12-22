@@ -13,6 +13,7 @@ import 'button_look_res.dart';
 import 'codegen.dart';
 import 'draw_pad_lite.dart';
 import 'motion_java.dart';
+import 'theme_palette.dart';
 import 'block_java.dart';
 import 'floating_menu_lite.dart';
 import 'fragment_java.dart';
@@ -71,6 +72,11 @@ class SketchwareExport {
     p.resFiles.addAll(ButtonLookRes.files(p));
     // animações do Estúdio: classes Java do projeto
     p.javaFiles.addAll(MotionJava.files(p));
+    if (ThemePalette.hasExtras(p)) {
+      p.resFiles[ThemePalette.swbFile] = ThemePalette.toSwb(p);
+      notes.add('Tema: no Sketchware Pro o app usa só a cor principal${p.followSystemTheme ? ' e não troca para escuro com o celular' : ''}. '
+          'As outras cores vão guardadas e voltam se você abrir o .swb no Criador.');
+    }
     // Área de desenho: o Pro não tem; vai como LinearLayout e a classe do projeto desenha dentro dele
     if ([...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type == CompType.drawPad))) {
       p.javaFiles['DesenhoView.java'] = drawPadJava.replaceFirst('package PKG;', 'package ${p.packageName};');
