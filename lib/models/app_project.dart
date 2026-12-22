@@ -1,6 +1,8 @@
 import 'dart:math';
 
 import 'blocks.dart';
+import 'motion.dart';
+import 'button_look.dart';
 
 /// Tipos de componente: cada um vira uma View nativa do Android.
 enum CompType {
@@ -56,6 +58,8 @@ enum CompType {
   lottie('Animação Lottie', 'LottieAnimationView'),
   patternLock('Desenho de senha (PatternLock)', 'PatternLockView'),
   waveSideBar('Barra de letras (WaveSideBar)', 'WaveSideBar'),
+  // tela de desenhar com o dedo (classe que o Criador escreve no app, sem biblioteca)
+  drawPad('Área de desenho', 'DesenhoView'),
   codeView('Código (CodeView)', 'TextView'),
   otp('Código OTP', 'EditText'),
   // grupo Google do Pro (bibliotecas do Google: compilar na nuvem)
@@ -80,6 +84,7 @@ enum CompType {
     CompType.viewPager,
     CompType.cardView,
     CompType.collapsingToolbar,
+    CompType.youtube,
   }.contains(this);
 
   /// Biblioteca do catálogo (LibraryCatalog) que o componente precisa: só compila na nuvem.
@@ -92,8 +97,11 @@ enum CompType {
     _ => null,
   };
 
+  /// Botões que aceitam estilo ([AppComponent.buttonLook]).
+  bool get isButton => this == CompType.button || this == CompType.materialButton;
+
   /// Classe Java que o Criador escreve dentro do app (no pacote do app).
-  bool get ownClass => this == CompType.patternLock || this == CompType.waveSideBar;
+  bool get ownClass => this == CompType.patternLock || this == CompType.waveSideBar || this == CompType.drawPad;
 
   /// Classe Java do campo na Activity (o Campo Material é o EditText de dentro).
   String get javaClass => switch (this) {
@@ -126,7 +134,7 @@ enum CompType {
     CompType.linearH || CompType.linearV || CompType.card || CompType.cardView || CompType.relative || CompType.include || CompType.signIn =>
       [EventType.click, EventType.longClick],
     CompType.otp => [EventType.textChange],
-    CompType.patternLock => [EventType.patternDone],
+    CompType.patternLock => [EventType.patternDone, EventType.patternStart, EventType.patternProgress, EventType.patternClear],
     CompType.waveSideBar => [EventType.letterSelected],
     CompType.input || CompType.textInput || CompType.autoComplete || CompType.multiAutoComplete => [EventType.textChange],
     CompType.search => [EventType.querySubmit, EventType.queryChange],
@@ -219,7 +227,10 @@ enum EventType {
   dateChange('Ao mudar a data'),
   timeChange('Ao mudar a hora'),
   patternDone('Ao terminar o desenho'),
-  letterSelected('Ao escolher uma letra');
+  letterSelected('Ao escolher uma letra'),
+  patternStart('Ao começar o desenho'),
+  patternProgress('Durante o desenho'),
+  patternClear('Ao limpar o desenho');
 
   const EventType(this.label);
   final String label;
@@ -404,6 +415,7 @@ class AppComponent {
     this.paddingSides,
     this.marginSides,
     Map<String, String>? customAttrs,
+    this.buttonLook,
     Map<EventType, List<AppAction>>? events,
     List<AppComponent>? children,
   }) : customAttrs = customAttrs ?? {},
@@ -468,6 +480,9 @@ class AppComponent {
 
   /// Atributos XML extras (ex.: android:letterSpacing → 0.1).
   Map<String, String> customAttrs;
+
+  /// Estilo do botão (cantos, borda, sombra, degradê, toque); null = o botão comum.
+  ButtonLook? buttonLook;
   Map<EventType, List<AppAction>> events;
 
   /// Include: eventos dos widgets da Custom View incluída, por id de dentro (ex.: "titulo" -> Ao tocar...).
@@ -532,6 +547,7 @@ class AppComponent {
         for (final e in (j['customAttrs'] as Map? ?? const {}).entries)
           if (validAttr.hasMatch('${e.key}')) '${e.key}': '${e.value}',
       },
+      buttonLook: CompType.from(j['type']).isButton ? ButtonLook.decode(j['buttonStyle']) : null,
       events: ev,
       children: (j['children'] as List? ?? const [])
           .whereType<Map>()
@@ -578,6 +594,7 @@ class AppComponent {
     if (paddingSides != null) 'paddingSides': paddingSides,
     if (marginSides != null) 'marginSides': marginSides,
     if (customAttrs.isNotEmpty) 'customAttrs': customAttrs,
+    if (buttonLook != null) 'buttonStyle': buttonLook!.encode(),
     if (children.isNotEmpty) 'children': children.map((c) => c.toJson()).toList(),
     if (events.isNotEmpty) 'events': {for (final e in events.entries) e.key.name: e.value.map((a) => a.toJson()).toList()},
     if (includeEvents.values.any((m) => m.values.any((l) => l.isNotEmpty)))
@@ -761,6 +778,33 @@ class LooseStack {
   Map<String, dynamic> toJson() => {'x': x.roundToDouble(), 'y': y.roundToDouble(), 'actions': actions.map((a) => a.toJson()).toList()};
 }
 
+/// Tipos de tela do Sketchware Pro. O final do nome diz o tipo ("home_fragment" é um Fragment).
+enum ScreenType {
+  activity('Activity', '', 'Tela inteira do app'),
+  fragment('Fragment', '_fragment', 'Pedaço de tela: aparece dentro de outra tela (abas, ViewPager)'),
+  dialogFragment('DialogFragment', '_dialog_fragment', 'Janela que abre por cima da tela'),
+  bottomSheet('BottomSheet', '_bottomdialog_fragment', 'Painel que sobe de baixo da tela');
+
+  const ScreenType(this.label, this.suffix, this.hint);
+  final String label;
+  final String suffix;
+  final String hint;
+
+  /// Abre por cima da tela com show().
+  bool get isDialog => this == dialogFragment || this == bottomSheet;
+
+  static ScreenType of(String name) => switch (name) {
+    _ when name.endsWith('_bottomdialog_fragment') => bottomSheet,
+    _ when name.endsWith('_dialog_fragment') => dialogFragment,
+    _ when name.endsWith('_fragment') => fragment,
+    _ => activity,
+  };
+
+  /// Nome sem o final do tipo ("home_fragment" -> "home").
+  String shortName(String name) =>
+      suffix.isNotEmpty && name.endsWith(suffix) ? name.substring(0, name.length - suffix.length) : name;
+}
+
 class AppScreen {
   AppScreen({
     required this.name,
@@ -777,6 +821,7 @@ class AppScreen {
     this.rootScroll = false,
     this.background = 0,
     this.rootId = '',
+    this.rootPadding,
     List<AppAction>? onFab,
     List<String>? imports,
     Map<String, List<AppAction>>? activityEvents,
@@ -843,6 +888,12 @@ class AppScreen {
   /// O código Java pode citá-lo; o gerador cria um campo com esse nome apontando para a raiz.
   String rootId;
 
+  /// Espaço interno do layout principal (esquerda, cima, direita, baixo) no layout livre; null = nenhum.
+  List<int>? rootPadding;
+
+  static List<int>? _padding(Object? v) =>
+      v is List && v.length == 4 && v.every((x) => x is num) ? [for (final x in v) (x as num).toInt().clamp(0, 500)] : null;
+
   /// Eventos da tela (como os "Activity events" do Sketchware): onBackPressed, onStart, onResume…
   Map<String, List<AppAction>> activityEvents;
   static const activityEventNames = {
@@ -878,6 +929,12 @@ class AppScreen {
   static final validName = RegExp(r'^[a-z][a-z0-9_]{0,59}$');
   String get activity => '${name.split('_').map((s) => s.isEmpty ? '' : '${s[0].toUpperCase()}${s.substring(1)}').join()}Activity';
 
+  /// Tipo da tela (Activity, Fragment, DialogFragment, BottomSheet). Como no Sketchware Pro, vem do final do nome.
+  ScreenType get type => ScreenType.of(name);
+
+  /// Não é uma Activity: aparece dentro de outra tela ou por cima dela.
+  bool get isFragment => type != ScreenType.activity;
+
   factory AppScreen.fromJson(Map<String, dynamic> j) => AppScreen(
     name: '${j['name'] ?? 'main'}',
     title: '${j['title'] ?? ''}',
@@ -896,6 +953,7 @@ class AppScreen {
     rootScroll: j['rootScroll'] == true,
     background: (j['background'] as num?)?.toInt() ?? 0,
     rootId: RegExp(r'^[A-Za-z_]\w{0,60}$').hasMatch('${j['rootId'] ?? ''}') ? '${j['rootId']}' : '',
+    rootPadding: _padding(j['rootPadding']),
     onFab: _actions(j['onFab']),
     imports: [
       for (final x in (j['imports'] as List? ?? const []))
@@ -932,6 +990,7 @@ class AppScreen {
     if (rootScroll) 'rootScroll': true,
     if (background != 0) 'background': background,
     if (rootId.isNotEmpty) 'rootId': rootId,
+    if (rootPadding != null) 'rootPadding': rootPadding,
     if (onFab.isNotEmpty) 'onFab': onFab.map((a) => a.toJson()).toList(),
     if (imports.isNotEmpty) 'imports': imports,
     if (drawer.isNotEmpty) 'drawer': drawer,
@@ -1082,6 +1141,11 @@ class AppProject {
     this.freeLayout = false,
     this.useAndroidx = false,
     this.material3 = false,
+    this.themePalette = false,
+    this.secondaryColor = 0,
+    this.tertiaryColor = 0,
+    this.highContrast = false,
+    this.dynamicColors = false,
     this.target = AppTarget.apk,
     this.crashScreen = true,
     this.number = 0,
@@ -1094,6 +1158,7 @@ class AppProject {
     List<AppScreen>? customViews,
     Map<String, String>? fonts,
     Map<String, String>? assets,
+    Map<String, Motion>? motions,
     Map<String, String>? javaFiles,
     Map<String, String>? resFiles,
     List<String>? permissions,
@@ -1116,13 +1181,21 @@ class AppProject {
     this.mapsApiKey = '',
     List<String>? localLibs,
     Map<String, String>? nativeLibs,
+    Map<String, String>? kotlinFiles,
+    Map<String, String>? jars,
+    Map<String, String>? proguard,
+    this.proguardRules = '',
   }) : manifestAttrs = manifestAttrs ?? [],
        activityXml = activityXml ?? {},
        localLibs = localLibs ?? [],
        nativeLibs = nativeLibs ?? {},
+       kotlinFiles = kotlinFiles ?? {},
+       jars = jars ?? {},
+       proguard = proguard ?? {},
        customBlocks = customBlocks ?? [],
        fonts = fonts ?? {},
        assets = assets ?? {},
+       motions = motions ?? {},
        javaFiles = javaFiles ?? {},
        resFiles = resFiles ?? {},
        permissions = permissions ?? [],
@@ -1170,6 +1243,28 @@ class AppProject {
   /// Liga o AppCompat/Material junto.
   bool material3;
 
+  /// Material 3 com a paleta completa (três cores, fundos e textos com contraste). Projetos antigos ficam
+  /// desligados, para não mudarem de cara sozinhos; ligar o Material 3 liga junto.
+  bool themePalette;
+
+  /// Segunda e terceira cor da paleta (0 = tirada da cor do app).
+  int secondaryColor, tertiaryColor;
+
+  /// Paleta com contraste alto entre fundo e texto.
+  bool highContrast;
+
+  /// Usa as cores do papel de parede do celular (Material You, Android 12+); antes disso vale a cor do app.
+  bool dynamicColors;
+
+  bool get dynamicOn => material3 && dynamicColors;
+
+  /// Liga ou desliga o Material 3 (ligado leva o AppCompat e a paleta completa).
+  void setMaterial3(bool on) {
+    if (on && !material3) themePalette = true;
+    material3 = on;
+    if (on) useAndroidx = true;
+  }
+
   /// Para onde o projeto vai: APK direto pelo Criador (sem as limitações do Sketchware)
   /// ou projeto compatível com o Sketchware Pro (.swb).
   AppTarget target;
@@ -1216,6 +1311,20 @@ class AppProject {
   /// Viram lib/`abi`/libnome.so dentro do APK (System.loadLibrary("nome")).
   Map<String, String> nativeLibs;
 
+  /// Classes Kotlin do projeto (nome.kt -> código). Só compilam na nuvem: o celular não tem o compilador Kotlin.
+  Map<String, String> kotlinFiles;
+  static final validKotlinFile = RegExp(r'^[A-Za-z][A-Za-z0-9_]{0,60}\.kt$');
+
+  /// Bibliotecas .jar guardadas dentro do projeto (files/library/jar do Sketchware Pro): nome.jar -> base64.
+  Map<String, String> jars;
+  static final validJar = RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.\-]{0,80}\.jar$');
+
+  /// ProGuard do Sketchware Pro: opções ("enabled", "shrink", "obfuscate"…, com "true"/"false") e as regras.
+  /// Encolhe e embaralha o código ao compilar na nuvem.
+  Map<String, String> proguard;
+  String proguardRules;
+  bool get proguardOn => proguard['enabled'] == 'true';
+
   /// Arquiteturas aceitas para as bibliotecas nativas.
   static const nativeAbis = ['arm64-v8a', 'armeabi-v7a', 'armeabi', 'x86', 'x86_64'];
   static final validNativeLib = RegExp(r'^(arm64-v8a|armeabi-v7a|armeabi|x86|x86_64)/[A-Za-z0-9_][A-Za-z0-9_.\-]{0,80}\.so$');
@@ -1248,6 +1357,9 @@ class AppProject {
 
   /// Arquivos extras do app (Assets Manager): caminho (ex.: dados/lista.json) -> base64. Viram assets/`caminho`.
   Map<String, String> assets;
+
+  /// Animações do Estúdio: nome -> camadas. Uma peça usa a animação pelo nome, em [AppComponent.bgImage].
+  Map<String, Motion> motions;
 
   /// Classes Java extras (Java Manager): Nome.java -> código. Sem "package", usa o pacote do app.
   Map<String, String> javaFiles;
@@ -1357,6 +1469,11 @@ class AppProject {
       freeLayout: j['freeLayout'] == true,
       useAndroidx: j['useAndroidx'] == true,
       material3: j['material3'] == true,
+      themePalette: j['themePalette'] == true,
+      secondaryColor: j['secondaryColor'] == null ? 0 : _color(j['secondaryColor'], 0),
+      tertiaryColor: j['tertiaryColor'] == null ? 0 : _color(j['tertiaryColor'], 0),
+      highContrast: j['highContrast'] == true,
+      dynamicColors: j['dynamicColors'] == true,
       target: AppTarget.from(j['target']),
       crashScreen: j['crashScreen'] != false,
       number: (j['number'] as num?)?.toInt() ?? 0,
@@ -1386,6 +1503,10 @@ class AppProject {
       assets: {
         for (final e in ((j['assets'] as Map?) ?? const {}).entries)
           if (validAsset.hasMatch('${e.key}') && !'${e.key}'.contains('..')) '${e.key}': '${e.value}',
+      },
+      motions: {
+        for (final e in ((j['motions'] as Map?) ?? const {}).entries)
+          if (Motion.validName.hasMatch('${e.key}') && e.value is Map) '${e.key}': Motion.fromJson(e.value as Map),
       },
       javaFiles: {
         for (final e in ((j['javaFiles'] as Map?) ?? const {}).entries)
@@ -1424,6 +1545,16 @@ class AppProject {
         for (final e in ((j['nativeLibs'] as Map?) ?? const {}).entries)
           if (validNativeLib.hasMatch('${e.key}')) '${e.key}': '${e.value}',
       },
+      kotlinFiles: {
+        for (final e in ((j['kotlinFiles'] as Map?) ?? const {}).entries)
+          if (validKotlinFile.hasMatch('${e.key}')) '${e.key}': '${e.value}',
+      },
+      jars: {
+        for (final e in ((j['jars'] as Map?) ?? const {}).entries)
+          if (validJar.hasMatch('${e.key}')) '${e.key}': '${e.value}',
+      },
+      proguard: {for (final e in ((j['proguard'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'},
+      proguardRules: '${j['proguardRules'] ?? ''}',
     );
     if (!p.screens.any((s) => s.name == 'main')) {
       p.screens.insert(0, AppScreen(name: 'main'));
@@ -1446,6 +1577,11 @@ class AppProject {
     if (freeLayout) 'freeLayout': true,
     if (useAndroidx) 'useAndroidx': true,
     if (material3) 'material3': true,
+    if (themePalette) 'themePalette': true,
+    if (secondaryColor != 0) 'secondaryColor': secondaryColor,
+    if (tertiaryColor != 0) 'tertiaryColor': tertiaryColor,
+    if (highContrast) 'highContrast': true,
+    if (dynamicColors) 'dynamicColors': true,
     if (target != AppTarget.apk) 'target': target.name,
     if (!crashScreen) 'crashScreen': false,
     'screens': screens.map((s) => s.toJson()).toList(),
@@ -1457,6 +1593,7 @@ class AppProject {
     if (customBlocks.isNotEmpty) 'customBlocks': customBlocks.map((c) => c.toJson()).toList(),
     if (fonts.isNotEmpty) 'fonts': fonts,
     if (assets.isNotEmpty) 'assets': assets,
+    if (motions.isNotEmpty) 'motions': {for (final e in motions.entries) e.key: e.value.toJson()},
     if (javaFiles.isNotEmpty) 'javaFiles': javaFiles,
     if (resFiles.isNotEmpty) 'resFiles': resFiles,
     if (permissions.isNotEmpty) 'permissions': permissions,
@@ -1479,7 +1616,27 @@ class AppProject {
     if (mapsApiKey.isNotEmpty) 'mapsApiKey': mapsApiKey,
     if (localLibs.isNotEmpty) 'localLibs': localLibs,
     if (nativeLibs.isNotEmpty) 'nativeLibs': nativeLibs,
+    if (kotlinFiles.isNotEmpty) 'kotlinFiles': kotlinFiles,
+    if (jars.isNotEmpty) 'jars': jars,
+    if (proguard.isNotEmpty) 'proguard': proguard,
+    if (proguardRules.trim().isNotEmpty) 'proguardRules': proguardRules,
   };
+
+  /// Guarda uma animação com um nome livre (letreiro, letreiro_2…) e devolve o nome.
+  String addMotion(String base, Motion m) {
+    // palavra por palavra, para o espaço virar _
+    var b = base.split(RegExp(r'[\s_-]+')).map((w) => slug('x$w').substring(1)).where((w) => w.isNotEmpty).join('_');
+    if (!RegExp(r'^[a-z]').hasMatch(b)) b = 'animacao_$b';
+    if (b.length > 34) b = b.substring(0, 34);
+    b = b.replaceAll(RegExp(r'_+$'), '');
+    if (!Motion.validName.hasMatch(b)) b = 'animacao';
+    var n = b;
+    for (var i = 2; motions.containsKey(n) || images.containsKey(n) || resFiles.containsKey('drawable/$n.xml'); i++) {
+      n = '${b}_$i';
+    }
+    motions[n] = m;
+    return n;
+  }
 
   AppProject duplicate() => AppProject.fromJson({...toJson(), 'id': newId(), 'name': '$name (cópia)', 'packageName': '$packageName.copia'});
 }

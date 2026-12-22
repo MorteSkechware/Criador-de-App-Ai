@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/motion.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
@@ -623,6 +624,11 @@ Modelo do app:
   de start/end/center/center_horizontal/top/bottom/center_vertical, ex.: "center_vertical|end"),
   items (lista: um item por linha), saveItems (lista guardada no aparelho), height (dp; 0 = automático/ocupar o resto;
   -1 = match_parent). paddingSides/marginSides (opcionais) = [esquerda, cima, direita, baixo] em dp, quando os lados diferem.
+  buttonStyle (só em button e materialButton; "" = botão comum) = visual do botão, ex.:
+  "cornerRadius=24; elevation=8; gradient=#EC4899; scaleOnPress=0.94". Chaves: cornerRadius 0 a 40, borderWidth, borderColor,
+  elevation 0 a 24, gradient (segunda cor; a primeira é background), scaleOnPress 0.8 a 1. Prefira isto a drawable.
+  drawPad (desenhar com o dedo, assinatura): color = cor do traço, hint = "espessura=8; grade; simetria" (só o que quiser);
+  blocos drawPad… limpam, desfazem, salvam em PNG e dizem se está vazio.
   Layouts linearH (lado a lado), linearV (um embaixo do outro) e scrollV (rolagem) guardam componentes em children;
   padding = espaço interno (dp); weight (dentro de linearH) divide a largura, ex.: 1. Sem layout: children [].
 - Eventos: button/text -> "click"; checkbox/toggle -> "change"; list -> "itemClick".
@@ -682,7 +688,7 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
       };
 
   /// App inteiro (tela principal + telas que os botões abrem + lógica em blocos).
-  static const _fullAppRules = '''
+  static final _fullAppRules = '''
 APP COMPLETO (obrigatório):
 - Crie o app INTEIRO, não só a tela principal: name, color ("#RRGGBB"), darkTheme e screens.
   A primeira tela é "main". Cada botão, cartão ou item que leva a outro lugar abre uma tela que VOCÊ cria em screens,
@@ -733,10 +739,20 @@ APP COMPLETO (obrigatório):
   tela com os botões/chaves do menu; "id|apps" fica por cima de outros apps; blocos floatingMenuShow, floatingMenuExpand,
   floatingMenuCollapse, floatingMenuSetText, floatingMenuSetColor; eventos onOpen/onClose). O layout do painel fica na tela
   e os widgets dele têm eventos normais em logic (target = id do widget).
+- TIPOS DE TELA (pelo final do nome): "x_fragment" = Fragment (aparece dentro de outra tela), "x_dialog_fragment" = janela,
+  "x_bottomdialog_fragment" = painel de baixo; sem esses finais é uma tela normal. Só use quando fizer sentido. Janela e painel
+  abrem com goTo ou dialogFragmentShow("nome da tela") e fecham com finishActivity. Fragment dentro de um layout: fragmentShow("id do
+  layout", "nome da tela"). Páginas: viewPager + componente "fragmentAdapter" (vars), bloco pagerSetFragmentAdapter(viewpager,
+  fragmentAdapter, quantidade) e os eventos onTabAdded (returnTitle) e onFragmentAdded (if position = n: returnFragment("nome")).
 - VISUAL PERSONALIZADO: use blocos de estilo no onOpenBlocks (setGradientBackground, setCornerRadiusView,
   setRadiusAndStrokeView, setElevation) e, quando quiser um fundo pronto, desenhe em resFiles [{path:"drawable/fundo_x.xml",
   content:"<shape …><gradient android:startColor=… android:endColor=… android:angle=…/><corners android:radius=…/></shape>"}]
   e ponha bgImage: "fundo_x" no componente. Cores combinando com a cor do app.
+- ANIMAÇÃO (opcional, com moderação): no onOpenBlocks, animarEfeito faz uma peça entrar com movimento, args [id, efeito, duração ms,
+  atraso ms, curva, "true" para repetir sempre]. Efeitos: ${EntryEffect.presets.keys.join(', ')}. Curvas: ${MotionCurve.presets.keys.join(', ')}.
+  Ex.: ["titulo","De baixo","600","0","Desacelera","false"]; atrasos de 100 em 100 ms nas peças seguintes. Só Pulsar e Flutuar
+  repetem. Letreiro, capa ou banner animado pronto: um linearV sem filhos com bgImage "modelo:Título", ex. "letreiro:Loja da Ana".
+  Modelos: ${AiAppBuilder.motionModels.keys.join(', ')} (o fundo_movimento serve de fundo para um linearV com filhos). textoDegrade põe degradê nas letras de um título: [id, cor inicial, cor final]. Visual limpo, sem brilho exagerado.
 - Use todos os eventos que fizerem sentido (click, longClick, textChanged, checkedChange, itemClick, itemLongClick,
   bindItem, pageSelected, refresh…) e componentes (timer, requestNetwork, dialog, sharedPreferences, mediaPlayer,
   textToSpeech, filePicker, camera…) em vars. Ids claros em minúsculas (btn_entrar, campo_email, lista_produtos).
@@ -929,6 +945,7 @@ $_newBlockRules''';
         'padding': _n,
         'margin': _n,
         'bgImage': _s,
+        'buttonStyle': _s,
         'weight': _n,
         'events': _arr(_obj({
           'event': {'type': 'string', 'enum': EventType.values.map((t) => t.name).toList()},

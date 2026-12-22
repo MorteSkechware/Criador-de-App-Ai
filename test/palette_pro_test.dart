@@ -60,7 +60,7 @@ void main() {
     expect(f['src/criador/widget/PatternLockView.java'], isNotNull);
     expect(f['src/criador/widget/WaveSideBar.java'], isNotNull);
     final java = '${f['src/com/teste/paleta/MainActivity.java']}';
-    expect(java, contains('setOnPatternListener'));
+    expect(java, contains('addPatternLockListener'));
     expect(java, contains('setOnSelectIndexItemListener'));
     expect(java, contains('loadAd('));
     final man = '${f['AndroidManifest.xml']}';

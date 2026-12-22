@@ -7,7 +7,11 @@ import 'package:path/path.dart' as pth;
 import 'package:pointycastle/export.dart';
 
 import 'ai_app_builder.dart';
+import 'button_look_res.dart';
 import 'codegen.dart';
+import 'draw_pad_lite.dart';
+import 'motion_java.dart';
+import 'theme_palette.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../models/pro_view_props.dart';
@@ -25,10 +29,12 @@ class SwSource {
     Map<String, Uint8List>? sounds,
     Map<String, Uint8List>? fonts,
     Map<String, Uint8List>? dataFiles,
+    Map<String, Map<String, Uint8List>>? localLibs,
   })  : images = images ?? {},
         sounds = sounds ?? {},
         fonts = fonts ?? {},
-        dataFiles = dataFiles ?? {};
+        dataFiles = dataFiles ?? {},
+        localLibs = localLibs ?? {};
 
   /// Fontes (resources/fonts): nome do arquivo -> bytes.
   final Map<String, Uint8List> fonts;
@@ -37,6 +43,9 @@ class SwSource {
   /// Injection/androidmanifest): caminho relativo a data/ -> bytes.
   final Map<String, Uint8List> dataFiles;
 
+  /// Bibliotecas locais guardadas no backup (local_libs/nome/…): nome -> arquivo -> bytes.
+  final Map<String, Map<String, Uint8List>> localLibs;
+
   /// Arquivos de data/ que o Criador entende.
   static bool wantedData(String rel) =>
       rel == 'permission' ||
@@ -44,7 +53,14 @@ class SwSource {
       rel == 'Injection/androidmanifest/attributes.json' ||
       rel == 'Injection/androidmanifest/activities_components.json' ||
       rel == 'Injection/androidmanifest/activity_launcher.txt' ||
-      (rel.startsWith('files/java/') && rel.endsWith('.java')) ||
+      rel == 'proguard' ||
+      rel == 'proguard-rules.pro' ||
+      rel == 'java' ||
+      rel == 'service' ||
+      rel == 'broadcast' ||
+      (RegExp(r'^files/(java|service|broadcast)/').hasMatch(rel) && RegExp(r'\.(java|kt)$').hasMatch(rel)) ||
+      (rel.startsWith('files/library/jar/') && rel.endsWith('.jar')) ||
+      (rel.startsWith('files/library/res/') && wantedData(rel.replaceFirst('files/library/res/', 'files/resource/'))) ||
       rel.startsWith('files/assets/') ||
       (rel.startsWith('files/native_libs/') && rel.endsWith('.so')) ||
       rel == 'view_root' ||
@@ -141,6 +157,12 @@ class SketchwareImport {
     if (project == null || logic == null) {
       throw const FormatException('Faltam "project" ou "data/logic": não parece um backup do Sketchware.');
     }
+    final libs = <String, Map<String, Uint8List>>{};
+    for (final (n, f) in under('local_libs/')) {
+      final parts = n.split('/');
+      if (parts.length < 3 || parts.contains('..') || f.size > _maxOf('.jar')) continue;
+      libs.putIfAbsent(parts[1], () => {})[parts.skip(2).join('/')] = Uint8List.fromList(f.content as List<int>);
+    }
     return SwSource(
       name: pth.basenameWithoutExtension(path),
       origin: path,
@@ -164,9 +186,10 @@ class SketchwareImport {
         for (final (n, f) in under('resources/fonts/'))
           if (!n.endsWith('.nomedia') && f.size <= _maxSound && f.size > 0) pth.basename(n): Uint8List.fromList(f.content as List<int>),
       },
+      localLibs: libs,
       dataFiles: {
         for (final (n, f) in under('data/'))
-          if (SwSource.wantedData(n.substring(5)) && f.size <= _maxSound) n.substring(5): Uint8List.fromList(f.content as List<int>),
+          if (SwSource.wantedData(n.substring(5)) && f.size <= _maxOf(n)) n.substring(5): Uint8List.fromList(f.content as List<int>),
       },
     );
   }
@@ -188,6 +211,7 @@ class SketchwareImport {
 
   static const _maxImage = 3 * 1024 * 1024;
   static const _maxSound = 8 * 1024 * 1024;
+  static int _maxOf(String path) => path.endsWith('.jar') ? 32 * 1024 * 1024 : _maxSound;
 
   /// Pastas onde o Sketchware guarda os projetos e backups.
   static List<String> roots() {
@@ -299,7 +323,7 @@ class SketchwareImport {
       await for (final f in dataDir.list(recursive: true, followLinks: false).handleError((_) {})) {
         if (f is! File) continue;
         final rel = pth.relative(f.path, from: dataDir.path).replaceAll('\\', '/');
-        if (SwSource.wantedData(rel) && await f.length() <= _maxSound) dataFiles[rel] = await f.readAsBytes();
+        if (SwSource.wantedData(rel) && await f.length() <= _maxOf(rel)) dataFiles[rel] = await f.readAsBytes();
       }
     }
     return SwSource(
@@ -351,12 +375,36 @@ class SketchwareImport {
       if (p.permissions.isNotEmpty) notes.add('${p.permissions.length} permissão(ões) importada(s).');
     }
     var secrets = 0;
-    final drawableFonts = <String>{};
+    final drawableFonts = <String>{}, skipped = <String>{};
     for (final e in src.dataFiles.entries) {
-      final k = e.key;
-      if (k.startsWith('files/java/')) {
-        final file = pth.basename(k);
-        if (AppProject.validJavaFile.hasMatch(file)) p.javaFiles[file] = utf8.decode(e.value, allowMalformed: true);
+      final k = e.key.replaceFirst('files/library/res/', 'files/resource/');
+      if (RegExp(r'^files/(java|service|broadcast)/').hasMatch(k)) {
+        // Java/Kotlin Manager, Service e Broadcast do Pro: tudo são classes do projeto
+        final file = pth.basename(k), code = utf8.decode(e.value, allowMalformed: true);
+        if (AppProject.validJavaFile.hasMatch(file)) {
+          p.javaFiles[file] = code;
+        } else if (AppProject.validKotlinFile.hasMatch(file)) {
+          p.kotlinFiles[file] = code;
+        } else {
+          skipped.add(file);
+        }
+      } else if (k.startsWith('files/library/jar/')) {
+        final file = pth.basename(k).replaceAll(RegExp(r'[^A-Za-z0-9_.\-]'), '_');
+        final zip = e.value.length > 22 && e.value[0] == 0x50 && e.value[1] == 0x4B;
+        if (zip && AppProject.validJar.hasMatch(file)) {
+          p.jars[file] = base64Encode(e.value);
+        } else {
+          skipped.add(file);
+        }
+      } else if (k == 'proguard-rules.pro') {
+        p.proguardRules = utf8.decode(e.value, allowMalformed: true).trim();
+      } else if (k == 'proguard') {
+        try {
+          final m = jsonDecode(utf8.decode(e.value, allowMalformed: true));
+          if (m is Map) p.proguard = {for (final x in m.entries) '${x.key}': '${x.value}'};
+        } catch (_) {
+          notes.add('Não deu para ler as opções do ProGuard.');
+        }
       } else if (k.startsWith('files/assets/')) {
         final rel = k.substring('files/assets/'.length);
         if (_secretNames.any(rel.toLowerCase().contains)) {
@@ -439,6 +487,13 @@ class SketchwareImport {
       }
     }
     if (p.javaFiles.isNotEmpty) notes.add('${p.javaFiles.length} arquivo(s) Java importado(s).');
+    if (p.kotlinFiles.isNotEmpty) notes.add('${p.kotlinFiles.length} arquivo(s) Kotlin importado(s) (compilam em "Compilar na nuvem").');
+    if (p.jars.isNotEmpty) notes.add('${p.jars.length} biblioteca(s) .jar do projeto importada(s): ${p.jars.keys.join(', ')}.');
+    if (p.proguardRules.isNotEmpty || p.proguardOn) {
+      notes.add('ProGuard importado (${p.proguardOn ? 'ligado' : 'desligado'}); vale ao compilar na nuvem.');
+    }
+    if (skipped.isNotEmpty) notes.add('Arquivo(s) com nome ou formato que o Criador não aceita: ${skipped.join(', ')}.');
+    _manifestLists(p, src, notes);
     if (p.resFiles.isNotEmpty) notes.add('${p.resFiles.length} recurso(s) XML importado(s) (drawables, cores…).');
     // AppCompat/Material ligado no Library Manager do Sketchware
     final lib = src.dataFiles['library'];
@@ -451,6 +506,7 @@ class SketchwareImport {
         final part = t.substring(i, (t.indexOf('\n@', i + 1) < 0 ? t.length : t.indexOf('\n@', i + 1)));
         if (RegExp(r'"material3"\s*:\s*true').hasMatch(part)) {
           p.material3 = true;
+          p.dynamicColors = RegExp(r'"dynamic_colors"\s*:\s*true').hasMatch(part);
           notes.add('Material 3 ligado, como no projeto original.');
         }
       }
@@ -514,11 +570,55 @@ class SketchwareImport {
         }
       } catch (_) {}
       if (p.localLibs.isNotEmpty) {
-        notes.add('Bibliotecas locais ligadas: ${p.localLibs.join(', ')} (copie em ⋮ → Bibliotecas locais → Copiar do Sketchware Pro).');
+        final outside = p.localLibs.where((n) => !src.localLibs.containsKey(n));
+        notes.add('Bibliotecas locais ligadas: ${p.localLibs.join(', ')}'
+            '${outside.isEmpty ? ' (vieram no backup).' : ' (copie em ⋮ → Bibliotecas locais → Copiar do Sketchware Pro).'}');
       }
     }
     if (p.assets.isNotEmpty) notes.add('${p.assets.length} arquivo(s) de assets importado(s).');
     if (secrets > 0) notes.add('$secrets arquivo(s) de chave/credencial ficaram de fora por segurança.');
+  }
+
+  /// Listas "service", "broadcast" e "java" do Pro: classes que o AndroidManifest dele registra pelo nome.
+  static void _manifestLists(AppProject p, SwSource src, List<String> notes) {
+    final add = StringBuffer();
+    final classes = {for (final f in [...p.javaFiles.keys, ...p.kotlinFiles.keys]) f.split('.').first};
+    final missing = <String>[];
+    for (final (file, tag) in const [('java', 'activity'), ('service', 'service'), ('broadcast', 'receiver')]) {
+      final raw = src.dataFiles[file];
+      if (raw == null || raw.isEmpty) continue;
+      Object? list;
+      try {
+        list = jsonDecode(utf8.decode(raw, allowMalformed: true));
+      } catch (_) {
+        notes.add('Não deu para ler a lista "$file" do manifesto.');
+      }
+      if (list is! List) continue;
+      for (final x in list) {
+        final name = '$x'.trim();
+        if (!RegExp(r'^\.?[A-Za-z_][\w.]*$').hasMatch(name)) continue;
+        final simple = name.split('.').last;
+        if (!classes.contains(simple)) {
+          missing.add(simple); // registrar uma classe que não existe só atrapalha
+          continue;
+        }
+        final own = p.javaFiles['$simple.java'] ?? p.kotlinFiles['$simple.kt'] ?? '';
+        final pkg = RegExp(r'^\s*package\s+([\w.]+)', multiLine: true).firstMatch(own)?.group(1);
+        final full = pkg == null || pkg == p.packageName ? '.$simple' : '$pkg.$simple';
+        if ('${p.manifestApp}\n$add'.contains(RegExp('[".]$simple"'))) continue;
+        add.writeln(switch (tag) {
+          'activity' => '<activity android:name="$full" android:exported="false" />',
+          'service' => '<service android:name="$full" android:enabled="true" android:exported="false" />',
+          _ => '<receiver android:name="$full" android:exported="true">\n'
+              '    <intent-filter><action android:name="$name" /></intent-filter>\n</receiver>',
+        });
+      }
+    }
+    if (add.isNotEmpty) {
+      p.manifestApp = [p.manifestApp.trim(), add.toString().trim()].where((x) => x.isNotEmpty).join('\n');
+      notes.add('Activities, services e broadcasts do Pro registrados no manifesto.');
+    }
+    if (missing.isNotEmpty) notes.add('O manifesto do Pro cita classes que não vieram no backup: ${missing.toSet().join(', ')}.');
   }
 
   static SwImportResult convert(SwSource src) {
@@ -716,8 +816,27 @@ class SketchwareImport {
     }
     if (p.customViews.isNotEmpty) notes.add('${p.customViews.length} Custom View(s) importada(s) (layouts extras).');
     p.link();
+    _ownPieces(p);
     notes.addAll(AiAppBuilder.repairBlocks(p));
     return SwImportResult(p, notes);
+  }
+
+  /// Peças do Criador que viajaram no .swb como recursos e código comuns: voltam a ser estilo de botão e Área de desenho.
+  static void _ownPieces(AppProject p) {
+    ButtonLookRes.restore(p);
+    MotionJava.restore(p);
+    ThemePalette.fromSwb(p);
+    var pads = false;
+    for (final s in [...p.screens, ...p.customViews]) {
+      for (final c in s.all.where((c) => c.type == CompType.drawPad)) {
+        pads = true;
+        if (c.background == 0xFFFFFFFF) c.background = 0;
+        if (c.color == 0xFF000000) c.color = 0;
+        // a chamada que punha a área dentro do LinearLayout no Pro
+        s.onOpen.removeWhere((a) => a.block?.op == 'addSourceDirectly' && '${a.block!.params.firstOrNull}'.trim() == 'DesenhoView.of(${c.id});');
+      }
+    }
+    if (pads) p.javaFiles.remove('DesenhoView.java');
   }
 
   /// Blocos do Gerenciador de blocos do Sketchware Pro no aparelho (resources/block/My Block/block.json).
@@ -831,6 +950,7 @@ class SketchwareImport {
     if (t == 30 || has('TabLayout')) return CompType.tabLayout;
     if (t == 32 || has('BottomNavigationView')) return CompType.bottomNav;
     if (t == 34 || has('PatternLockView')) return CompType.patternLock;
+    if (has('DesenhoView') || (t == 0 && RegExp(r'android:tag="espessura=').hasMatch('${v['inject'] ?? ''}'))) return CompType.drawPad;
     if (t == 35 || has('WaveSideBar')) return CompType.waveSideBar;
     if (t == 44 || has('LottieAnimationView')) return CompType.lottie;
     if (t == 45 || has('YouTubePlayerView')) return CompType.youtube;
@@ -906,6 +1026,14 @@ class SketchwareImport {
     for (final l in children.values) {
       l.sort((a, b) => ((a['index'] as num?) ?? 0).compareTo((b['index'] as num?) ?? 0));
     }
+    // rolagem da tela inteira exportada pelo Criador: volta a ser "a tela rola" e o layout principal fica na raiz
+    final roll = children['root'];
+    if (roll != null && roll.length == 1 && roll.single['id'] == 'rolagem_raiz' && children['rolagem_raiz']?.length == 1) {
+      final main = Map<String, dynamic>.of(children.remove('rolagem_raiz')!.single);
+      main['layout'] = {...?main['layout'] as Map?, 'height': -1};
+      children['root'] = [main];
+      s.rootScroll = true;
+    }
     final skipped = <String, int>{};
     int nOf(Map m, String k, [int d = 0]) => (m[k] as num?)?.toInt() ?? d;
     CompType? containerOf(Map<String, dynamic> v) {
@@ -969,6 +1097,8 @@ class SketchwareImport {
         }
         if (wrapper && RegExp(r'^[A-Za-z_]\w{0,60}$').hasMatch(id)) {
           s.rootId = id;
+          final pads = [for (final k in const ['paddingLeft', 'paddingTop', 'paddingRight', 'paddingBottom']) nOf(layout, k).clamp(0, 500)];
+          if (pads.any((x) => x > 0)) s.rootPadding = pads;
           // o fundo do layout principal vira o fundo da tela (antes se perdia: app escuro ficava branco
           // e o texto branco do título sumia)
           final rbg = (layout['backgroundColor'] as num?)?.toInt() ?? 0;
@@ -1052,8 +1182,8 @@ class SketchwareImport {
       bold: (((text['textType'] as num?)?.toInt() ?? 0) & 1) == 1,
       color: type == CompType.button && color == 0 ? 0xFFFFFFFF : color,
       background: bg,
-      align: alignOf(g),
-      height: ((type.hasItemLayout && type != CompType.spinner) || type == CompType.web || type == CompType.image) ? (h > 0 ? h : 0) : 0,
+      align: type.isButton && g != 0 && alignOf(g) == 'start' ? 'start|top' : alignOf(g),
+      height: ((type.hasItemLayout && type != CompType.spinner) || type == CompType.web || type == CompType.image || type == CompType.drawPad) ? (h > 0 ? h : 0) : 0,
     );
     if (type.hasItemLayout) c.itemLayout = '${v['customView'] ?? ''}'.trim();
     _props(c, v, text, layout);
@@ -1119,6 +1249,11 @@ class SketchwareImport {
       if (k == 'android:id') continue;
       if (k == 'android:rotation' && double.tryParse(val) != null) {
         c.rotation = double.parse(val);
+      } else if (k == 'android:tag' && c.type == CompType.drawPad) {
+        final cor = RegExp(r'cor=(#[0-9A-Fa-f]{6,8})').firstMatch(val);
+        c
+          ..hint = DrawPadOptions.of(val).encode()
+          ..color = parseColor(cor?.group(1), 0);
       } else if (k == 'android:background' && val.startsWith('@drawable/')) {
         c.bgImage = val.substring(10);
       } else {
@@ -1183,6 +1318,7 @@ class SketchwareImport {
           23 => VarKind.progressDialog,
           24 => VarKind.datePickerDialog,
           25 => VarKind.timePickerDialog,
+          27 => VarKind.fragmentAdapter,
           16 => VarKind.filePicker,
           17 => VarKind.requestNetwork,
           18 => VarKind.textToSpeech,
@@ -1290,6 +1426,9 @@ class SketchwareImport {
           'onDateChange' || 'onDateChanged' || 'onSelectedDayChange' => EventType.dateChange,
           'onTimeChanged' => EventType.timeChange,
           'onPatternLockComplete' => EventType.patternDone,
+          'onPatternLockStarted' => EventType.patternStart,
+          'onPatternLockProgress' => EventType.patternProgress,
+          'onPatternLockCleared' => EventType.patternClear,
           'onLetterSelected' => EventType.letterSelected,
           'onPageSelected' => EventType.pageSelected,
           _ => null,

@@ -1,7 +1,10 @@
 import 'package:xml/xml.dart';
 
 import '../models/app_project.dart';
+import 'button_look_res.dart';
 import 'codegen.dart';
+import 'draw_pad_lite.dart';
+import 'motion_java.dart';
 
 /// Resultado de ler um layout XML editado à mão.
 class XmlLayoutResult {
@@ -22,6 +25,18 @@ class XmlLayout {
   final _used = <String>{};
   final _ignored = <String>{};
   final _custom = <String>{};
+
+  /// Atributos que o Criador escreve sozinho em cada peça de biblioteca (não são "personalizados").
+  static const _ownAttrs = {
+    CompType.codeView: {'typeface', 'textIsSelectable'},
+    CompType.otp: {'minEms', 'maxLength', 'inputType', 'letterSpacing', 'gravity', 'hint'},
+    CompType.cardView: {'cardCornerRadius', 'cardElevation', 'cardUseCompatPadding', 'cardBackgroundColor'},
+    CompType.collapsingToolbar: {'contentScrim'},
+    CompType.lottie: {'lottie_autoPlay', 'lottie_loop', 'lottie_url', 'lottie_fileName'},
+    CompType.youtube: {'autoPlay', 'videoId'},
+    CompType.drawPad: {'tag'},
+    CompType.adView: {'adSize', 'adUnitId'},
+  };
 
   static const _known = {
     'id', 'layout_width', 'layout_height', 'layout_weight', 'text', 'hint', 'textSize', 'textColor', 'textStyle',
@@ -102,6 +117,18 @@ class XmlLayout {
   CompType? _type(XmlElement e) {
     final tag = _local(e);
     return switch (tag) {
+      'TextView' when _attr(e, 'typeface') == 'monospace' && _attr(e, 'textIsSelectable') == 'true' => CompType.codeView,
+      'EditText' when _attr(e, 'letterSpacing') == '0.6' && _attr(e, 'maxLength') != null => CompType.otp,
+      'CardView' when _attr(e, 'cardUseCompatPadding') != null => CompType.cardView,
+      'CollapsingToolbarLayout' => CompType.collapsingToolbar,
+      'LottieAnimationView' => CompType.lottie,
+      'PatternLockView' => CompType.patternLock,
+      'WaveSideBar' => CompType.waveSideBar,
+      'DesenhoView' => CompType.drawPad,
+      'AdView' => CompType.adView,
+      'MapView' => CompType.mapView,
+      'SignInButton' => CompType.signIn,
+      'YouTubePlayerView' => CompType.youtube,
       'TextView' || 'AppCompatTextView' || 'MaterialTextView' => CompType.text,
       'MaterialButton' => CompType.materialButton,
       // o gerador escreve o Botão Material como <Button textAllCaps="false">
@@ -216,10 +243,16 @@ class XmlLayout {
         ..itemLayout = prev.itemLayout;
     }
     if (t == CompType.include) c.itemLayout = (_attr(e, 'layout') ?? '').replaceFirst('@layout/', '').trim();
+    // o estilo do botão continua enquanto o fundo for o que ele gerou
+    final look = prev != null && ButtonLookRes.has(prev) && t.isButton && _attr(e, 'background') == '@drawable/${ButtonLookRes.drawable(project, prev)}'
+        ? prev.buttonLook
+        : null;
+    c.buttonLook = look;
     c.customAttrs = {};
     for (final a in e.attributes) {
       if (a.name.prefix == 'xmlns' || a.name.local == 'xmlns') continue;
-      if (_known.contains(a.name.local)) continue;
+      if (look != null && ButtonLookRes.ownAttrs.contains(a.name.qualified)) continue;
+      if (_known.contains(a.name.local) || (_ownAttrs[t]?.contains(a.name.local) ?? false)) continue;
       if ((a.name.prefix == 'android' || a.name.prefix == 'app' || a.name.qualified == 'style') && AppComponent.validAttr.hasMatch(a.name.qualified)) {
         c.customAttrs[a.name.qualified] = a.value;
         _custom.add(a.name.qualified);
@@ -240,10 +273,12 @@ class XmlLayout {
     final allMargin = _dp(_attr(e, 'layout_margin'));
     c.margin = allMargin?.round() ?? -1;
     final bgRes = _attr(e, 'background') ?? '';
-    if (bgRes.startsWith('@drawable/')) {
+    if (bgRes.startsWith('@drawable/') && look == null) {
       final n = bgRes.substring(10);
       c.bgImage = project.images.keys.firstWhere((k) => CodeGen.drawableName(k) == n, orElse: () => n);
     }
+    // a animação do Estúdio não aparece no XML: continua se ninguém escolheu outro fundo
+    if (c.bgImage.isEmpty && prev != null && MotionJava.uses(project, prev)) c.bgImage = prev.bgImage;
     final text = _attr(e, 'text');
     if (text != null) c.text = _text(text);
     final hint = _attr(e, 'hint') ?? _attr(e, 'queryHint');
@@ -252,11 +287,13 @@ class XmlLayout {
     c.bold = (_attr(e, 'textStyle') ?? '').contains('bold');
     c.color = _color(_attr(e, 'textColor')) ?? 0;
     final bg = _color(_attr(e, t == CompType.button ? 'backgroundTint' : 'background')) ?? _color(_attr(e, 'background'));
-    c.background = bg ?? 0;
+    c.background = look != null ? prev!.background : bg ?? 0;
     if (t == CompType.card && c.background == 0xFFFFFFFF) c.background = 0;
     if (t == CompType.divider && c.background == 0x1F000000) c.background = 0;
     final g = _attr(e, 'gravity') ?? '';
     c.align = g.contains('center_horizontal') || g == 'center' || g.endsWith('|center') ? 'center' : (g.contains('end') || g.contains('right') ? 'end' : 'start');
+    // no botão "start" quer dizer sem gravidade (centralizado): a escolhida no XML fica escrita por inteiro
+    if (t.isButton && c.align == 'start' && RegExp(r'start|left').hasMatch(g)) c.align = g.contains('center_vertical') ? 'start|center_vertical' : 'start|top';
     final w = double.tryParse(_attr(e, 'layout_weight') ?? '');
     final h = _attr(e, 'layout_height');
     final hw = _attr(e, 'layout_width');
@@ -307,12 +344,54 @@ class XmlLayout {
           c.text = project.images.keys.firstWhere((k) => CodeGen.drawableName(k) == n, orElse: () => n);
           if (!project.images.containsKey(c.text)) notes.add('Imagem "$n" não está em Imagens do projeto.');
         }
+      case CompType.lottie:
+        c.text = _attr(e, 'lottie_url') ?? _attr(e, 'lottie_fileName') ?? '';
+      case CompType.youtube:
+        c.text = _attr(e, 'videoId') ?? '';
+      case CompType.adView:
+        final size = _attr(e, 'adSize') ?? '', unit = _attr(e, 'adUnitId') ?? '';
+        c
+          ..hint = size == 'BANNER' ? '' : size
+          ..text = unit == CodeGen.testAdmobBanner || unit == project.admobBanner ? '' : unit;
+        if (lg == 'center_horizontal') c.layoutGravity = ''; // já é o padrão do anúncio
+      case CompType.codeView:
+        if (c.padding == 12) c.padding = 8; // 12dp já é o padrão dele
+        if (c.color == 0xFFE6E6E6) c.color = 0;
+        if (c.background == 0xFF263238) c.background = 0;
+      case CompType.otp:
+        c
+          ..max = int.tryParse(_attr(e, 'maxLength') ?? '') ?? 4
+          ..hint = '';
+      case CompType.cardView:
+        final cor = _color(_attr(e, 'cardBackgroundColor')) ?? 0;
+        c.background = cor == 0xFFFFFFFF ? 0 : cor;
+      case CompType.drawPad:
+        final tag = _attr(e, 'tag') ?? '';
+        c
+          ..hint = DrawPadOptions.of(tag).encode()
+          ..color = _color(RegExp(r'cor=(#[0-9A-Fa-f]+)').firstMatch(tag)?.group(1)) ?? 0;
+        if (c.color == 0xFF000000) c.color = 0;
+        if (c.background == 0xFFFFFFFF) c.background = 0;
+        if (c.height == 280) c.height = 0; // o tamanho padrão dele
+      case CompType.waveSideBar || CompType.mapView:
+        // a cor e a posição do mapa vão no código Java, não no XML
+        if (prev != null) {
+          c
+            ..color = prev.color
+            ..text = prev.text
+            ..hint = prev.hint;
+        }
       default:
     }
     if (t.isContainer) {
       var kids = e.childElements.toList();
       // ScrollView: o LinearLayout de dentro só embrulha
-      if ((t == CompType.scrollV || t == CompType.scrollH || t == CompType.swipeRefresh) && kids.length == 1 && _local(kids.first) == 'LinearLayout' && _id(kids.first) == null) {
+      if (const {CompType.scrollV, CompType.scrollH, CompType.swipeRefresh, CompType.cardView, CompType.collapsingToolbar}.contains(t) && kids.length == 1 && _local(kids.first) == 'LinearLayout' && _id(kids.first) == null) {
+        if (t == CompType.cardView || t == CompType.collapsingToolbar) {
+          c.padding = _dp(_attr(kids.first, 'padding'))?.round() ?? c.padding;
+          final gi = _attr(kids.first, 'gravity') ?? '';
+          c.align = gi.contains('center_horizontal') || gi == 'center' ? 'center' : (gi.contains('end') || gi.contains('right') ? 'end' : 'start');
+        }
         kids = kids.first.childElements.toList();
       }
       for (final k in kids) {

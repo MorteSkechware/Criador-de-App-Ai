@@ -33,6 +33,7 @@ String swCompName(VarKind k) => switch (k) {
   VarKind.timePickerDialog => 'TimePickerDialog',
   VarKind.bottomSheet => 'BottomSheet',
   VarKind.floatingMenu => 'FloatingMenu',
+  VarKind.fragmentAdapter => 'FragmentAdapter',
   _ => k.label,
 };
 
@@ -62,6 +63,7 @@ String swCompDescription(VarKind k) => switch (k) {
   VarKind.datePickerDialog => 'DatePickerDialog abre uma janela para escolher a data.',
   VarKind.timePickerDialog => 'TimePickerDialog abre uma janela para escolher a hora.',
   VarKind.bottomSheet => 'BottomSheet abre um layout da tela num painel que sobe de baixo. Em "extra" ponha o id do layout.',
+  VarKind.fragmentAdapter => 'FragmentAdapter mostra telas do tipo Fragment como páginas de um ViewPager.',
   VarKind.floatingMenu => 'Menu flutuante (mod menu): bolinha que se arrasta e abre um layout da tela. Extra: id do layout; "id|apps" fica por cima de outros apps.',
   _ => k.label,
 };
@@ -93,6 +95,7 @@ IconData swCompIcon(VarKind k) => switch (k) {
   VarKind.timePickerDialog => Icons.schedule,
   VarKind.bottomSheet => Icons.vertical_align_top,
   VarKind.floatingMenu => Icons.bubble_chart,
+  VarKind.fragmentAdapter => Icons.view_carousel_outlined,
   VarKind.custom => Icons.code,
   VarKind.boolean => Icons.toggle_on_outlined,
   VarKind.number => Icons.pin_outlined,

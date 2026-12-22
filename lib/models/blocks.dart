@@ -27,6 +27,93 @@ class BlockDef {
   static final specToken = RegExp(r'%(?:s\.[A-Za-z]+|m\.[A-Za-z0-9_]+|[sdb])');
 }
 
+// As duas marcas guardam na própria peça a animação e o lugar certo dela: tocar de novo no meio do
+// caminho recomeça sem deixar a peça torta.
+const _animarJava = '''{
+    final View _av = {0};
+    final float[] _ae = {1};
+    final float _ad = _av.getResources().getDisplayMetrics().density;
+    final Object _ao = _av.getTag(0x7E0A0001);
+    // o encolher ao tocar do botão mexe na mesma escala: volta ao normal, sai durante o efeito e é devolvido no fim
+    _av.setPressed(false);
+    _av.jumpDrawablesToCurrentState();
+    float[] _ap = new float[] {_av.getAlpha(), _av.getTranslationX(), _av.getTranslationY(), _av.getScaleX(), _av.getScaleY(), _av.getRotation()};
+    if (_ao instanceof android.animation.AnimatorSet && ((android.animation.AnimatorSet) _ao).isStarted()) {
+        ((android.animation.AnimatorSet) _ao).cancel();
+        _ap = (float[]) _av.getTag(0x7E0A0002);
+    }
+    _av.setTag(0x7E0A0002, _ap);
+    final android.animation.StateListAnimator _sla = _av.getStateListAnimator();
+    _av.setStateListAnimator(null);
+    android.animation.ObjectAnimator _a1 = android.animation.ObjectAnimator.ofPropertyValuesHolder(_av,
+        android.animation.PropertyValuesHolder.ofFloat("translationX", _ap[1] + _ae[0] * _ad, _ap[1]),
+        android.animation.PropertyValuesHolder.ofFloat("translationY", _ap[2] + _ae[1] * _ad, _ap[2]),
+        android.animation.PropertyValuesHolder.ofFloat("scaleX", _ap[3] * _ae[2], _ap[3]),
+        android.animation.PropertyValuesHolder.ofFloat("scaleY", _ap[4] * _ae[2], _ap[4]),
+        android.animation.PropertyValuesHolder.ofFloat("rotation", _ap[5] + _ae[3], _ap[5]));
+    android.animation.ObjectAnimator _a2 = android.animation.ObjectAnimator.ofFloat(_av, "alpha", _ap[0] * _ae[4], _ap[0]);
+    _a1.setInterpolator({4});
+    if ({5}) {
+        _a1.setRepeatCount(-1);
+        _a1.setRepeatMode(2);
+        _a2.setRepeatCount(-1);
+        _a2.setRepeatMode(2);
+    }
+    _av.setTranslationX(_ap[1] + _ae[0] * _ad);
+    _av.setTranslationY(_ap[2] + _ae[1] * _ad);
+    _av.setScaleX(_ap[3] * _ae[2]);
+    _av.setScaleY(_ap[4] * _ae[2]);
+    _av.setRotation(_ap[5] + _ae[3]);
+    _av.setAlpha(_ap[0] * _ae[4]);
+    android.animation.AnimatorSet _as = new android.animation.AnimatorSet();
+    _as.playTogether(_a1, _a2);
+    _as.setDuration(Math.max(1, (long) ({2})));
+    _as.setStartDelay(Math.max(0, (long) ({3})));
+    _av.setTag(0x7E0A0001, _as);
+    _as.addListener(new android.animation.AnimatorListenerAdapter() {
+        @Override
+        public void onAnimationEnd(android.animation.Animator _an) {
+            _av.setStateListAnimator(_sla);
+        }
+    });
+    _as.start();
+}''';
+
+const _pararJava = '''{
+    final View _av = {0};
+    final Object _ao = _av.getTag(0x7E0A0001);
+    if (_ao instanceof android.animation.AnimatorSet && ((android.animation.AnimatorSet) _ao).isStarted()) {
+        ((android.animation.AnimatorSet) _ao).cancel();
+        final float[] _ap = (float[]) _av.getTag(0x7E0A0002);
+        _av.setAlpha(_ap[0]);
+        _av.setTranslationX(_ap[1]);
+        _av.setTranslationY(_ap[2]);
+        _av.setScaleX(_ap[3]);
+        _av.setScaleY(_ap[4]);
+        _av.setRotation(_ap[5]);
+    }
+}''';
+
+// o degradê precisa da largura do texto, que só existe depois de desenhar a tela
+const _textoDegradeJava = '''{
+    final TextView _tv = {0};
+    final int _t1 = {1}, _t2 = {2};
+    _tv.setTextColor(_t1);
+    _tv.post(new Runnable() {
+        @Override
+        public void run() {
+            if (_tv.getLayout() == null) return;
+            float _x0 = _tv.getWidth(), _x1 = 0;
+            for (int _i = 0; _i < _tv.getLayout().getLineCount(); _i++) {
+                _x0 = Math.min(_x0, _tv.getLayout().getLineLeft(_i));
+                _x1 = Math.max(_x1, _tv.getLayout().getLineRight(_i));
+            }
+            _tv.getPaint().setShader(_t1 == _t2 || _x1 <= _x0 ? null : new android.graphics.LinearGradient(_x0, 0, _x1, 0, _t1, _t2, android.graphics.Shader.TileMode.CLAMP));
+            _tv.invalidate();
+        }
+    });
+}''';
+
 /// Operação interna: grupo de blocos vindo da coleção (a paleta devolve, o editor desfaz o grupo).
 const collectionGroupOp = '__colecao';
 
@@ -379,6 +466,10 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'setStrokeView', '%m.view borda %d cor da borda %m.color fundo %m.color', ' ', '{0}.setBackground(_fundo(0, (int)({1}), {2}, {3}));'),
   BlockDef('Views', 'setGradientBackground', '%m.view degradê de %m.color até %m.color', ' ',
       '{0}.setBackground(new GradientDrawable(GradientDrawable.Orientation.BR_TL, new int[] {{1}, {2}}));'),
+  // animações do Criador: o código é inteiro (sem ajudantes), para ir igual para o Sketchware Pro
+  BlockDef('Views', 'animarEfeito', '%m.view animar efeito %m.efeitoAnim duração %d ms atraso %d ms curva %m.curvaAnim repetir sempre %b', ' ', _animarJava),
+  BlockDef('Views', 'pararEfeito', '%m.view parar animação', ' ', _pararJava),
+  BlockDef('Views', 'textoDegrade', '%m.textview degradê no texto de %m.color até %m.color', ' ', _textoDegradeJava),
   BlockDef('Views', 'setElevation', '%m.view sombra (elevação) %d', ' ', '{0}.setElevation((float)({1}));'),
   BlockDef('Views', 'performClick', '%m.view simular toque', ' ', '{0}.performClick();'),
   BlockDef('Views', 'checkViewVisibility', 'visibilidade de %m.view é %m.visible', 'b', '({0}.getVisibility() == View.{1})'),
@@ -416,6 +507,46 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'pagerSetOffscreenPageLimit', '%m.viewpager manter %d páginas carregadas', ' ', '{0}.setOffscreenPageLimit((int)({1}));'),
   BlockDef('Views', 'pagerGetOffscreenPageLimit', 'páginas carregadas de %m.viewpager', 'd', '(double) {0}.getOffscreenPageLimit()'),
   BlockDef('Views', 'ViewPagerNotifyOnDtatChange', '%m.viewpager atualizar', ' ', '{0}_custom.notifyDataSetChanged();'),
+  BlockDef('Views', 'pagerSetFragmentAdapter', '%m.viewpager mostrar as telas de %m.fragmentAdapter quantidade %d', ' ',
+      '{1}.setTabCount((int)({2}));\n{0}.setAdapter({1});'),
+  BlockDef('Views', 'fragmentShow', '%m.view mostrar dentro dele a tela %m.fragment', ' ',
+      '_fragmentos().beginTransaction().replace({0}.getId(), new {1}()).commitAllowingStateLoss();'),
+  // o "if (true)" deixa pôr outros blocos depois sem o Java reclamar de código que nunca roda
+  BlockDef('Views', 'returnTitle', 'devolver título %s', ' ', 'if (true) return {0};'),
+  BlockDef('Views', 'returnFragment', 'devolver Fragment %m.fragment', ' ', 'if (true) return new {0}();'),
+  BlockDef('Componentes', 'dialogFragmentShow', 'abrir a janela %m.dialogFragment', ' ', 'new {0}().show(_fragmentos(), "{0}");'),
+  // PatternLock (desenho de senha)
+  BlockDef('Views', 'patternToString', '%m.patternview desenho %m.listStr em texto', 's', 'criador.widget.PatternLockUtils.patternToString({0}, {1})'),
+  BlockDef('Views', 'patternToMD5', '%m.patternview desenho %m.listStr em MD5', 's', 'criador.widget.PatternLockUtils.patternToMD5({0}, {1})'),
+  BlockDef('Views', 'patternToSha1', '%m.patternview desenho %m.listStr em SHA1', 's', 'criador.widget.PatternLockUtils.patternToSha1({0}, {1})'),
+  BlockDef('Views', 'patternSetDotCount', '%m.patternview pontos por linha %d', ' ', '{0}.setDotCount((int)({1}));'),
+  BlockDef('Views', 'patternSetNormalStateColor', '%m.patternview cor dos pontos %m.color', ' ', '{0}.setNormalStateColor({1});'),
+  BlockDef('Views', 'patternSetCorrectStateColor', '%m.patternview cor do desenho %m.color', ' ', '{0}.setCorrectStateColor({1});'),
+  BlockDef('Views', 'patternSetWrongStateColor', '%m.patternview cor do desenho errado %m.color', ' ', '{0}.setWrongStateColor({1});'),
+  BlockDef('Views', 'patternSetViewMode', '%m.patternview mostrar como %m.patternviewmode', ' ',
+      '{0}.setViewMode(criador.widget.PatternLockView.PatternViewMode.{1});'),
+  BlockDef('Views', 'patternLockClear', '%m.patternview limpar desenho', ' ', '{0}.clearPattern();'),
+  // Área de desenho
+  BlockDef('Views', 'drawPadColor', '%m.drawpad cor do traço %m.color', ' ', 'DesenhoView.of({0}).setCor({1});'),
+  BlockDef('Views', 'drawPadWidth', '%m.drawpad espessura do traço %d', ' ', 'DesenhoView.of({0}).setEspessura({1});'),
+  BlockDef('Views', 'drawPadEraser', '%m.drawpad borracha %b', ' ', 'DesenhoView.of({0}).setBorracha({1});'),
+  BlockDef('Views', 'drawPadMirror', '%m.drawpad simetria %b', ' ', 'DesenhoView.of({0}).setSimetria({1});'),
+  BlockDef('Views', 'drawPadGrid', '%m.drawpad grade %b', ' ', 'DesenhoView.of({0}).setGrade({1});'),
+  BlockDef('Views', 'drawPadUndo', '%m.drawpad desfazer traço', ' ', 'DesenhoView.of({0}).desfazer();'),
+  BlockDef('Views', 'drawPadRedo', '%m.drawpad refazer traço', ' ', 'DesenhoView.of({0}).refazer();'),
+  BlockDef('Views', 'drawPadClear', '%m.drawpad limpar desenho', ' ', 'DesenhoView.of({0}).limpar();'),
+  BlockDef('Views', 'drawPadSave', '%m.drawpad salvar PNG em %s', ' ', 'DesenhoView.of({0}).salvarPng({1});'),
+  BlockDef('Views', 'drawPadEmpty', '%m.drawpad está vazio', 'b', 'DesenhoView.of({0}).vazio()'),
+  // YouTube
+  BlockDef('Views', 'YTPVLifecycle', '%m.youtubeview pausar junto com a tela', ' ', 'getLifecycle().addObserver({0});'),
+  BlockDef('Views', 'YTPVSetListener', '%m.youtubeview preparar o vídeo %s', 'c',
+      '{0}.addYouTubePlayerListener(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener() {\n'
+          '    @Override public void onReady(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
+          '        youTubePlayer.cueVideo(_videoId({1}), 0);\n{s1}    }\n});'),
+  BlockDef('Views', 'YTPVSetListenerAutoplay', '%m.youtubeview tocar o vídeo %s', 'c',
+      '{0}.addYouTubePlayerListener(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener() {\n'
+          '    @Override public void onReady(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
+          '        youTubePlayer.loadVideo(_videoId({1}), 0);\n{s1}    }\n});'),
   BlockDef('Views', 'setupWithViewPager', '%m.tablayout ligar com %m.viewpager', ' ', '{0}.setupWithViewPager({1});'),
   // menu da barra do app (onCreateOptionsMenu)
   BlockDef('Views', 'menuAddItem', 'menu adicionar id %d título %s', ' ', 'menu.add(0, (int)({0}), 0, {1});'),
@@ -876,6 +1007,7 @@ enum VarKind {
   timePickerDialog('TimePickerDialog (escolher hora)', 'timepickerdialog', ''),
   bottomSheet('BottomSheet (painel de baixo)', 'bottomsheet', ''),
   floatingMenu('Menu flutuante (mod menu)', 'floatingmenu', ''),
+  fragmentAdapter('FragmentAdapter (páginas com Fragments)', 'fragmentAdapter', ''),
   custom('Declaração Java', 'custom', '');
 
   const VarKind(this.label, this.menu, this.reporter);
@@ -944,6 +1076,10 @@ enum VarKind {
           ],
         VarKind.timePickerDialog => const [
             VarEvent('onTimeSet', 'Ao escolher a hora', {'hour': ('_hour', 'd'), 'minute': ('_minute', 'd')}),
+          ],
+        VarKind.fragmentAdapter => const [
+            VarEvent('onTabAdded', 'Título de cada página (use "devolver título")', {'position': ('_position', 'd'), '@titulo': ('', '')}),
+            VarEvent('onFragmentAdded', 'Fragment de cada página (use "devolver Fragment")', {'position': ('_position', 'd'), '@fragment': ('', '')}),
           ],
         VarKind.bottomSheet => const [VarEvent('onDismiss', 'Ao fechar o painel')],
         VarKind.floatingMenu => const [VarEvent('onOpen', 'Ao abrir o menu'), VarEvent('onClose', 'Ao fechar o menu')],
@@ -1044,8 +1180,12 @@ class ScreenVar {
         VarKind.timePickerDialog => 'private TimePickerDialog $name;\n    private TimePickerDialog.OnTimeSetListener _${name}_listener;',
         VarKind.bottomSheet => 'private android.app.Dialog $name;',
         VarKind.floatingMenu => 'private FloatingMenu $name;',
+        VarKind.fragmentAdapter => 'private $adapterClass $name;',
         VarKind.custom => extra.trim().endsWith(';') ? extra.trim() : '${extra.trim()};',
       };
+
+  /// Classe do adaptador de Fragments, com o mesmo nome do Sketchware Pro (pager -> PagerFragmentAdapter).
+  String get adapterClass => '${name[0].toUpperCase()}${name.substring(1)}FragmentAdapter';
 
   /// Inicialização no onCreate (antes da lógica).
   String? get init => switch (kind) {

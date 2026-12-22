@@ -55,7 +55,7 @@ class AiAssistant {
   /// Cópia de antes da última mudança aplicada, por projeto (para "Desfazer").
   static final undo = <String, Map<String, dynamic>>{};
 
-  static const _binary = ['images', 'sounds', 'fonts', 'assets'];
+  static const _binary = ['images', 'sounds', 'fonts', 'assets', 'nativeLibs', 'jars'];
 
   /// Projeto como vai para a IA: sem ícone, datas e dados de conta.
   static String context(AppProject p, {String? buildLog, String materials = ''}) {
@@ -484,12 +484,18 @@ class AiAssistant {
       q
         ..resFiles = Map.of(p.resFiles)
         ..useAndroidx = p.useAndroidx
-        ..material3 = p.material3;
+        ..material3 = p.material3
+        ..themePalette = p.themePalette
+        ..secondaryColor = p.secondaryColor
+        ..tertiaryColor = p.tertiaryColor
+        ..highContrast = p.highContrast
+        ..dynamicColors = p.dynamicColors;
       for (final qs in q.screens) {
         final ps = p.screen(qs.name);
         if (ps == null) continue;
         qs
           ..rootScroll = ps.rootScroll
+          ..rootPadding = ps.rootPadding
           ..background = ps.background;
       }
     }
@@ -584,6 +590,7 @@ class AiAssistant {
         if (x.textSize != y.textSize) props.add('tamanho do texto');
         if (x.bold != y.bold) props.add('negrito');
         if (x.color != y.color || x.background != y.background) props.add('cores');
+        if (x.buttonLook != y.buttonLook) props.add('estilo do botão');
         if (x.align != y.align) props.add('alinhamento');
         if (x.height != y.height) props.add('altura');
         if (x.padding != y.padding && y.type.isContainer) props.add('espaço interno');
@@ -652,6 +659,11 @@ class AiAssistant {
       ..manifestTop = q.manifestTop
       ..useAndroidx = q.useAndroidx
       ..material3 = q.material3
+      ..themePalette = q.themePalette
+      ..secondaryColor = q.secondaryColor
+      ..tertiaryColor = q.tertiaryColor
+      ..highContrast = q.highContrast
+      ..dynamicColors = q.dynamicColors
       ..images = q.images
       ..sounds = q.sounds // antes ficavam de fora: sons e assets trazidos pela IA sumiam
       ..fonts = q.fonts

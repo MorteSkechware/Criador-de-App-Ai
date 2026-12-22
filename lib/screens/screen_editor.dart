@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../services/draw_pad_lite.dart';
+import 'button_look_page.dart';
 import '../services/app_ideas.dart';
 import '../widgets/new_screen_dialog.dart';
 import '../models/app_project.dart';
@@ -31,6 +33,10 @@ import '../widgets/project_resources.dart';
 import '../widgets/more_block_page.dart';
 import '../widgets/my_blocks.dart';
 import '../widgets/phone_preview.dart';
+import '../services/block_java.dart';
+import '../widgets/entry_effect_dialog.dart';
+import 'motion_studio_page.dart';
+import 'motions_page.dart';
 import 'screen_settings_page.dart';
 import 'ai_settings_screen.dart';
 import 'build_screen.dart';
@@ -84,6 +90,7 @@ String _baseId(CompType t) => switch (t) {
   CompType.lottie => 'lottie',
   CompType.patternLock => 'pattern',
   CompType.waveSideBar => 'wavesidebar',
+  CompType.drawPad => 'desenho',
   CompType.codeView => 'codeview',
   CompType.otp => 'otp',
   CompType.adView => 'adview',
@@ -474,7 +481,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     ('Library', [CompType.waveSideBar, CompType.patternLock, CompType.codeView, CompType.lottie, CompType.otp]),
     ('Google', [CompType.adView, CompType.mapView, CompType.signIn, CompType.youtube]),
     ('Date & Time', [CompType.analogClock, CompType.digitalClock, CompType.timePicker, CompType.datePicker, CompType.calendarView]),
-    ('Outros', [CompType.card, CompType.include, CompType.space, CompType.divider]),
+    ('Outros', [CompType.drawPad, CompType.card, CompType.include, CompType.space, CompType.divider]),
   ];
   static final _layouts = [for (final g in _paletteGroups.take(2)) ...g.$2, ..._paletteGroups.last.$2];
   static final _widgets = [for (final g in _paletteGroups.skip(2).take(4)) ...g.$2];
@@ -505,6 +512,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     CompType.lottie => 'LottieAnimation',
     CompType.patternLock => 'PatternLockView',
     CompType.waveSideBar => 'WaveSideBar',
+    CompType.drawPad => 'Área de desenho',
     CompType.codeView => 'CodeView',
     CompType.otp => 'OTPView',
     CompType.adView => 'AdView',
@@ -794,6 +802,12 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     if (list == null) return;
     final i = list.indexOf(c);
     list.removeAt(i);
+    // a animação de entrada vai junto (e volta no Desfazer)
+    final entries = [
+      for (final a in s.onOpen)
+        if (a.block?.op == 'animarEfeito' && s.find('${a.block!.params.firstOrNull}') == null) a,
+    ];
+    s.onOpen.removeWhere(entries.contains);
     if (_selected == c.id) _selected = null;
     _save();
     final m = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
@@ -807,6 +821,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
           label: 'Desfazer',
           onPressed: () {
             list.insert(i.clamp(0, list.length), c);
+            s.onOpen.addAll(entries);
             _save();
           },
         ),
@@ -983,6 +998,23 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       if (t == CompType.otp)
         (Icons.pin_outlined, 'Dígitos', '${c.max <= 0 || c.max > 12 ? 4 : c.max}',
             () => _propNum(c, 'Quantos dígitos', c.max.toDouble().clamp(1, 12), 4, (v) => c.max = v.round().clamp(1, 12), min: 1, max: 12)),
+      if (t.isButton)
+        (
+          Icons.style_outlined,
+          'Estilo do botão',
+          c.buttonLook == null ? 'comum' : 'cantos ${c.buttonLook!.radius.round()}dp',
+          () async {
+            final r = await Navigator.push<AppComponent>(context, MaterialPageRoute(builder: (_) => ButtonLookPage(project: p, component: c)));
+            if (r == null) return;
+            c
+              ..buttonLook = r.buttonLook
+              ..background = r.background
+              ..color = r.color
+              ..text = r.text
+              ..textSize = r.textSize;
+          },
+        ),
+      if (t == CompType.drawPad) ..._drawPadTiles(c),
       if (t.hasSuggestions)
         (
           Icons.manage_search,
@@ -1082,6 +1114,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
               ..italic = v.contains('italic');
           },
         ),
+      if (t == CompType.drawPad)
+        (Icons.format_color_text, 'Cor do traço', colorName(c.color), () => _propColor(c, 'Cor do traço', c.color, (v) => c.color = v)),
       if (t.hasText || t == CompType.waveSideBar)
         (Icons.format_color_text, 'Cor do texto', colorName(c.color), () => _propColor(c, 'Cor do texto', c.color, (v) => c.color = v)),
       if (t.hasText)
@@ -1110,7 +1144,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             final v = await pickChoice(
               context,
               'Recurso de fundo',
-              {'': 'Nenhum', for (final n in p.images.keys) n: n},
+              {'': 'Nenhum', for (final n in p.images.keys) n: n, if (!p.isCustomView(s)) for (final n in p.motions.keys) n: '$n (animação)'},
               c.bgImage,
               icon: _propIcon,
               thumbs: (k) => Container(
@@ -1119,7 +1153,11 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                   borderRadius: BorderRadius.circular(6),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: k.isEmpty ? null : projectImage(p, k, fit: BoxFit.cover),
+                child: k.isEmpty
+                    ? null
+                    : p.images.containsKey(k) || !p.motions.containsKey(k)
+                    ? projectImage(p, k, fit: BoxFit.cover)
+                    : MotionThumb(project: p, motion: p.motions[k]!),
               ),
               leading: (ctx) => TextButton(
                 onPressed: () async {
@@ -1132,6 +1170,18 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
             if (v != null) c.bgImage = v;
           },
         ),
+      if (!p.isCustomView(s) && t != CompType.space) ...[
+        if (p.motions.containsKey(c.bgImage))
+          (Icons.movie_edit, 'Editar animação', c.bgImage, () => _push(MotionStudioPage(project: p, name: c.bgImage))),
+        (
+          Icons.animation,
+          'Animação de entrada',
+          EntryAnimation.label(s, c.id),
+          () async {
+            await pickEntryAnimation(context, s, c, color: p.color);
+          },
+        ),
+      ],
       if (!const {CompType.space, CompType.web}.contains(t))
         (
           Icons.format_color_fill,
@@ -1249,6 +1299,24 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       (Icons.badge_outlined, 'ID', c.id, () => _propText(c, 'Id', c.id, (v) => _renameId(c, v))),
       (Icons.bookmark_add_outlined, 'Salvar na coleção', '', () => _saveToCollection(c)),
       (Icons.tune, 'Avançado', '', () => _edit(c)),
+    ];
+  }
+
+  /// Opções da Área de desenho (ficam no campo "hint").
+  List<(IconData, String, String, Future<void> Function())> _drawPadTiles(AppComponent c) {
+    final o = DrawPadOptions.of(c.hint);
+    (IconData, String, String, Future<void> Function()) onOff(IconData i, String label, bool v, DrawPadOptions Function(bool) set) =>
+        (i, label, v ? 'sim' : 'não', () async => c.hint = set(!v).encode());
+    return [
+      (
+        Icons.line_weight,
+        'Espessura',
+        '${o.width}dp',
+        () => _propNum(c, 'Espessura do traço', o.width.toDouble(), 8, (v) => c.hint = o.copyWith(width: v.round()).encode(),
+            min: 1, max: 40, hardMin: 1, hardMax: 80, unit: 'dp'),
+      ),
+      onOff(Icons.grid_on, 'Grade', o.grid, (v) => o.copyWith(grid: v)),
+      onOff(Icons.flip, 'Simetria', o.mirror, (v) => o.copyWith(mirror: v)),
     ];
   }
 
@@ -1642,54 +1710,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     _save();
   }
 
-  /// Cartão de propriedade igual ao property_grid_item do Sketchware Pro (80×80, ícone 24, título 11 sp).
-  Widget _propCard(IconData icon, String label, String value, VoidCallback onTap, {bool accent = false, Key? key}) {
-    final cs = Theme.of(context).colorScheme;
-    final fg = accent ? cs.onPrimaryContainer : cs.onSurface;
-    return Padding(
-      padding: const EdgeInsets.all(4),
-      child: Material(
-        color: accent ? cs.primaryContainer : cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          key: key,
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: SizedBox(
-            width: 80,
-            height: 80,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 24, color: fg),
-                const SizedBox(height: 6),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    maxLines: value.isEmpty ? 2 : 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, height: 1.15, color: fg),
-                  ),
-                ),
-                if (value.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(
-                      value.split('\n').first,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _propCard(IconData icon, String label, String value, VoidCallback onTap, {bool accent = false, Key? key}) =>
+      PropCard(icon, label, value, onTap, accent: accent, tapKey: key);
 
   /// "Ver tudo": todas as propriedades em lista, como a tela de propriedades do Sketchware Pro
   /// (property_input_item: ícone à esquerda, nome 16 sp e valor 14 sp).
@@ -1935,6 +1957,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       EventType.timeChange => const ['hour', 'minute'],
       EventType.videoError => const ['what', 'extra'],
       EventType.querySubmit || EventType.queryChange || EventType.textChange => const ['charSeq:s'],
+      EventType.patternDone || EventType.patternProgress => const ['pattern:s'],
+      EventType.letterSelected => const ['letter:s'],
       _ => const [],
     },
   );
@@ -1978,6 +2002,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       if (a.type == ActionType.ifCond && a.cond == 'marcado' && a.text == old) a.text = n;
       a.text = a.text.replaceAll('{$old}', '{$n}');
       a.text2 = a.text2.replaceAll('{$old}', '{$n}');
+      if (a.block != null) BlockJava.renameView(a.block!, old, n);
     }
     _selected = n;
     return null;
@@ -2353,6 +2378,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     EventType.dateChange => 'onDateChange',
     EventType.timeChange => 'onTimeChanged',
     EventType.patternDone => 'onPatternLockComplete',
+    EventType.patternStart => 'onPatternLockStarted',
+    EventType.patternProgress => 'onPatternLockProgress',
+    EventType.patternClear => 'onPatternLockCleared',
     EventType.letterSelected => 'onLetterSelected',
   };
 
@@ -2938,7 +2966,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     final r = await askNewScreen(context, custom: custom);
     final name = r?.title;
     if (name == null || name.isEmpty || !mounted) return;
-    final ns = AppIdeas.buildScreen(r!.kind, name: p.freeLayoutName(name), title: name)..title = ''; // toolbar vazia como no Pro
+    final ns = AppIdeas.buildScreen(r!.kind, name: custom ? p.freeLayoutName(name) : newScreenName(p, name, r.type), title: name)..title = ''; // toolbar vazia como no Pro
     if (!custom) applyScreenFeatures(p, ns, r.features);
     if (custom && r.preset != CustomPreset.none) ns.components = r.preset.build();
     (custom ? p.customViews : p.screens).add(ns);
@@ -3006,8 +3034,10 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
               'Importar músicas e efeitos sonoros',
               () => _push(SoundsPage(project: p)),
             ),
+            item(Icons.animation, 'Animações', 'Criar letreiros e fundos animados, guardar na pasta', () => _push(MotionsPage(project: p, screen: s)),
+                key: const ValueKey('drawerMotions')),
             item(Icons.font_download_outlined, 'Gerenciador de fontes', 'Importar fontes diferentes', () => _push(FontsPage(project: p))),
-            item(Icons.coffee_outlined, 'Gerenciador Java', 'Importar arquivos Java', () => _push(JavaFilesPage(project: p))),
+            item(Icons.coffee_outlined, 'Gerenciador Java', 'Classes Java e Kotlin', () => _push(JavaFilesPage(project: p))),
             item(Icons.folder_outlined, 'Gerenciador de recursos', 'Arquivos XML de res/ (drawable, anim, menu…)', () => _push(ResFilesPage(project: p)),
                 key: const ValueKey('drawerRes')),
             item(Icons.folder_special_outlined, 'Editor de recursos', 'strings, cores e estilos (values/)', () => _push(ResFilesPage(project: p, valuesOnly: true))),

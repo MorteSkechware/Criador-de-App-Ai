@@ -9,8 +9,14 @@ import 'package:pointycastle/export.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../models/pro_view_props.dart';
+import 'button_look_res.dart';
 import 'codegen.dart';
+import 'draw_pad_lite.dart';
+import 'motion_java.dart';
+import 'theme_palette.dart';
+import 'block_java.dart';
 import 'floating_menu_lite.dart';
+import 'fragment_java.dart';
 import 'logo.dart';
 
 /// Resultado da exportação: arquivos do projeto no formato do Sketchware Pro.
@@ -60,6 +66,21 @@ class SketchwareExport {
     final p = AppProject.fromJson(original.toJson()); // cópia: o projeto do usuário não muda
     useProjectBlocks(p.customBlocks);
     final notes = <String>[];
+    // a tela que abre um Fragment sozinho é do Criador: vai junto como classe Java do projeto
+    if (CodeGen.usesFragmentHost(p)) p.javaFiles.putIfAbsent('${FragmentJava.hostClass}.java', () => FragmentJava.host(p.packageName));
+    // estilo dos botões: desenho e animação viram recursos do projeto
+    p.resFiles.addAll(ButtonLookRes.files(p));
+    // animações do Estúdio: classes Java do projeto
+    p.javaFiles.addAll(MotionJava.files(p));
+    if (ThemePalette.hasExtras(p)) {
+      p.resFiles[ThemePalette.swbFile] = ThemePalette.toSwb(p);
+      notes.add('Tema: no Sketchware Pro o app usa só a cor principal${p.followSystemTheme ? ' e não troca para escuro com o celular' : ''}. '
+          'As outras cores vão guardadas e voltam se você abrir o .swb no Criador.');
+    }
+    // Área de desenho: o Pro não tem; vai como LinearLayout e a classe do projeto desenha dentro dele
+    if ([...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type == CompType.drawPad))) {
+      p.javaFiles['DesenhoView.java'] = drawPadJava.replaceFirst('package PKG;', 'package ${p.packageName};');
+    }
     final now = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
     final reg = '${now.year}${two(now.month)}${two(now.day)}${two(now.hour)}${two(now.minute)}${two(now.second)}';
@@ -90,10 +111,10 @@ class SketchwareExport {
         'fileType': 0,
         'keyboardSetting': s.keyboard,
         // 1 = barra de título, 2 = tela cheia (sem barra de status), 4 = menu lateral (drawer), 8 = botão flutuante (FAB)
-        'options': (s.toolbar ? 1 : 0) |
-            (s.statusBar ? 0 : 2) |
+        'options': (s.toolbar && !s.isFragment ? 1 : 0) |
+            (s.statusBar || s.isFragment ? 0 : 2) |
             (s.fab ? 8 : 0) |
-            (s.drawer.isNotEmpty && p.customView(s.drawer) != null ? 4 : 0),
+            (CodeGen.hasDrawer(p, s) ? 4 : 0),
         'orientation': s.orientation,
         'theme': -1,
       }));
@@ -129,7 +150,20 @@ class SketchwareExport {
       }
     }
 
+    final ownOps = {for (final s in p.screens) for (final a in CodeGen.actionsOf(s)) if (MotionJava.blockOps.contains(a.block?.op)) a.block!.op};
     final custom = [
+      // blocos de animação do Criador: o Pro recebe com o mesmo nome e código
+      for (final d in ownOps.map((o) => blockDefByOp[o]!))
+        {
+          'code': toFormat(CustomBlock(name: d.op, spec: d.spec, type: d.type, java: d.java)),
+          'color': _signed(blockColor(d)),
+          'name': d.op,
+          'paletteColor': 0,
+          'spec': _proSpec(d.spec),
+          'spec2': '',
+          'type': d.type,
+          'typeName': '',
+        },
       for (final c in p.customBlocks)
         if (c.problem == null)
           {
@@ -191,6 +225,16 @@ class SketchwareExport {
     for (final e in p.javaFiles.entries) {
       images['data/files/java/${e.key}'] = Uint8List.fromList(utf8.encode(CodeGen.javaFile(p, e.key, e.value).$2));
     }
+    for (final e in p.kotlinFiles.entries) {
+      images['data/files/java/${e.key}'] = Uint8List.fromList(utf8.encode(CodeGen.kotlinFile(p, e.key, e.value).$2));
+    }
+    for (final e in p.jars.entries) {
+      try {
+        images['data/files/library/jar/${e.key}'] = base64Decode(e.value);
+      } catch (_) {
+        notes.add('Biblioteca "${e.key}" está corrompida e ficou de fora.');
+      }
+    }
     for (final e in p.resFiles.entries) {
       if (AppProject.validResFile.hasMatch(e.key)) images['data/files/resource/${e.key}'] = Uint8List.fromList(utf8.encode(e.value));
     }
@@ -232,8 +276,8 @@ class SketchwareExport {
       'data/permission': Uint8List.fromList(utf8.encode(jsonEncode(CodeGen.permissionsOf(p)))),
       'data/custom_blocks': Uint8List.fromList(utf8.encode(jsonEncode(custom))),
       'data/stringfog': Uint8List.fromList(utf8.encode('{"enabled":"false"}')),
-      'data/proguard': Uint8List.fromList(utf8.encode('{"debug":"false","enabled":"false"}')),
-      'data/proguard-rules.pro': Uint8List(0),
+      'data/proguard': Uint8List.fromList(utf8.encode(jsonEncode({'debug': 'false', 'enabled': 'false', ...p.proguard}))),
+      'data/proguard-rules.pro': Uint8List.fromList(utf8.encode(p.proguardRules)),
       'resources/icons/icon.png': icon,
       'resources/images/.nomedia': Uint8List(0),
       'resources/sounds/.nomedia': Uint8List(0),
@@ -242,6 +286,9 @@ class SketchwareExport {
     };
     return SwExport(files, notes);
   }
+
+  /// Escolhas que só o Criador tem (efeito e curva) viram campo de código no Pro.
+  static String _proSpec(String spec) => spec.replaceAll(RegExp(r'%m\.(efeitoAnim|curvaAnim)\b'), '%s.inputOnly');
 
   static String _library(AppProject p) => [
         for (final e in const {'firebaseDB': 0, 'compat': 1, 'admob': 2, 'googleMap': 3}.entries)
@@ -267,7 +314,7 @@ class SketchwareExport {
               'useYn': e.key == 'compat' && _needsCompat(p) ? 'Y' : 'N',
               // Material 3 do Sketchware Pro fica nas configurações da AppCompat
               if (e.key == 'compat' && p.material3)
-                'configurations': {'material3': true, 'dynamic_colors': false, 'theme': p.darkTheme ? 'Dark' : 'Light'},
+                'configurations': {'material3': true, 'dynamic_colors': p.dynamicColors, 'theme': p.darkTheme ? 'Dark' : 'Light'},
             })}',
       ].join('\n');
 
@@ -357,7 +404,7 @@ const _compType = <VarKind, int>{
   VarKind.mediaPlayer: 8, VarKind.soundPool: 9, VarKind.objectAnimator: 10, VarKind.filePicker: 16,
   VarKind.requestNetwork: 17, VarKind.textToSpeech: 18, VarKind.speechToText: 19, VarKind.firebase: 6, VarKind.firebaseAuth: 12, VarKind.firebaseStorage: 14,
   VarKind.gyroscope: 11, VarKind.bluetooth: 20, VarKind.locationManager: 21, VarKind.camera: 15,
-  VarKind.progressDialog: 23, VarKind.datePickerDialog: 24, VarKind.timePickerDialog: 25,
+  VarKind.progressDialog: 23, VarKind.datePickerDialog: 24, VarKind.timePickerDialog: 25, VarKind.fragmentAdapter: 27,
 };
 
 class _Screen {
@@ -411,6 +458,7 @@ class _Screen {
         CompType.collapsingToolbar => 37,
         CompType.patternLock => 34,
         CompType.waveSideBar => 35,
+        CompType.drawPad => 0,
         CompType.lottie => 44,
         CompType.youtube => 45,
         CompType.otp => 46,
@@ -420,7 +468,14 @@ class _Screen {
         CompType.mapView => 18,
       };
 
-  static const _root = 'linear_raiz';
+  /// Id do layout principal: o do projeto importado (o código Java pode citá-lo) ou um nome do Criador.
+  /// Id do ScrollView que faz a tela inteira rolar no Pro.
+  static const scrollRoot = 'rolagem_raiz';
+
+  String get _root {
+    final r = s.rootId;
+    return r.isEmpty || r == 'raiz' || !AppComponent.validId.hasMatch(r) || s.all.any((c) => c.id == r) ? 'linear_raiz' : r;
+  }
 
   String _uniq(String base) {
     var n = base, i = 2;
@@ -463,6 +518,12 @@ class _Screen {
         init.add(_b('webViewLoadUrl', [c.id, c.text.trim()]));
       }
     }
+    for (final c in s.all.where((c) => !c.isIncluded && MotionJava.uses(p, c))) {
+      init.add(_b('addSourceDirectly', [MotionJava.apply(c.id, c.bgImage)]));
+    }
+    for (final c in s.all.where((c) => c.type == CompType.drawPad && !c.isIncluded)) {
+      init.add(_b('addSourceDirectly', ['DesenhoView.of(${c.id});']));
+    }
     s.onOpen = [...init, ..._acts(s.onOpen, false, null)];
     for (final c in s.all.where((c) => !c.isIncluded || c.includeOf == AppScreen.navViewId)) {
       for (final e in c.events.entries) {
@@ -491,7 +552,8 @@ class _Screen {
       if (a.type == ActionType.block) {
         if (a.block != null) {
           _fixBlock(a.block!, inItem, itemList);
-          out.add(a);
+          final code = _fragmentCode(a.block!);
+          out.add(code == null ? a : _b('addSourceDirectly', [code]));
         }
         continue;
       }
@@ -505,11 +567,37 @@ class _Screen {
     return out;
   }
 
+  /// Blocos de Fragment que só o Criador tem viram o Java deles (o Sketchware Pro não conhece).
+  String? _fragmentCode(Block b) {
+    String cls(int i) => '${b.params.elementAtOrNull(i) ?? ''}';
+    return switch (b.op) {
+      'fragmentShow' => 'getSupportFragmentManager().beginTransaction().replace(${cls(0)}.getId(), new ${cls(1)}()).commitAllowingStateLoss();',
+      'dialogFragmentShow' => 'new ${cls(0)}().show(getSupportFragmentManager(), "${cls(0)}");',
+      'intentSetScreen' when BlockJava.screenOf(p, cls(1))?.isFragment ?? false =>
+        '${cls(0)}.setClass(getApplicationContext(), ${FragmentJava.hostClass}.class);\n'
+            '${cls(0)}.putExtra("${FragmentJava.hostExtra}", ${cls(1)}.class.getName());',
+      final op when op.startsWith('drawPad') => CodeGen.actionsJava(p, s, [AppAction.ofBlock(b)]).trim(),
+      _ => null,
+    };
+  }
+
   void _fixBlock(Block b, bool inItem, String? itemList) {
+    MotionJava.toSketchware(b);
+    // o Sketchware Pro guarda a classe da tela (HomeFragmentActivity), não o nome dela
+    final toks = b.def?.params ?? const [];
+    for (var i = 0; i < b.params.length && i < toks.length; i++) {
+      final v = b.params[i];
+      if (v is! String || !const {'m.activity', 'm.fragment', 'm.dialogFragment'}.contains(toks[i])) continue;
+      b.params[i] = BlockJava.screenOf(p, v)?.activity ?? v;
+    }
     b.sub1 = _acts(b.sub1, inItem, itemList);
     b.sub2 = _acts(b.sub2, inItem, itemList);
-    for (final x in b.params) {
-      if (x is Block) _fixBlock(x, inItem, itemList);
+    for (var i = 0; i < b.params.length; i++) {
+      final x = b.params[i];
+      if (x is! Block) continue;
+      _fixBlock(x, inItem, itemList);
+      // "desenho vazio?" dentro de outro bloco: vira o código em losango do Pro
+      if (x.op == 'drawPadEmpty') b.params[i] = _r('asdBoolean', ['DesenhoView.of(${x.params.first}).vazio()']);
     }
   }
 
@@ -580,6 +668,15 @@ class _Screen {
       case ActionType.goTo:
         final sc = p.screen(a.screen);
         if (sc == null) return [];
+        if (sc.isFragment) {
+          return [
+            _b('addSourceDirectly', [
+              sc.type.isDialog
+                  ? 'new ${sc.activity}().show(getSupportFragmentManager(), "${sc.name}");'
+                  : 'startActivity(new Intent(getApplicationContext(), ${FragmentJava.hostClass}.class).putExtra("${FragmentJava.hostExtra}", ${sc.activity}.class.getName()));',
+            ]),
+          ];
+        }
         return [_b('intentSetScreen', [_intent, sc.activity]), _b('startActivity', [_intent])];
       case ActionType.back:
         return [_b('finishActivity', [])];
@@ -672,13 +769,32 @@ class _Screen {
     final fg = dark ? 0xFFFFFFFF : 0xFF000000;
     final out = StringBuffer();
     final fills = s.components.any(CodeGen.fills);
+    // no Criador a tela rola inteira; no Pro isso é um ScrollView com o layout principal dentro
+    final scroll = CodeGen.rootScrolls(s, free: p.freeLayout) && !s.all.any((c) => c.id == scrollRoot);
+    if (scroll) {
+      out.writeln(jsonEncode(_view(
+        id: scrollRoot,
+        type: 12,
+        convert: 'ScrollView',
+        parent: 'root',
+        index: 0,
+        layout: _layout(width: -1, height: -1),
+      )..['inject'] = 'android:fillViewport="true"'));
+    }
+    final main = _layout(width: -1, height: scroll ? -2 : -1, orientation: 1, padding: p.freeLayout ? 0 : 16, bg: dark ? 0xFF121212 : 0x00FFFFFF);
+    if (p.freeLayout) {
+      for (final (i, k) in const ['paddingLeft', 'paddingTop', 'paddingRight', 'paddingBottom'].indexed) {
+        main[k] = s.rootPadding?[i] ?? 0;
+      }
+    }
     out.writeln(jsonEncode(_view(
       id: _root,
       type: 0,
       convert: 'LinearLayout',
-      parent: 'root',
+      parent: scroll ? scrollRoot : 'root',
+      parentType: scroll ? 12 : 0,
       index: 0,
-      layout: _layout(width: -1, height: -1, orientation: 1, padding: p.freeLayout ? 0 : 16, bg: dark ? 0xFF121212 : 0x00FFFFFF),
+      layout: main,
     )));
     void emit(List<AppComponent> list, String parent, {required bool horizontal, required bool top, required int parentType}) {
       for (var i = 0; i < list.length; i++) {
@@ -697,6 +813,7 @@ class _Screen {
           CompType.divider => horizontal ? -1 : 1,
           CompType.space => c.height <= 0 ? 16 : c.height.round(),
           CompType.image => c.height > 0 ? c.height.round() : -2,
+          CompType.drawPad => c.height == -1 ? -1 : (c.height > 0 ? c.height.round() : 280),
           CompType.list || CompType.grid || CompType.web || CompType.recycler || CompType.viewPager => fill ? -1 : (c.height > 0 ? c.height.round() : (top ? -2 : 300)),
           CompType.linearH || CompType.linearV || CompType.scrollV || CompType.scrollH => fill || c.height == -1 ? -1 : (c.height > 0 ? c.height.round() : -2),
           _ => -2,
@@ -704,6 +821,7 @@ class _Screen {
         final w = horizontal ? (c.weight > 0 ? 0 : (t == CompType.divider ? 1 : -2)) : (p.freeLayout && CodeGen.freeWrap(t) ? -2 : -1);
         final bg = switch (t) {
           CompType.button => c.background == 0 ? p.color : c.background,
+          CompType.drawPad => c.background == 0 ? 0xFFFFFFFF : c.background,
           CompType.divider => c.background == 0 ? (dark ? 0x1FFFFFFF : 0x1F000000) : c.background,
           _ => c.background == 0 ? 0x00FFFFFF : c.background,
         };
@@ -712,7 +830,7 @@ class _Screen {
           id: c.id,
           type: viewType(t),
           convert: switch (t) {
-            CompType.divider || CompType.space => 'LinearLayout',
+            CompType.divider || CompType.space || CompType.drawPad => 'LinearLayout',
             CompType.card => '',
             CompType.textInput => 'com.google.android.material.textfield.TextInputEditText',
             _ => t.androidClass,
@@ -726,7 +844,7 @@ class _Screen {
             orientation: switch (t) {
               _ when c.rowLayout => 0,
               CompType.linearH || CompType.scrollH => 0,
-              CompType.linearV || CompType.divider || CompType.space || CompType.radioGroup || CompType.card => 1,
+              CompType.linearV || CompType.divider || CompType.space || CompType.radioGroup || CompType.card || CompType.drawPad => 1,
               _ => -1,
             },
             padding: container ? c.padding : (t == CompType.text && c.background != 0 ? 8 : (t == CompType.button ? 12 : 0)),
@@ -742,7 +860,7 @@ class _Screen {
           progress: t.hasValue ? c.value : 0,
           horizontalBar: t == CompType.progress,
           customView: t.hasItemLayout ? c.itemLayout : '',
-          hint: c.hint,
+          hint: t == CompType.drawPad ? '' : c.hint,
           textSize: c.textSize.round(),
           textColor: textColor,
           bold: c.bold,
@@ -770,7 +888,7 @@ class _Screen {
   static String _plain(String t) => t.replaceAllMapped(RegExp(r'\{([^}]+)\}'), (m) => m.group(1)!.startsWith('num:') ? '0' : '');
 
   /// Propriedades do painel Básico no formato do Sketchware (inject guarda o que ele não tem campo).
-  static Map<String, dynamic> _withProps(AppComponent c, Map<String, dynamic> v, {bool horizontal = false}) {
+  Map<String, dynamic> _withProps(AppComponent c, Map<String, dynamic> v, {bool horizontal = false}) {
     final l = v['layout'] as Map<String, dynamic>;
     final tx = v['text'] as Map<String, dynamic>;
     if (c.alpha != 1) v['alpha'] = c.alpha;
@@ -808,9 +926,12 @@ class _Screen {
       if (w != null) l['width'] = w;
     }
     final inBean = ProViewProps.toBean(c, v); // inputType, checked, scaleType... vão para o campo do Pro
+    final look = ButtonLookRes.has(c) && c.bgImage.isEmpty;
     final inject = [
+      if (look) ...ButtonLookRes.attrs(p, c, androidx: SketchwareExport._needsCompat(p)).where((x) => !c.customAttrs.keys.any((k) => x.startsWith('$k='))),
+      if (c.type == CompType.drawPad) 'android:tag="${CodeGen.drawPadTag(c)}"',
       if (c.rotation != 0) 'android:rotation="${c.rotation}"',
-      if (c.bgImage.isNotEmpty) 'android:background="@drawable/${CodeGen.drawableName(c.bgImage)}"',
+      if (c.bgImage.isNotEmpty && !MotionJava.uses(p, c)) 'android:background="@drawable/${CodeGen.drawableName(c.bgImage)}"',
       for (final e in c.customAttrs.entries)
         if (AppComponent.validAttr.hasMatch(e.key) && e.key != 'android:id' && !inBean.contains(e.key)) '${e.key}="${CodeGen.attrValue(e.value)}"',
     ];
@@ -962,6 +1083,9 @@ class _Screen {
           EventType.videoError => 'onError',
           EventType.dateChange => 'onDateChange',
           EventType.patternDone => 'onPatternLockComplete',
+          EventType.patternStart => 'onPatternLockStarted',
+          EventType.patternProgress => 'onPatternLockProgress',
+          EventType.patternClear => 'onPatternLockCleared',
           EventType.letterSelected => 'onLetterSelected',
           EventType.timeChange => 'onTimeChanged',
         };
@@ -1083,6 +1207,10 @@ class _Chain {
         }
       }
       if (b.op == 'javaOff' && params.isEmpty && b.params.isNotEmpty) params.add('${b.params.first}');
+      // bloco do usuário que não veio inteiro: o código tem lacunas ({s1}), então vai como comentário para não quebrar o app
+      if (b.op == 'javaOff' && b.spec.startsWith('Meu bloco') && params.isNotEmpty) {
+        params[0] = '/* ${'${params[0]}'.replaceAll('*/', '* /')} */';
+      }
     }
     final type = isVar ? b.type : (b.op == 'javaOff' ? ' ' : (b.op == 'asdView' ? 'v' : (d?.type ?? b.type)));
     m.addAll({
@@ -1091,7 +1219,7 @@ class _Chain {
       'nextBlock': -1,
       'opCode': op,
       'parameters': params,
-      'spec': isVar || b.op == 'definedFunc' ? b.spec : (b.op == 'javaOff' ? 'código Java %s.inputOnly' : (d?.spec ?? b.spec)),
+      'spec': isVar || b.op == 'definedFunc' ? b.spec : (b.op == 'javaOff' ? 'código Java %s.inputOnly' : (d == null ? b.spec : SketchwareExport._proSpec(d.spec).replaceAll(RegExp(r'%m\.fragment\b'), '%m.activity'))),
       'subStack1': -1,
       'subStack2': -1,
       'type': type.isEmpty ? ' ' : type,

@@ -52,9 +52,11 @@ class ApkBuilder {
     if (need.isNotEmpty) {
       throw PlatformException(code: 'libs', message: needsCloudMessage(need));
     }
+    if (pr.kotlinFiles.isNotEmpty) throw PlatformException(code: 'kotlin', message: kotlinMessage);
     final support = await getApplicationSupportDirectory();
     final gen = files ?? CodeGen.generate(pr);
-    final libs = await LocalLibs.dirsFor(pr.localLibs); // bibliotecas locais ligadas no projeto
+    // bibliotecas locais ligadas no projeto + os .jar guardados dentro dele
+    final libs = [...await LocalLibs.dirsFor(pr.localLibs), ...await LocalLibs.dirsForJars(pr.jars)];
     final androidx = CodeGen.usesAndroidx(pr); // AppCompat/Material vão junto no APK
     final out = File(p.join(support.path, 'apks', apkName(pr)));
     final fpFile = File(p.join(support.path, 'apks', '.${pr.id}.fp'));
@@ -101,6 +103,8 @@ class ApkBuilder {
   static String needsCloudMessage(Set<String> modules) =>
       'Este projeto usa ${LibraryCatalog.pick(modules).map((m) => m.name).join(', ')}. '
       'Essas bibliotecas não vêm no Criador: use "Compilar na nuvem" (elas entram sozinhas).';
+
+  static const kotlinMessage = 'Este projeto tem classes em Kotlin, e o celular não tem o compilador Kotlin: use "Compilar na nuvem".';
 
   /// Data de mudança de uma pasta de biblioteca (para notar quando ela é trocada).
   static String _stamp(String dir) {

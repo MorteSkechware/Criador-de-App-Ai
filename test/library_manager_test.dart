@@ -89,10 +89,10 @@ void main() {
     addTearDown(t.view.reset);
     final p = AppProject(id: 'l', name: 'L', packageName: 'com.t.l');
     await t.pumpWidget(MaterialApp(home: LibraryManagerPage(project: p)));
-    for (final k in ['libCompat', 'libMaterial3', 'libFirebase', 'libAdmob', 'libMaps', 'libLocal', 'libNative']) {
+    for (final k in ['libCompat', 'libMaterial3', 'libFirebase', 'libAdmob', 'libMaps', 'libLocal', 'libNative', 'libProguard']) {
       expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
     }
-    expect(find.text('OFF'), findsNWidgets(5));
+    expect(find.text('OFF'), findsNWidgets(6));
     await t.tap(find.byKey(const ValueKey('libAdmob')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('libSwitch')));

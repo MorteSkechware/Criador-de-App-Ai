@@ -144,6 +144,7 @@ class GradleExport {
 
   static const agp = '8.7.3';
   static const gradle = '8.11.1';
+  static const kotlin = '2.0.21';
   static const branch = 'criador-build';
   static const workflowPath = '.github/workflows/criador-build.yml';
 
@@ -166,7 +167,14 @@ class GradleExport {
     for (final j in jars.entries) {
       out['app/libs/${j.key}.jar'] = j.value;
     }
+    for (final j in p.jars.entries) {
+      try {
+        out['app/libs/${j.key}'] = base64Decode(j.value);
+      } catch (_) {} // arquivo estragado: fica de fora
+    }
+    final kt = p.kotlinFiles.isNotEmpty;
     final androidx = CodeGen.usesAndroidx(p);
+    if (p.proguardOn) out['app/proguard-rules.pro'] = proguardRules(p);
     final jitpack = mods.any((m) => m.jitpack);
     out['settings.gradle'] =
         '''
@@ -190,7 +198,7 @@ include ':app'
     out['build.gradle'] =
         '''
 plugins {
-    id 'com.android.application' version '$agp' apply false
+    id 'com.android.application' version '$agp' apply false${kt ? "\n    id 'org.jetbrains.kotlin.android' version '$kotlin' apply false" : ''}
 }
 ''';
     out['gradle.properties'] = '''
@@ -208,6 +216,7 @@ android.nonFinalResIds=false
         'androidx.cardview:cardview:1.0.0',
         'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0',
         'androidx.viewpager:viewpager:1.0.0',
+        if (kt) 'androidx.core:core-ktx:1.13.1',
       ],
       for (final m in mods) ...m.deps,
     ];
@@ -215,7 +224,7 @@ android.nonFinalResIds=false
     out['app/build.gradle'] =
         '''
 plugins {
-    id 'com.android.application'
+    id 'com.android.application'${kt ? "\n    id 'org.jetbrains.kotlin.android'" : ''}
 }
 
 android {
@@ -233,7 +242,7 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled ${p.proguardOn}${p.proguardOn ? "\n            proguardFiles getDefaultProguardFile('proguard-android${p.proguard['optimize'] == 'true' ? '-optimize' : ''}.txt'), 'proguard-rules.pro'" : ''}
         }
     }
 
@@ -241,7 +250,7 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
-
+${kt ? "\n    kotlinOptions {\n        jvmTarget = '1.8'\n    }\n" : ''}
     lint {
         abortOnError false
         checkReleaseBuilds false
@@ -262,6 +271,17 @@ ${deps.toSet().map((d) => "    implementation '$d'").join('\n')}${procs.isEmpty 
         '- No computador (com Android SDK e Gradle $gradle): `gradle assembleRelease` nesta pasta.\n';
     return out;
   }
+
+  /// Regras do ProGuard do projeto, com as opções do Sketchware Pro que viram regras.
+  static String proguardRules(AppProject p) => [
+        '# Regras do projeto',
+        p.proguardRules.trim(),
+        if (p.proguard['shrink'] == 'false') '-dontshrink',
+        if (p.proguard['obfuscate'] == 'false') '-dontobfuscate',
+        '# Classes citadas por nome nos layouts do app',
+        '-keep class criador.widget.** { *; }',
+        '',
+      ].join('\n');
 
   /// Manifesto do Criador ajustado para o Gradle: o pacote vira "namespace" e o que o
   /// Gradle junta sozinho (inicialização do AndroidX) sai. As permissões do catálogo entram.

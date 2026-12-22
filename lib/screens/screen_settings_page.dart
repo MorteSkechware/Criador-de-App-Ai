@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/app_project.dart';
+import '../widgets/new_screen_dialog.dart' show ScreenTypePicker;
 
 /// "Edit main" / "Create new view" do Sketchware Pro: mini prévia da tela, barra de status, Toolbar,
 /// menu lateral (Drawer), FAB, nome, orientação e teclado. Devolve a tela (nova ou editada) ao salvar.
@@ -24,6 +25,12 @@ class _ScreenSettingsPageState extends State<ScreenSettingsPage> {
   bool tip = false;
   late final TextEditingController name, title;
   String? error;
+
+  /// Activity, Fragment, DialogFragment ou BottomSheet. Só dá para escolher ao criar, como no Pro.
+  late ScreenType type = widget.screen?.type ?? ScreenType.activity;
+
+  /// Fragment não tem barra, orientação nem teclado próprios: usa os da tela onde aparece.
+  bool get full => type == ScreenType.activity;
 
   AppProject get p => widget.project;
   bool get isNew => widget.screen == null;
@@ -65,6 +72,7 @@ class _ScreenSettingsPageState extends State<ScreenSettingsPage> {
         setState(() => error = 'Use letras minúsculas, números e _ (ex.: detalhes).');
         return;
       }
+      n = '${type.shortName(n)}${type.suffix}';
       if (p.screen(n) != null || p.customView(n) != null || n == 'main') {
         setState(() => error = 'Já existe uma tela com esse nome.');
         return;
@@ -80,6 +88,7 @@ class _ScreenSettingsPageState extends State<ScreenSettingsPage> {
       ..statusBar = draft.statusBar
       ..orientation = draft.orientation
       ..keyboard = draft.keyboard;
+    if (!full) drawer = false;
     if (drawer && s.drawer.isEmpty) {
       final cv = 'drawer_$n';
       if (p.customView(cv) == null) p.customViews.add(AppScreen(name: cv));
@@ -122,32 +131,42 @@ class _ScreenSettingsPageState extends State<ScreenSettingsPage> {
       child: Text(t, style: const TextStyle(fontSize: 15)),
     );
     return Scaffold(
-      appBar: AppBar(title: Text(isNew ? 'Nova tela' : 'Editar ${widget.screen!.name}')),
+      appBar: AppBar(title: Text(isNew ? 'Nova tela' : 'Editar ${type.shortName(widget.screen!.name)}')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         children: [
+          if (isNew) ...[
+            ScreenTypePicker(value: type, onChanged: (t) => setState(() => type = t)),
+            const SizedBox(height: 16),
+          ] else if (!full)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Text('${type.label}: ${type.hint}', key: const ValueKey('screenTypeInfo')),
+            ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ScreenFeaturePreview(
                 key: const ValueKey('screenSettingsPreview'),
-                statusBar: draft.statusBar,
-                toolbar: draft.toolbar,
-                drawer: drawer,
+                statusBar: full && draft.statusBar,
+                toolbar: full && draft.toolbar,
+                drawer: full && drawer,
                 fab: draft.fab,
-                keyboard: draft.keyboard != 2,
+                keyboard: full && draft.keyboard != 2,
                 color: p.color == 0 ? null : Color(p.color),
               ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   children: [
+                    if (full) ...[
                     check('StatusBar', Icons.signal_cellular_alt, Colors.green, draft.statusBar, (v) => draft.statusBar = v,
                         const ValueKey('optStatusBar')),
                     check('Toolbar', Icons.web_asset, const Color(0xFF64B5F6), draft.toolbar, (v) => draft.toolbar = v,
                         const ValueKey('optToolbar')),
                     check('Drawer', Icons.view_sidebar_outlined, const Color(0xFF3949AB), drawer, setDrawer,
                         const ValueKey('optDrawer')),
+                    ],
                     check('FAB', Icons.add_circle, const Color(0xFFE91E63), draft.fab, (v) => draft.fab = v, const ValueKey('optFab')),
                   ],
                 ),
@@ -162,13 +181,13 @@ class _ScreenSettingsPageState extends State<ScreenSettingsPage> {
             onChanged: (_) => setState(() => error = null),
             decoration: InputDecoration(
               labelText: 'Nome',
-              helperText: isNew ? 'Vira ${name.text.trim().isEmpty ? 'nome' : name.text.trim()}.xml' : '${widget.screen!.activity}.java',
+              helperText: isNew ? 'Vira ${name.text.trim().isEmpty ? 'nome' : type.shortName(name.text.trim())}${type.suffix}.xml' : '${widget.screen!.activity}.java',
               errorText: error,
               border: const OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 12),
-          TextField(
+          if (full) const SizedBox(height: 12),
+          if (full) TextField(
             key: const ValueKey('screenTitle'),
             controller: title,
             onChanged: (_) => setState(() {}),
@@ -201,6 +220,7 @@ class _ScreenSettingsPageState extends State<ScreenSettingsPage> {
                     ),
                   ),
           ),
+          if (full) ...[
           label('Orientação da tela'),
           SegmentedButton<int>(
             key: const ValueKey('optOrientation'),
@@ -225,6 +245,7 @@ class _ScreenSettingsPageState extends State<ScreenSettingsPage> {
             selected: {draft.keyboard},
             onSelectionChanged: (v) => setState(() => draft.keyboard = v.first),
           ),
+          ],
         ],
       ),
       bottomNavigationBar: SafeArea(

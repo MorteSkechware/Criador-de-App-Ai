@@ -1,7 +1,13 @@
 import 'androidx_attrs.dart';
 import 'bluetooth_lite.dart';
+import 'button_look_res.dart';
+import 'draw_pad_lite.dart';
+import 'motion_java.dart';
 import 'floating_menu_lite.dart';
+import 'fragment_java.dart';
 import 'glide_lite.dart';
+import 'pattern_lock_lite.dart';
+import 'theme_palette.dart';
 import 'firebase_lite.dart';
 import 'gson_lite.dart';
 import 'dart:convert';
@@ -60,6 +66,10 @@ class CodeGen {
           '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">${xmlText(p.name)}</string>\n</resources>\n',
       'res/values/styles.xml': styles(p),
       if (p.followSystemTheme) 'res/values-night/styles.xml': styles(p, night: true),
+      // cores do papel de parede: só do Android 12 (API 31) em diante; antes vale a paleta do app
+      if (p.dynamicOn) 'res/values-v31/styles.xml': styles(p, dynamic: true),
+      if (p.dynamicOn && p.followSystemTheme) 'res/values-night-v31/styles.xml': styles(p, night: true, dynamic: true),
+      for (final e in ButtonLookRes.files(p).entries) 'res/${e.key}': e.value,
       'res/mipmap-xxhdpi/ic_launcher.png': appIcon(p),
     };
     for (final e in p.images.entries) {
@@ -95,12 +105,18 @@ class CodeGen {
     if (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth))) {
       files['src/$pkgPath/BluetoothConnect.java'] = bluetoothConnectJava.replaceFirst('package PKG;', 'package ${p.packageName};');
     }
+    if (usesFragmentHost(p)) files['src/$pkgPath/${FragmentJava.hostClass}.java'] = FragmentJava.host(p.packageName);
     for (final v in p.customViews) {
       if (p.screen(v.name) == null) files['res/layout/${v.name}.xml'] = layout(p, v, item: true);
     }
     // PatternLockView e WaveSideBar do Pro: classes escritas pelo Criador (sem biblioteca)
     final usedTypes = {for (final s in [...p.screens, ...p.customViews]) for (final c in s.all) c.type};
-    if (usedTypes.contains(CompType.patternLock)) files['src/criador/widget/PatternLockView.java'] = patternLockJava;
+    if (usedTypes.contains(CompType.patternLock)) {
+      files['src/criador/widget/PatternLockView.java'] = patternLockJava;
+      files['src/criador/widget/PatternLockViewListener.java'] = patternLockListenerJava;
+      files['src/criador/widget/PatternLockUtils.java'] = patternLockUtilsJava;
+    }
+    if (usedTypes.contains(CompType.drawPad)) files['src/$pkgPath/DesenhoView.java'] = drawPadJava.replaceFirst('package PKG;', 'package ${p.packageName};');
     if (usedTypes.contains(CompType.waveSideBar)) files['src/criador/widget/WaveSideBar.java'] = waveSideBarJava;
     for (final e in p.fonts.entries) {
       try {
@@ -119,9 +135,14 @@ class CodeGen {
         if (AppProject.validNativeLib.hasMatch(e.key)) files['jniLibs/${e.key}'] = base64Decode(e.value);
       } catch (_) {}
     }
-    for (final e in p.javaFiles.entries) {
+    for (final e in {...p.javaFiles, ...MotionJava.files(p)}.entries) {
       if (!AppProject.validJavaFile.hasMatch(e.key)) continue;
       final (path, code) = javaFile(p, e.key, e.value);
+      files[path] = code;
+    }
+    for (final e in p.kotlinFiles.entries) {
+      if (!AppProject.validKotlinFile.hasMatch(e.key)) continue;
+      final (path, code) = kotlinFile(p, e.key, e.value);
       files[path] = code;
     }
     if (usesGlideLite(files)) files['src/$pkgPath/Glide.java'] = glideLiteJava.replaceFirst('package PKG;', 'package ${p.packageName};');
@@ -133,7 +154,9 @@ class CodeGen {
     if (own.contains('AppTheme')) {
       files
         ..remove('res/values/styles.xml')
-        ..remove('res/values-night/styles.xml');
+        ..remove('res/values-night/styles.xml')
+        ..remove('res/values-v31/styles.xml')
+        ..remove('res/values-night-v31/styles.xml');
     }
     if (own.contains('app_name')) files['res/values/strings.xml'] = '<?xml version="1.0" encoding="utf-8"?>\n<resources/>\n';
     if (p.resFiles.isNotEmpty) {
@@ -194,6 +217,12 @@ class CodeGen {
         for (final i in s.imports.toSet())
           if (AppScreen.validImport.hasMatch(i) && (usesAndroidx(p) || !RegExp(r'^(androidx|com\.google\.android\.material)\.').hasMatch(i))) i,
       ];
+
+  /// Classe Kotlin extra: caminho pelo "package" (sem ele, o pacote do app).
+  static (String, String) kotlinFile(AppProject p, String name, String code) {
+    final m = RegExp(r'^\s*package\s+([A-Za-z_][\w.]*)', multiLine: true).firstMatch(code);
+    return ('src/${(m?[1] ?? p.packageName).replaceAll('.', '/')}/$name', m == null ? 'package ${p.packageName}\n\n$code' : code);
+  }
 
   static final _pkgDecl = RegExp(r'^\s*package\s+([A-Za-z_][\w.]*)\s*;', multiLine: true);
 
@@ -320,7 +349,8 @@ class CodeGen {
       ..writeln('    <application')
       ..writeln('${appLines.map((x) => '        $x').join('\n')}>');
     final start = launcherScreen(p);
-    for (final s in p.screens) {
+    // Fragment, DialogFragment e BottomSheet não são Activity: não entram no manifesto (como no Pro)
+    for (final s in p.screens.where((s) => !s.isFragment)) {
       // atributos da tela no AndroidManifest Manager (classe ou "todas as telas") trocam os padrões, como no Pro
       final own = [...attrsFor(p, s.activity), ...attrsFor(p, '_apply_for_all_activities')].map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
       final has = own.join(' ');
@@ -347,6 +377,7 @@ class CodeGen {
         b.writeln('        <activity android:name=".${s.activity}"$labelAttr$extra$exported />');
       }
     }
+    if (usesFragmentHost(p) && !p.javaFiles.containsKey('${FragmentJava.hostClass}.java')) b.writeln('        <activity android:name=".${FragmentJava.hostClass}" android:exported="false" />');
     if (usesCrashScreen(p)) b.writeln('        <activity android:name=".CriadorDebugActivity" android:label="Erro" android:exported="false" />');
     // AdView/MapView do Pro: o Google pede a identificação no manifesto (anúncio de teste até trocar)
     final used = {for (final s in [...p.screens, ...p.customViews]) for (final c in s.all) c.type};
@@ -438,18 +469,21 @@ class CodeGen {
 
   static final _classDecl = RegExp(r'\bclass\s+([A-Z]\w*)\s+extends\s+([\w.]+)');
 
-  /// Activities, serviços e receivers das classes Java do projeto que ainda não estão no manifesto
+  static final _kotlinClass = RegExp(r'\bclass\s+([A-Z]\w*)\s*(?:\([^)]*\))?\s*:\s*([\w.]+)\s*\(');
+
+  /// Activities, serviços e receivers das classes Java e Kotlin do projeto que ainda não estão no manifesto
   /// (sem a linha no manifesto, abrir uma delas trava o app).
   static String manifestComponents(AppProject p) {
     final b = StringBuffer();
     final have = '${p.manifestApp}\n${p.screens.map((s) => s.activity).join('\n')}';
-    for (final e in p.javaFiles.entries) {
-      final m = _classDecl.firstMatch(e.value);
-      if (m == null || !e.value.contains(RegExp(r'public\s+(final\s+)?class\s+' + m[1]! + r'\b'))) continue;
+    for (final e in [...p.javaFiles.entries, ...p.kotlinFiles.entries]) {
+      final kotlin = e.key.endsWith('.kt');
+      final m = (kotlin ? _kotlinClass : _classDecl).firstMatch(e.value);
+      if (m == null || (!kotlin && !e.value.contains(RegExp(r'public\s+(final\s+)?class\s+' + m[1]! + r'\b')))) continue;
       final name = m[1]!;
       final base = m[2]!.split('.').last;
       if (RegExp(r'[".]' + name + r'"').hasMatch(have) || RegExp(r'^' + name + r'$', multiLine: true).hasMatch(have)) continue;
-      final pkg = RegExp(r'^\s*package\s+([\w.]+)\s*;', multiLine: true).firstMatch(e.value)?.group(1);
+      final pkg = RegExp(r'^\s*package\s+([\w.]+)', multiLine: true).firstMatch(e.value)?.group(1);
       final full = pkg == null || pkg == p.packageName ? '.$name' : '$pkg.$name';
       switch (base) {
         case 'Activity' || 'AppCompatActivity' || 'FragmentActivity' || 'ComponentActivity':
@@ -496,9 +530,19 @@ class CodeGen {
 
   /// Tela que abre o app (activity_launcher.txt do Pro); sem ela, a main (ou a primeira).
   static AppScreen launcherScreen(AppProject p) =>
-      p.screens.where((s) => p.launcher.isNotEmpty && s.name == p.launcher).firstOrNull ??
+      p.screens.where((s) => p.launcher.isNotEmpty && s.name == p.launcher && !s.isFragment).firstOrNull ??
       p.screens.where((s) => s.name == 'main').firstOrNull ??
+      p.screens.where((s) => !s.isFragment).firstOrNull ??
       p.screens.first;
+
+  /// Alguma ação abre um Fragment como tela ("Ir para outra tela" ou Intent): vai junto a tela que mostra ele.
+  static bool usesFragmentHost(AppProject p) {
+    bool opens(Block b) =>
+        (b.op == 'intentSetScreen' && b.params.length > 1 && (BlockJava.screenOf(p, '${b.params[1]}')?.isFragment ?? false)) ||
+        [...b.sub1, ...b.sub2].any((a) => a.block != null && opens(a.block!));
+    return p.screens.any((s) => actionsOf(s).any((a) =>
+        (a.type == ActionType.goTo && p.screen(a.screen)?.type == ScreenType.fragment) || (a.block != null && opens(a.block!))));
+  }
 
   static String _indent(String xml, String pad) =>
       xml.trim().split('\n').map((l) => l.trim().isEmpty ? '' : '$pad${l.trimRight()}').join('\n');
@@ -507,7 +551,7 @@ class CodeGen {
   static bool usesAndroidx(AppProject p) =>
       p.useAndroidx ||
       p.material3 ||
-      p.screens.any((s) => s.drawer.isNotEmpty) ||
+      p.screens.any((s) => s.isFragment || s.drawer.isNotEmpty || s.vars.any((v) => v.kind == VarKind.fragmentAdapter)) ||
       [...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type.needsAndroidx));
 
   /// Componentes que escrevem atributos app:… (xmlns:app no layout).
@@ -522,15 +566,33 @@ class CodeGen {
       };
 
   /// A tela tem menu lateral (Drawer) com a Custom View existente.
-  static bool hasDrawer(AppProject p, AppScreen s) => s.drawer.isNotEmpty && p.customView(s.drawer) != null;
+  static bool hasDrawer(AppProject p, AppScreen s) => !s.isFragment && s.drawer.isNotEmpty && p.customView(s.drawer) != null;
 
   /// Estilos do tema. [night] = versão do modo escuro do celular (res/values-night, com [AppProject.followSystemTheme]).
-  static String styles(AppProject p, {bool? night}) {
+  /// [dynamic] = versão do Android 12+ com as cores do papel de parede.
+  static String styles(AppProject p, {bool? night, bool dynamic = false}) {
     final dark = night ?? (p.followSystemTheme ? false : p.darkTheme);
     final color = night == true ? p.colorAtNight : p.color;
     if (p.material3) {
       // Material 3 (como o Library Manager do Sketchware Pro): cores do tema a partir da cor do app
       final parent = dark ? 'Theme.Material3.Dark' : 'Theme.Material3.Light';
+      if (dynamic) {
+        return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+            '    <style name="AppTheme" parent="Theme.Material3.DynamicColors.${dark ? 'Dark' : 'Light'}">\n'
+            '        <item name="android:statusBarColor">?attr/colorSurface</item>\n'
+            '        <item name="android:windowLightStatusBar">${!dark}</item>\n'
+            '    </style>\n</resources>\n';
+      }
+      if (p.themePalette) {
+        final roles = ThemePalette.roles(p, dark: dark, night: night == true);
+        return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+            '    <style name="AppTheme" parent="$parent">\n'
+            '${roles.entries.map((e) => '        <item name="${e.key}">${hex(e.value)}</item>\n').join()}'
+            '        <item name="colorPrimaryDark">${hex(darken(color))}</item>\n'
+            '        <item name="colorAccent">${hex(color)}</item>\n'
+            '        <item name="android:statusBarColor">${hex(darken(color))}</item>\n'
+            '    </style>\n</resources>\n';
+      }
       final on = _onColor(color);
       return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
           '    <style name="AppTheme" parent="$parent">\n'
@@ -645,13 +707,14 @@ class CodeGen {
   static String layoutBody(AppProject p, AppScreen s, {bool item = false}) {
     p.link();
     _banner = p.admobBanner;
+    _proj = p;
     final free = p.freeLayout;
     final scroll = rootScrolls(s, free: free, item: item);
     final bgAttr = !item && s.background != 0 ? '\n    android:background="${hex(s.background)}"' : '';
     final b = StringBuffer('<?xml version="1.0" encoding="utf-8"?>\n');
     // atributos app:… (Material/AndroidX) precisam do namespace res-auto
     final ns = 'xmlns:android="http://schemas.android.com/apk/res/android"'
-        '${s.all.any((c) => appNs.contains(c.type) || c.customAttrs.keys.any((k) => k.startsWith('app:'))) ? ' xmlns:app="http://schemas.android.com/apk/res-auto"' : ''}';
+        '${s.all.any((c) => appNs.contains(c.type) || (ButtonLookRes.has(c) && usesAndroidx(p)) || c.customAttrs.keys.any((k) => k.startsWith('app:'))) ? ' xmlns:app="http://schemas.android.com/apk/res-auto"' : ''}';
     if (scroll) {
       b
         ..writeln('<ScrollView $ns')
@@ -664,8 +727,12 @@ class CodeGen {
       ..writeln('    android:id="@+id/raiz"')
       ..writeln('    android:layout_width="match_parent"')
       ..writeln('    android:layout_height="${scroll || item ? 'wrap_content' : 'match_parent'}"${scroll ? '' : bgAttr}')
-      ..writeln('    android:orientation="vertical"${free ? '>' : ''}');
-    if (!free) b.writeln('    android:padding="${item ? 8 : 16}dp">');
+      ..writeln('    android:orientation="vertical"${free && s.rootPadding == null ? '>' : ''}');
+    if (!free) {
+      b.writeln('    android:padding="${item ? 8 : 16}dp">');
+    } else if (s.rootPadding case final r?) {
+      b.writeln('    android:paddingLeft="${r[0]}dp"\n    android:paddingTop="${r[1]}dp"\n    android:paddingRight="${r[2]}dp"\n    android:paddingBottom="${r[3]}dp">');
+    }
     for (final c in s.components) {
       // página cheia numa tela que rola: peso 1 (com o fillViewport ocupa a tela toda e ainda rola se crescer)
       b.write(_view(c, top: !free && !scroll && !item, images: drawables(p), free: free, pageInScroll: scroll && !free && fullPage(c)));
@@ -708,8 +775,15 @@ class CodeGen {
         CompType.spinner,
       }.contains(t);
 
+  /// Opções da Área de desenho como vão no android:tag.
+  static String drawPadTag(AppComponent c) =>
+      '${DrawPadOptions.of(c.hint).encode()}; cor=${hex(c.color == 0 ? 0xFF000000 : c.color)}';
+
   /// Id do banner do Gerenciador de bibliotecas do projeto que está sendo gerado.
   static String _banner = '';
+
+  /// Projeto que está sendo gerado (o estilo do botão depende da cor do app; a Área de desenho, do pacote).
+  static AppProject? _proj;
 
   static String _view(AppComponent c,
       {bool horizontal = false, bool top = false, int depth = 1, Set<String> images = const {}, bool free = false, bool pageInScroll = false}) {
@@ -807,6 +881,12 @@ class CodeGen {
           if (id.isNotEmpty) a.add('app:videoId="$id"');
         }
         if (c.background != 0) a.add('android:background="${hex(c.background)}"');
+      case CompType.drawPad:
+        a
+          ..add('android:layout_height="${height('280dp')}"')
+          ..add(margin)
+          ..add('android:background="${hex(c.background == 0 ? 0xFFFFFFFF : c.background)}"')
+          ..add('android:tag="${drawPadTag(c)}"');
       case CompType.adView:
         a
           ..[1] = c.width.isEmpty ? 'android:layout_width="wrap_content"' : a[1]
@@ -929,9 +1009,20 @@ class CodeGen {
           ..add('android:layout_height="${height('wrap_content')}"')
           ..add(margin)
           ..add('android:text="${xmlText(c.text)}"')
-          ..add('android:textSize="${c.textSize.round()}sp"')
-          ..add('android:gravity="$gravity"');
-        if (c.color != 0) a.add('android:textColor="${hex(c.color)}"');
+          ..add('android:textSize="${c.textSize.round()}sp"');
+        // botão sem gravidade escolhida: o Android centraliza, como na prévia e no Sketchware Pro
+        if (!c.type.isButton) {
+          a.add('android:gravity="$gravity"');
+        } else if (gravity != 'start') {
+          a.add('android:gravity="${c.alignHasVertical || gravity == 'center' ? gravity : '$gravity|center_vertical'}"');
+        }
+        // botão nas cores do papel de parede: o branco padrão sumiria num tema claro, então vale o texto do tema
+        final themed = (_proj?.dynamicOn ?? false) && c.type.isButton && c.background == 0 && (c.buttonLook?.gradient ?? 0) == 0;
+        if (themed && c.buttonLook != null) {
+          a.add('android:textColor="?attr/colorOnPrimary"');
+        } else if (c.color != 0 && !(themed && c.color == 0xFFFFFFFF)) {
+          a.add('android:textColor="${hex(c.color)}"');
+        }
         if (c.bold) a.add('android:textStyle="bold"');
         if (c.type.isInput) {
           a
@@ -956,6 +1047,12 @@ class CodeGen {
       // nada automático: sem margens e widgets do tamanho do conteúdo
       a.removeWhere((x) => x.startsWith('android:layout_margin'));
       if (freeWrap(c.type) && a[1] == 'android:layout_width="match_parent"') a[1] = 'android:layout_width="wrap_content"';
+    }
+    if (ButtonLookRes.has(c) && _proj != null) {
+      a
+        ..removeWhere((x) => x.startsWith('android:background'))
+        ..addAll(ButtonLookRes.attrs(_proj!, c, androidx: images.contains('?attr')));
+      if (c.type == CompType.button) a.addAll(const ['android:paddingStart="24dp"', 'android:paddingEnd="24dp"']);
     }
     _extraAttrs(c, a, images);
     final tag = switch (c.type) {
@@ -1003,6 +1100,7 @@ class CodeGen {
       CompType.lottie => 'com.airbnb.lottie.LottieAnimationView',
       CompType.patternLock => 'criador.widget.PatternLockView',
       CompType.waveSideBar => 'criador.widget.WaveSideBar',
+      CompType.drawPad => '${_proj?.packageName ?? 'app'}.DesenhoView',
       CompType.codeView => 'TextView',
       CompType.otp => 'EditText',
       CompType.adView => 'com.google.android.gms.ads.AdView',
@@ -1216,6 +1314,9 @@ class CodeGen {
     for (final s in p.screens) {
       if (s.drawer.isNotEmpty && p.customView(s.drawer) == null) {
         out.add('${s.name}: o menu lateral usa a Custom View "${s.drawer}", que não existe');
+      }
+      if (s.isFragment && identical(s, launcherScreen(p))) {
+        out.add('${s.name}: o app precisa de uma tela Activity para abrir (um ${s.type.label} só aparece dentro de outra tela)');
       }
       if (!hasDrawer(p, s) &&
           actionsOf(s).any((a) => a.block != null && _usesOps(a.block!, const {'openDrawer', 'closeDrawer', 'isDrawerOpen'}))) {
@@ -1707,7 +1808,8 @@ class _JavaScreen {
         EventType.videoError => const {'what': '_what', 'extra': '_extra'},
         EventType.dateChange => const {'year': '_year', 'month': '_month', 'day': '_day'},
         EventType.timeChange => const {'hour': '_hour', 'minute': '_minute'},
-        EventType.patternDone => const {'pattern': '_pattern'},
+        EventType.patternDone || EventType.patternProgress => const {'pattern': '_pattern', '@pontos': '_pontos'},
+        EventType.patternStart || EventType.patternClear => const {},
         EventType.letterSelected => const {'letter': '_letter'},
       };
 
@@ -1828,7 +1930,13 @@ class _JavaScreen {
         case ActionType.hide:
           b.writeln('$pad${a.target}.setVisibility(View.GONE);');
         case ActionType.goTo:
-          b.writeln('${pad}startActivity(new Intent(getApplicationContext(), ${p.screen(a.screen)!.activity}.class));');
+          final to = p.screen(a.screen)!;
+          b.writeln(switch (to.type) {
+            ScreenType.activity => '${pad}startActivity(new Intent(getApplicationContext(), ${to.activity}.class));',
+            ScreenType.fragment =>
+              '${pad}startActivity(new Intent(getApplicationContext(), ${FragmentJava.hostClass}.class).putExtra("${FragmentJava.hostExtra}", ${to.activity}.class.getName()));',
+            _ => '${pad}new ${to.activity}().show(getSupportFragmentManager(), "${to.name}");',
+          });
         case ActionType.back:
           b.writeln('${pad}finish();');
         case ActionType.dialog:
@@ -2261,6 +2369,8 @@ class _JavaScreen {
             ..writeln('            @Override public void onProviderEnabled(String _p1) {}')
             ..writeln('            @Override public void onProviderDisabled(String _p1) {}')
             ..writeln('        };');
+        case VarKind.fragmentAdapter:
+          b.writeln('        $n = new ${v.adapterClass}(getApplicationContext(), _fragmentos());');
         case VarKind.datePickerDialog:
           // como o Sketchware Pro (DatePickerFragment), mas sem precisar de AndroidX: o bloco
           // "DatePickerDialog show" abre a janela com a data de hoje e chama este listener
@@ -2320,7 +2430,7 @@ class _JavaScreen {
     if (pickers.isEmpty && cameras.isEmpty && own.isEmpty) return;
     b
       ..writeln('    @Override')
-      ..writeln('    protected void onActivityResult(int _requestCode, int _resultCode, Intent _data) {')
+      ..writeln('    ${s.isFragment ? 'public' : 'protected'} void onActivityResult(int _requestCode, int _resultCode, Intent _data) {')
       ..writeln('        super.onActivityResult(_requestCode, _resultCode, _data);');
     for (final v in pickers) {
       final ok = v.kind.events.firstWhere((e) => e.name == 'onFilesPicked');
@@ -2683,6 +2793,7 @@ class _JavaScreen {
 
   String build() {
     final act = s.activity;
+    final frag = s.isFragment;
     final lists = s.all.where((c) => c.type.isList || c.type == CompType.spinner).toList();
     final b = StringBuffer()
       ..writeln('package ${p.packageName};')
@@ -2725,8 +2836,9 @@ class _JavaScreen {
     b
       ..writeln()
       ..writeln('// Gerado pelo Criador de Apps IA. Este app pertence ao seu criador.')
-      ..writeln('public class $act extends ${CodeGen.usesAndroidx(p) ? 'androidx.appcompat.app.AppCompatActivity' : 'Activity'} {')
+      ..writeln('public class $act extends ${CodeGen.usesAndroidx(p) ? FragmentJava.superClass(s.type) : 'Activity'} {')
       ..writeln()
+      ..write(frag ? '    private androidx.fragment.app.FragmentActivity _act; // tela que mostra este ${s.type.label}\n    private View _view;\n' : '')
       ..writeln('    private SharedPreferences _prefs;')
       ..writeln('    private ImageButton _fab;');
     if (CodeGen.hasDrawer(p, s)) {
@@ -2769,22 +2881,31 @@ class _JavaScreen {
     b
       ..writeln()
       ..writeln('    @Override')
-      ..writeln('    protected void onCreate(Bundle savedInstanceState) {')
-      ..writeln('        super.onCreate(savedInstanceState);')
+      ..write(frag
+          ? '    public View onCreateView(LayoutInflater _inflater, ViewGroup _container, Bundle savedInstanceState) {\n        _act = getActivity();\n'
+          : '    protected void onCreate(Bundle savedInstanceState) {\n        super.onCreate(savedInstanceState);\n')
       ..writeln('        _prefs = getSharedPreferences("dados", MODE_PRIVATE);')
       ..write(_JavaScreen.usesFirebase(p) ? '        FirebaseLite.init(this, ${CodeGen.javaStr(p.firebaseOn ? p.firebaseUrl : '')}, ${CodeGen.javaStr(p.firebaseOn ? p.firebaseApiKey : '')}, ${CodeGen.javaStr(p.firebaseOn ? p.firebaseBucket : '')});\n' : '')
-      ..write(s.statusBar ? '' : '        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);\n')
-      ..writeln('        setContentView(R.layout.${s.name});')
-      ..write(s.toolbar
+      ..write(s.statusBar || frag ? '' : '        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);\n')
+      ..writeln(_layoutLine)
+      ..write(s.toolbar || frag
           ? ''
           : CodeGen.usesAndroidx(p)
               ? '        if (getSupportActionBar() != null) getSupportActionBar().hide();\n'
               : '        if (getActionBar() != null) getActionBar().hide();\n')
       ..writeln('        _ligar();')
       ..writeln('        _aoAbrir();')
+      ..write(frag && _menuEvents.any((n) => s.activityEvents[n]?.isNotEmpty ?? false) ? '        setHasOptionsMenu(true);\n' : '')
+      ..write(frag ? '        return _view;\n' : '')
       ..writeln('    }')
       ..writeln()
       ..writeln('    private void _ligar() {');
+    if (frag) {
+      // o Fragment cria a view de novo ao voltar (ex.: ViewPager): os itens iniciais não podem dobrar
+      for (final c in lists) {
+        b.writeln('        ${c.id}_itens.clear();');
+      }
+    }
     for (final v in s.vars) {
       final i = v.init;
       if (i != null) b.writeln(i.split('\n').map((l) => '        $l').join('\n'));
@@ -2831,7 +2952,7 @@ class _JavaScreen {
         ..writeln('        _fab = (ImageButton) findViewById(R.id._fab);')
         ..writeln('        { android.graphics.drawable.GradientDrawable _g = new android.graphics.drawable.GradientDrawable();')
         ..writeln('          _g.setShape(android.graphics.drawable.GradientDrawable.OVAL);')
-        ..writeln('          _g.setColor(0x${(p.color | 0xFF000000).toRadixString(16).toUpperCase()}); _fab.setBackground(_g); _fab.setColorFilter(Color.WHITE); }')
+        ..writeln('          _g.setColor(${_themeColor('_fab')}); _fab.setBackground(_g); _fab.setColorFilter(Color.WHITE); }')
         ..writeln('        _fab.setOnClickListener(new View.OnClickListener() {')
         ..writeln('            @Override public void onClick(View _v) {');
       actions(b, s.onFab, 16);
@@ -2839,7 +2960,7 @@ class _JavaScreen {
         ..writeln('            }')
         ..writeln('        });');
     }
-    final seekDone = <String>{};
+    final seekDone = <String>{}, patternsOn = <String>{};
     for (final c in s.all) {
       switch (c.type) {
         case CompType.list || CompType.grid || CompType.spinner:
@@ -2899,7 +3020,8 @@ class _JavaScreen {
           final sug = c.items.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).map(CodeGen.javaStr).join(', ');
           b.writeln('        ${c.id}.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, new String[] {$sug}));');
           if (c.type == CompType.multiAutoComplete) b.writeln('        ${c.id}.setTokenizer(new MultiAutoCompleteTextView.CommaTokenizer());');
-        case CompType.materialButton:
+        // sem cor própria e com as cores do papel de parede: fica o botão do tema
+        case CompType.materialButton when c.buttonLook == null && !(p.dynamicOn && c.background == 0):
           final col = (c.background == 0 ? p.color : c.background).toRadixString(16).padLeft(8, '0').toUpperCase();
           b.writeln('        { android.graphics.drawable.GradientDrawable _g = new android.graphics.drawable.GradientDrawable();'
               ' _g.setColor(0x$col); _g.setCornerRadius(20 * getResources().getDisplayMetrics().density);'
@@ -2921,6 +3043,8 @@ class _JavaScreen {
           if (c.text.trim().isNotEmpty) b.writeln('        ${c.id}.loadUrl(_url(${CodeGen.javaStr(c.text.trim())}));');
         default:
       }
+      // animação do Estúdio como fundo (depois do fundo que o cartão e o botão põem)
+      if (MotionJava.uses(p, c)) b.writeln('        ${MotionJava.apply(c.id, c.bgImage)}');
       if (c.type == CompType.tabLayout) {
         final tabs = c.items.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
         for (final t in tabs) {
@@ -3110,12 +3234,24 @@ class _JavaScreen {
             actions(b, e.value, 16);
             b.writeln('            }');
             b.writeln('        });');
-          case EventType.patternDone:
-            _event(argsOf(EventType.patternDone));
-            b.writeln('        ${c.id}.setOnPatternListener(new criador.widget.PatternLockView.OnPatternListener() {');
-            b.writeln('            @Override public void onComplete(final String _pattern) {');
-            actions(b, e.value, 16);
-            b.writeln('            }');
+          case EventType.patternDone || EventType.patternStart || EventType.patternProgress || EventType.patternClear:
+            if (!patternsOn.add(c.id)) break; // um listener só para os quatro eventos
+            b.writeln('        ${c.id}.addPatternLockListener(new criador.widget.PatternLockViewListener() {');
+            for (final (ev, method, dots) in const [
+              (EventType.patternStart, 'onStarted', false),
+              (EventType.patternProgress, 'onProgress', true),
+              (EventType.patternDone, 'onComplete', true),
+              (EventType.patternClear, 'onCleared', false),
+            ]) {
+              b.writeln('            @Override public void $method(${dots ? 'final List<criador.widget.PatternLockView.Dot> _pontos' : ''}) {');
+              final acts = c.events[ev] ?? const <AppAction>[];
+              if (acts.isNotEmpty) {
+                if (dots) b.writeln('                final String _pattern = criador.widget.PatternLockUtils.patternToString(${c.id}, _pontos);');
+                _event(argsOf(ev));
+                actions(b, acts, 16);
+              }
+              b.writeln('            }');
+            }
             b.writeln('        });');
           case EventType.letterSelected:
             _event(argsOf(EventType.letterSelected));
@@ -3167,15 +3303,15 @@ class _JavaScreen {
     _activityResult(b);
     _event(const {});
     final drawer = CodeGen.hasDrawer(p, s);
-    for (final n in const ['onCreateOptionsMenu', 'onOptionsItemSelected']) {
+    for (final n in _menuEvents) {
       final acts = s.activityEvents[n] ?? const <AppAction>[];
       if (acts.isEmpty && !(drawer && n == 'onOptionsItemSelected')) continue;
       _event(AppScreen.activityEventArgs(n), types: const {'title': 's'});
       b.writeln('    @Override');
       if (n == 'onCreateOptionsMenu') {
-        b.writeln('    public boolean onCreateOptionsMenu(Menu menu) {');
+        b.writeln(frag ? '    public void onCreateOptionsMenu(Menu menu, MenuInflater _inflater) {' : '    public boolean onCreateOptionsMenu(Menu menu) {');
         actions(b, acts, 8);
-        b.writeln('        return true;');
+        if (!frag) b.writeln('        return true;');
       } else {
         b
           ..writeln('    public boolean onOptionsItemSelected(MenuItem _item) {')
@@ -3194,10 +3330,11 @@ class _JavaScreen {
       if (n == 'onCreateOptionsMenu' || n == 'onOptionsItemSelected' || n == 'onActivityResult') continue;
       final acts = s.activityEvents[n] ?? const <AppAction>[];
       final always = n == 'onBackPressed' || n == 'onDestroy';
+      if (frag && _fragmentEvent(b, n, acts)) continue;
       if (acts.isEmpty && !always) continue;
       b
         ..writeln('    @Override')
-        ..writeln('    ${n == 'onBackPressed' ? 'public' : 'protected'} void $n(${n == 'onPostCreate' ? 'Bundle _savedInstanceState' : ''}) {');
+        ..writeln('    ${n == 'onBackPressed' || frag ? 'public' : 'protected'} void $n(${n == 'onPostCreate' ? 'Bundle _savedInstanceState' : ''}) {');
       if (n == 'onDestroy') b.writeln('        _timer.cancel();');
       if (n == 'onBackPressed') {
         if (drawer) {
@@ -3264,6 +3401,41 @@ class _JavaScreen {
         ..writeln('        }')
         ..writeln('    }');
     }
+    // componente FragmentAdapter do Pro: as páginas do ViewPager são os Fragments do app
+    for (final v in s.vars.where((v) => v.kind == VarKind.fragmentAdapter)) {
+      void body(String event) {
+        final e = v.kind.events.firstWhere((x) => x.name == event);
+        _event({for (final a in e.args.entries) a.key: a.value.$1}, types: {for (final a in e.args.entries) a.key: a.value.$2});
+        actions(b, v.events[event] ?? const [], 12);
+        _event(const {});
+      }
+
+      b
+        ..writeln('    public class ${v.adapterClass} extends androidx.fragment.app.FragmentStatePagerAdapter {')
+        ..writeln('        Context context;')
+        ..writeln('        int tabCount;')
+        ..writeln('        public ${v.adapterClass}(Context _context, androidx.fragment.app.FragmentManager _manager) {')
+        ..writeln('            super(_manager);')
+        ..writeln('            context = _context;')
+        ..writeln('        }')
+        ..writeln('        public void setTabCount(int _count) {')
+        ..writeln('            tabCount = _count;')
+        ..writeln('            notifyDataSetChanged();')
+        ..writeln('        }')
+        ..writeln('        @Override public int getCount() { return tabCount; }')
+        ..writeln('        @Override public CharSequence getPageTitle(int _position) {');
+      body('onTabAdded');
+      b
+        ..writeln('            return "";')
+        ..writeln('        }')
+        ..writeln('        @Override public androidx.fragment.app.Fragment getItem(int _position) {');
+      body('onFragmentAdded');
+      b
+        ..writeln('            return new androidx.fragment.app.Fragment();')
+        ..writeln('        }')
+        ..writeln('    }')
+        ..writeln();
+    }
     final datePicker = s.vars.where((v) => v.kind == VarKind.datePickerDialog).firstOrNull;
     if (datePicker != null) {
       // bloco "DatePickerDialog show" do Sketchware Pro (no Pro é o DatePickerFragment)
@@ -3273,12 +3445,91 @@ class _JavaScreen {
         ..writeln('        new DatePickerDialog(this, _${datePicker.name}_listener, _c.get(Calendar.YEAR), _c.get(Calendar.MONTH), _c.get(Calendar.DAY_OF_MONTH)).show();')
         ..writeln('    }');
     }
+    if (b.toString().contains('_fragmentos()')) {
+      b
+        ..writeln('    private androidx.fragment.app.FragmentManager _fragmentos() {')
+        ..writeln('        return ${frag ? 'getChildFragmentManager' : 'getSupportFragmentManager'}();')
+        ..writeln('    }');
+    }
     b.writeln('}');
-    return _androidxImports(_sketchwareHelpers(_rootField(_firebaseFields(_proRootFields(_toolbar(b.toString()))))));
+    var out = _sketchwareHelpers(_rootField(_firebaseFields(_proRootFields(_toolbar(b.toString())))));
+    if (frag) out = FragmentJava.finish(out, act, s.type);
+    return _androidxImports(out);
+  }
+
+  static const _menuEvents = ['onCreateOptionsMenu', 'onOptionsItemSelected'];
+
+  /// Linha que põe o layout na tela (os campos das telas do Pro entram logo depois dela).
+  String get _layoutLine => s.isFragment
+      ? '        _view = _inflater.inflate(R.layout.${s.name}, _container, false);'
+      : '        setContentView(R.layout.${s.name});';
+
+  /// Eventos da tela que num Fragment têm outro nome. false = escreve igual ao da Activity.
+  bool _fragmentEvent(StringBuffer b, String n, List<AppAction> acts) {
+    final dialog = s.type.isDialog;
+    if (n == 'onStart' && s.type == ScreenType.dialogFragment) {
+      // sem isto a janela fica estreita: o Android ignora a largura do layout em diálogos
+      b
+        ..writeln('    @Override')
+        ..writeln('    public void onStart() {')
+        ..writeln('        super.onStart();')
+        ..writeln('        if (getDialog() != null && getDialog().getWindow() != null) {')
+        ..writeln('            getDialog().getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);')
+        ..writeln('        }');
+    } else if (n == 'onPostCreate') {
+      if (acts.isEmpty) return true;
+      b
+        ..writeln('    @Override')
+        ..writeln('    public void onViewCreated(View _v, Bundle _savedInstanceState) {')
+        ..writeln('        super.onViewCreated(_v, _savedInstanceState);');
+    } else if (n == 'onBackPressed') {
+      if (acts.isEmpty) return true;
+      if (dialog) {
+        b
+          ..writeln('    @Override')
+          ..writeln('    public void onCancel(DialogInterface _dialog) {')
+          ..writeln('        super.onCancel(_dialog);');
+      } else {
+        b
+          ..writeln('    private final androidx.activity.OnBackPressedCallback _voltar = new androidx.activity.OnBackPressedCallback(true) {')
+          ..writeln('        @Override public void handleOnBackPressed() {')
+          ..writeln('            if (isVisible() && getUserVisibleHint()) {')
+          ..writeln('                _aoVoltar();')
+          ..writeln('                return;')
+          ..writeln('            }')
+          ..writeln('            setEnabled(false);')
+          ..writeln('            _act.getOnBackPressedDispatcher().onBackPressed();')
+          ..writeln('            setEnabled(true);')
+          ..writeln('        }')
+          ..writeln('    };')
+          ..writeln()
+          ..writeln('    @Override')
+          ..writeln('    public void onCreate(Bundle _savedInstanceState) {')
+          ..writeln('        super.onCreate(_savedInstanceState);')
+          ..writeln('        requireActivity().getOnBackPressedDispatcher().addCallback(this/*self*/, _voltar);')
+          ..writeln('    }')
+          ..writeln()
+          ..writeln('    private void _aoVoltar() {');
+      }
+    } else {
+      return false;
+    }
+    actions(b, acts, 8);
+    b
+      ..writeln('    }')
+      ..writeln();
+    return true;
   }
 
   /// Métodos auxiliares que toda Activity do Sketchware tem; o código Java colado costuma usá-los.
   static const _swHelpers = {
+    '_videoId': r'''
+    /** Id do vídeo do YouTube a partir do link (youtu.be, watch?v=, shorts, embed) ou do próprio id. */
+    private String _videoId(String _s) {
+        Matcher _m = Pattern.compile("(?:youtu[.]be/|[?&]v=|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})").matcher(_s);
+        return _m.find() ? _m.group(1) : _s.trim();
+    }
+''',
     'showMessage': '''
     public void showMessage(String _s) {
         Toast.makeText(getApplicationContext(), _s, Toast.LENGTH_SHORT).show();
@@ -3349,6 +3600,9 @@ class _JavaScreen {
     'GridLayoutManager': 'androidx.recyclerview.widget.GridLayoutManager',
     'StaggeredGridLayoutManager': 'androidx.recyclerview.widget.StaggeredGridLayoutManager',
     'RecyclerView': 'androidx.recyclerview.widget.RecyclerView',
+    'BottomSheetDialogFragment': 'com.google.android.material.bottomsheet.BottomSheetDialogFragment',
+    'FragmentStatePagerAdapter': 'androidx.fragment.app.FragmentStatePagerAdapter',
+    'FragmentPagerAdapter': 'androidx.fragment.app.FragmentPagerAdapter',
     'BottomSheetDialog': 'com.google.android.material.bottomsheet.BottomSheetDialog',
     'BottomSheetBehavior': 'com.google.android.material.bottomsheet.BottomSheetBehavior',
     'MaterialButton': 'com.google.android.material.button.MaterialButton',
@@ -3447,6 +3701,25 @@ class _JavaScreen {
   };
 
   /// Imports das classes do AndroidX citadas pelo nome curto, nos projetos que levam AndroidX.
+  /// Fragment do AndroidX no lugar do android.app (antigo), nas telas que usam os Fragments do Pro.
+  static const _axFragment = {
+    'Fragment': 'androidx.fragment.app.Fragment',
+    'DialogFragment': 'androidx.fragment.app.DialogFragment',
+    'FragmentManager': 'androidx.fragment.app.FragmentManager',
+    'FragmentTransaction': 'androidx.fragment.app.FragmentTransaction',
+  };
+  static const _patternClasses = {
+    'PatternLockView': 'criador.widget.PatternLockView',
+    'PatternLockUtils': 'criador.widget.PatternLockUtils',
+    'PatternLockViewListener': 'criador.widget.PatternLockViewListener',
+  };
+  static const _youtubeClasses = {
+    'YouTubePlayer': 'com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer',
+    'YouTubePlayerView': 'com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView',
+    'YouTubePlayerUtils': 'com.pierfrancescosoffritti.androidyoutubeplayer.core.player.utils.YouTubePlayerUtils',
+    'AbstractYouTubePlayerListener': 'com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener',
+  };
+
   static const _axSimpleExtra = {
     'NonNull': 'androidx.annotation.NonNull',
     'Nullable': 'androidx.annotation.Nullable',
@@ -3472,11 +3745,13 @@ class _JavaScreen {
   /// Põe o import das classes citadas pelo nome curto: Android/Java sempre; AndroidX só quando o app leva AndroidX.
   String _androidxImports(String code) {
     final ax = CodeGen.usesAndroidx(p);
+    final axFragment = ax && (s.isFragment || code.contains('getSupportFragmentManager') || code.contains('_fragmentos()'));
     final own = {for (final f in p.javaFiles.keys) f.replaceAll(RegExp(r'\.java$'), '')};
     final add = <String>[];
     // nomes dentro de textos ("Settings") e comentários não contam
     final bare = code.replaceAll(RegExp(r'"(?:[^"\\\n]|\\.)*"'), '""').replaceAll(RegExp(r'//[^\n]*'), '');
-    for (final e in [..._androidSimple.entries, if (ax) ..._axSimple.entries, if (ax) ..._axSimpleExtra.entries]) {
+    for (final e in [..._androidSimple.entries, if (ax) ..._axSimple.entries, if (ax) ..._axSimpleExtra.entries, if (axFragment) ..._axFragment.entries,
+      if (s.all.any((c) => c.type == CompType.patternLock)) ..._patternClasses.entries, if (s.all.any((c) => c.type == CompType.youtube)) ..._youtubeClasses.entries]) {
       final n = e.key;
       if (own.contains(n)) continue; // classe do projeto com o mesmo nome
       if (!RegExp('(?<![\\w.])$n\\b').hasMatch(bare)) continue;
@@ -3490,6 +3765,12 @@ class _JavaScreen {
     return '${code.substring(0, last.end)}${add.join('\n')}\n${code.substring(last.end)}';
   }
 
+  /// Cor principal do app em Java; com as cores do papel de parede, a do tema que o celular escolheu.
+  String _themeColor(String view) => p.dynamicOn
+      ? 'com.google.android.material.color.MaterialColors.getColor($view.getContext(), '
+          'getResources().getIdentifier("colorPrimary", "attr", $view.getContext().getPackageName()), 0x${(p.color | 0xFF000000).toRadixString(16).toUpperCase()})'
+      : '0x${(p.color | 0xFF000000).toRadixString(16).toUpperCase()}';
+
   String _rootField(String code) {
     final r = s.rootId;
     if (r.isNotEmpty && r != 'raiz' && !s.all.any((c) => c.id == r)) {
@@ -3501,7 +3782,7 @@ class _JavaScreen {
     }
     return code
         .replaceFirst('    private SharedPreferences _prefs;', '    private SharedPreferences _prefs;\n    private LinearLayout $r;')
-        .replaceFirst('        setContentView(R.layout.${s.name});', '        setContentView(R.layout.${s.name});\n        $r = (LinearLayout) findViewById(R.id.raiz);');
+        .replaceFirst(_layoutLine, '$_layoutLine\n        $r = (LinearLayout) findViewById(R.id.raiz);');
   }
 
   /// Campos que o Sketchware Pro declara em toda tela com Firebase e que o código colado usa direto.
@@ -3521,7 +3802,7 @@ class _JavaScreen {
   String _proRootFields(String code) {
     final pkg = CodeGen.usesAndroidx(p) ? 'getPackageName()' : '"android"';
     for (final (n, decl, init) in [
-      ('_coordinator', 'private ViewGroup _coordinator;', '_coordinator = (ViewGroup) findViewById(android.R.id.content);'),
+      ('_coordinator', 'private ViewGroup _coordinator;', '_coordinator = (ViewGroup) ${s.isFragment ? '_act.' : ''}findViewById(android.R.id.content);'),
       ('_app_bar', 'private View _app_bar;',
           '{ View _ab = getWindow().getDecorView().findViewById(getResources().getIdentifier("action_bar_container", "id", $pkg));\n'
               '          _app_bar = _ab != null ? _ab : new View(this); }'),
@@ -3529,7 +3810,7 @@ class _JavaScreen {
       if (!RegExp('\\b$n\\b').hasMatch(code) || RegExp('\\s$n\\s*;').hasMatch(code)) continue;
       code = code
           .replaceFirst('    private SharedPreferences _prefs;', '    private SharedPreferences _prefs;\n    $decl')
-          .replaceFirst('        setContentView(R.layout.${s.name});', '        setContentView(R.layout.${s.name});\n        $init');
+          .replaceFirst(_layoutLine, '$_layoutLine\n        $init');
     }
     return code;
   }
@@ -3542,8 +3823,8 @@ class _JavaScreen {
     final pkg = ax ? 'getPackageName()' : '"android"';
     return code
         .replaceFirst('    private SharedPreferences _prefs;', '    private SharedPreferences _prefs;\n    private $t _toolbar;')
-        .replaceFirst('        setContentView(R.layout.${s.name});',
-            '        setContentView(R.layout.${s.name});\n'
+        .replaceFirst(_layoutLine,
+            '$_layoutLine\n'
             '        { View _tb = getWindow().getDecorView().findViewById(getResources().getIdentifier("action_bar", "id", $pkg));\n'
             '          _toolbar = _tb instanceof $t ? ($t) _tb : new $t(this); }');
   }
@@ -3779,107 +4060,6 @@ String youtubeId(String v) {
   if (m != null) return m.group(1)!;
   return RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(t) ? t : '';
 }
-
-/// PatternLockView do Sketchware Pro reescrito pelo Criador: 3x3 pontos, desenha com o dedo,
-/// e devolve o desenho como texto ("0125" = pontos na ordem, de 0 a 8).
-const patternLockJava = r"""
-package criador.widget;
-
-import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.util.AttributeSet;
-import android.view.MotionEvent;
-import android.view.View;
-import java.util.ArrayList;
-
-public class PatternLockView extends View {
-    public interface OnPatternListener {
-        void onComplete(String pattern);
-    }
-
-    private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final ArrayList<Integer> sel = new ArrayList<>();
-    private float fx = -1, fy = -1;
-    private OnPatternListener listener;
-    private int dotColor = 0xFF9E9E9E, lineColor = 0xFF3F51B5;
-
-    public PatternLockView(Context c) {
-        this(c, null);
-    }
-
-    public PatternLockView(Context c, AttributeSet a) {
-        super(c, a);
-        line.setStyle(Paint.Style.STROKE);
-        line.setStrokeCap(Paint.Cap.ROUND);
-        line.setStrokeJoin(Paint.Join.ROUND);
-        line.setStrokeWidth(6 * getResources().getDisplayMetrics().density);
-    }
-
-    public void setOnPatternListener(OnPatternListener l) { listener = l; }
-    public void setLineColor(int c) { lineColor = c; invalidate(); }
-    public void setDotColor(int c) { dotColor = c; invalidate(); }
-    public void clearPattern() { sel.clear(); fx = -1; fy = -1; invalidate(); }
-
-    public String getPattern() {
-        StringBuilder b = new StringBuilder();
-        for (int i : sel) b.append(i);
-        return b.toString();
-    }
-
-    @Override
-    protected void onMeasure(int w, int h) {
-        int width = getDefaultSize(getSuggestedMinimumWidth(), w);
-        setMeasuredDimension(width, resolveSize(width, h));
-    }
-
-    private float cx(int i) { return getWidth() * (i % 3 * 2 + 1) / 6f; }
-    private float cy(int i) { return getHeight() * (i / 3 * 2 + 1) / 6f; }
-
-    @Override
-    protected void onDraw(Canvas c) {
-        float r = Math.min(getWidth(), getHeight()) / 24f;
-        line.setColor(lineColor);
-        for (int k = 1; k < sel.size(); k++) {
-            c.drawLine(cx(sel.get(k - 1)), cy(sel.get(k - 1)), cx(sel.get(k)), cy(sel.get(k)), line);
-        }
-        if (!sel.isEmpty() && fx >= 0) c.drawLine(cx(sel.get(sel.size() - 1)), cy(sel.get(sel.size() - 1)), fx, fy, line);
-        for (int i = 0; i < 9; i++) {
-            boolean on = sel.contains(i);
-            dot.setColor(on ? lineColor : dotColor);
-            c.drawCircle(cx(i), cy(i), on ? r * 1.4f : r, dot);
-        }
-    }
-
-    @Override
-    public boolean onTouchEvent(MotionEvent e) {
-        if (!isEnabled()) return false;
-        float hit = Math.min(getWidth(), getHeight()) / 8f;
-        switch (e.getAction()) {
-            case MotionEvent.ACTION_DOWN:
-                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                sel.clear();
-            case MotionEvent.ACTION_MOVE:
-                fx = e.getX();
-                fy = e.getY();
-                for (int i = 0; i < 9; i++) {
-                    if (!sel.contains(i) && Math.hypot(fx - cx(i), fy - cy(i)) < hit) sel.add(i);
-                }
-                invalidate();
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                fx = -1;
-                fy = -1;
-                invalidate();
-                if (!sel.isEmpty() && listener != null) listener.onComplete(getPattern());
-                return true;
-        }
-        return super.onTouchEvent(e);
-    }
-}
-""";
 
 /// WaveSideBar do Sketchware Pro reescrito pelo Criador: letras A–Z na lateral direita;
 /// ao tocar mostra a letra numa bolha e avisa qual foi escolhida.

@@ -256,13 +256,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
     final r = await askNewScreen(context);
     final name = r?.title ?? '';
     if (r == null || name.isEmpty) return;
-    final base = AppProject.slug(name);
-    var n = base, i = 2;
-    while (p.screen(n) != null || n == 'main') {
-      n = '$base$i';
-      i++;
-    }
-    final ns = AppIdeas.buildScreen(r.kind, name: n, title: name)..title = ''; // toolbar vazia como no Pro
+    final ns = AppIdeas.buildScreen(r.kind, name: newScreenName(p, name, r.type), title: name)..title = ''; // toolbar vazia como no Pro
     applyScreenFeatures(p, ns, r.features);
     p.screens.add(ns);
     p.link();
