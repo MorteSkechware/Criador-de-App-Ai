@@ -289,6 +289,7 @@ class BlockJava {
     'datepicker': {CompType.datePicker},
     'ratingbar': {CompType.rating},
     'patternview': {CompType.patternLock},
+    'drawpad': {CompType.drawPad},
     'youtubeview': {CompType.youtube},
   };
 

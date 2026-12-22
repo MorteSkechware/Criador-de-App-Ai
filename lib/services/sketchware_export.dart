@@ -9,7 +9,9 @@ import 'package:pointycastle/export.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../models/pro_view_props.dart';
+import 'button_look_res.dart';
 import 'codegen.dart';
+import 'draw_pad_lite.dart';
 import 'block_java.dart';
 import 'floating_menu_lite.dart';
 import 'fragment_java.dart';
@@ -64,6 +66,12 @@ class SketchwareExport {
     final notes = <String>[];
     // a tela que abre um Fragment sozinho é do Criador: vai junto como classe Java do projeto
     if (CodeGen.usesFragmentHost(p)) p.javaFiles.putIfAbsent('${FragmentJava.hostClass}.java', () => FragmentJava.host(p.packageName));
+    // estilo dos botões: desenho e animação viram recursos do projeto
+    p.resFiles.addAll(ButtonLookRes.files(p));
+    // Área de desenho: o Pro não tem; vai como LinearLayout e a classe do projeto desenha dentro dele
+    if ([...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type == CompType.drawPad))) {
+      p.javaFiles['DesenhoView.java'] = drawPadJava.replaceFirst('package PKG;', 'package ${p.packageName};');
+    }
     final now = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
     final reg = '${now.year}${two(now.month)}${two(now.day)}${two(now.hour)}${two(now.minute)}${two(now.second)}';
@@ -281,7 +289,7 @@ class SketchwareExport {
               'useYn': e.key == 'compat' && _needsCompat(p) ? 'Y' : 'N',
               // Material 3 do Sketchware Pro fica nas configurações da AppCompat
               if (e.key == 'compat' && p.material3)
-                'configurations': {'material3': true, 'dynamic_colors': false, 'theme': p.darkTheme ? 'Dark' : 'Light'},
+                'configurations': {'material3': true, 'dynamic_colors': p.dynamicColors, 'theme': p.darkTheme ? 'Dark' : 'Light'},
             })}',
       ].join('\n');
 
@@ -425,6 +433,7 @@ class _Screen {
         CompType.collapsingToolbar => 37,
         CompType.patternLock => 34,
         CompType.waveSideBar => 35,
+        CompType.drawPad => 0,
         CompType.lottie => 44,
         CompType.youtube => 45,
         CompType.otp => 46,
@@ -481,6 +490,9 @@ class _Screen {
         init.add(_b('webViewLoadUrl', [c.id, c.text.trim()]));
       }
     }
+    for (final c in s.all.where((c) => c.type == CompType.drawPad && !c.isIncluded)) {
+      init.add(_b('addSourceDirectly', ['DesenhoView.of(${c.id});']));
+    }
     s.onOpen = [...init, ..._acts(s.onOpen, false, null)];
     for (final c in s.all.where((c) => !c.isIncluded || c.includeOf == AppScreen.navViewId)) {
       for (final e in c.events.entries) {
@@ -533,6 +545,7 @@ class _Screen {
       'intentSetScreen' when BlockJava.screenOf(p, cls(1))?.isFragment ?? false =>
         '${cls(0)}.setClass(getApplicationContext(), ${FragmentJava.hostClass}.class);\n'
             '${cls(0)}.putExtra("${FragmentJava.hostExtra}", ${cls(1)}.class.getName());',
+      final op when op.startsWith('drawPad') => CodeGen.actionsJava(p, s, [AppAction.ofBlock(b)]).trim(),
       _ => null,
     };
   }
@@ -547,8 +560,12 @@ class _Screen {
     }
     b.sub1 = _acts(b.sub1, inItem, itemList);
     b.sub2 = _acts(b.sub2, inItem, itemList);
-    for (final x in b.params) {
-      if (x is Block) _fixBlock(x, inItem, itemList);
+    for (var i = 0; i < b.params.length; i++) {
+      final x = b.params[i];
+      if (x is! Block) continue;
+      _fixBlock(x, inItem, itemList);
+      // "desenho vazio?" dentro de outro bloco: vira o código em losango do Pro
+      if (x.op == 'drawPadEmpty') b.params[i] = _r('asdBoolean', ['DesenhoView.of(${x.params.first}).vazio()']);
     }
   }
 
@@ -745,6 +762,7 @@ class _Screen {
           CompType.divider => horizontal ? -1 : 1,
           CompType.space => c.height <= 0 ? 16 : c.height.round(),
           CompType.image => c.height > 0 ? c.height.round() : -2,
+          CompType.drawPad => c.height == -1 ? -1 : (c.height > 0 ? c.height.round() : 280),
           CompType.list || CompType.grid || CompType.web || CompType.recycler || CompType.viewPager => fill ? -1 : (c.height > 0 ? c.height.round() : (top ? -2 : 300)),
           CompType.linearH || CompType.linearV || CompType.scrollV || CompType.scrollH => fill || c.height == -1 ? -1 : (c.height > 0 ? c.height.round() : -2),
           _ => -2,
@@ -752,6 +770,7 @@ class _Screen {
         final w = horizontal ? (c.weight > 0 ? 0 : (t == CompType.divider ? 1 : -2)) : (p.freeLayout && CodeGen.freeWrap(t) ? -2 : -1);
         final bg = switch (t) {
           CompType.button => c.background == 0 ? p.color : c.background,
+          CompType.drawPad => c.background == 0 ? 0xFFFFFFFF : c.background,
           CompType.divider => c.background == 0 ? (dark ? 0x1FFFFFFF : 0x1F000000) : c.background,
           _ => c.background == 0 ? 0x00FFFFFF : c.background,
         };
@@ -760,7 +779,7 @@ class _Screen {
           id: c.id,
           type: viewType(t),
           convert: switch (t) {
-            CompType.divider || CompType.space => 'LinearLayout',
+            CompType.divider || CompType.space || CompType.drawPad => 'LinearLayout',
             CompType.card => '',
             CompType.textInput => 'com.google.android.material.textfield.TextInputEditText',
             _ => t.androidClass,
@@ -774,7 +793,7 @@ class _Screen {
             orientation: switch (t) {
               _ when c.rowLayout => 0,
               CompType.linearH || CompType.scrollH => 0,
-              CompType.linearV || CompType.divider || CompType.space || CompType.radioGroup || CompType.card => 1,
+              CompType.linearV || CompType.divider || CompType.space || CompType.radioGroup || CompType.card || CompType.drawPad => 1,
               _ => -1,
             },
             padding: container ? c.padding : (t == CompType.text && c.background != 0 ? 8 : (t == CompType.button ? 12 : 0)),
@@ -790,7 +809,7 @@ class _Screen {
           progress: t.hasValue ? c.value : 0,
           horizontalBar: t == CompType.progress,
           customView: t.hasItemLayout ? c.itemLayout : '',
-          hint: c.hint,
+          hint: t == CompType.drawPad ? '' : c.hint,
           textSize: c.textSize.round(),
           textColor: textColor,
           bold: c.bold,
@@ -818,7 +837,7 @@ class _Screen {
   static String _plain(String t) => t.replaceAllMapped(RegExp(r'\{([^}]+)\}'), (m) => m.group(1)!.startsWith('num:') ? '0' : '');
 
   /// Propriedades do painel Básico no formato do Sketchware (inject guarda o que ele não tem campo).
-  static Map<String, dynamic> _withProps(AppComponent c, Map<String, dynamic> v, {bool horizontal = false}) {
+  Map<String, dynamic> _withProps(AppComponent c, Map<String, dynamic> v, {bool horizontal = false}) {
     final l = v['layout'] as Map<String, dynamic>;
     final tx = v['text'] as Map<String, dynamic>;
     if (c.alpha != 1) v['alpha'] = c.alpha;
@@ -856,7 +875,10 @@ class _Screen {
       if (w != null) l['width'] = w;
     }
     final inBean = ProViewProps.toBean(c, v); // inputType, checked, scaleType... vão para o campo do Pro
+    final look = ButtonLookRes.has(c) && c.bgImage.isEmpty;
     final inject = [
+      if (look) ...ButtonLookRes.attrs(p, c, androidx: SketchwareExport._needsCompat(p)).where((x) => !c.customAttrs.keys.any((k) => x.startsWith('$k='))),
+      if (c.type == CompType.drawPad) 'android:tag="${CodeGen.drawPadTag(c)}"',
       if (c.rotation != 0) 'android:rotation="${c.rotation}"',
       if (c.bgImage.isNotEmpty) 'android:background="@drawable/${CodeGen.drawableName(c.bgImage)}"',
       for (final e in c.customAttrs.entries)

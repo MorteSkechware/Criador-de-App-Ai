@@ -7,7 +7,9 @@ import 'package:path/path.dart' as pth;
 import 'package:pointycastle/export.dart';
 
 import 'ai_app_builder.dart';
+import 'button_look_res.dart';
 import 'codegen.dart';
+import 'draw_pad_lite.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../models/pro_view_props.dart';
@@ -502,6 +504,7 @@ class SketchwareImport {
         final part = t.substring(i, (t.indexOf('\n@', i + 1) < 0 ? t.length : t.indexOf('\n@', i + 1)));
         if (RegExp(r'"material3"\s*:\s*true').hasMatch(part)) {
           p.material3 = true;
+          p.dynamicColors = RegExp(r'"dynamic_colors"\s*:\s*true').hasMatch(part);
           notes.add('Material 3 ligado, como no projeto original.');
         }
       }
@@ -811,8 +814,25 @@ class SketchwareImport {
     }
     if (p.customViews.isNotEmpty) notes.add('${p.customViews.length} Custom View(s) importada(s) (layouts extras).');
     p.link();
+    _ownPieces(p);
     notes.addAll(AiAppBuilder.repairBlocks(p));
     return SwImportResult(p, notes);
+  }
+
+  /// Peças do Criador que viajaram no .swb como recursos e código comuns: voltam a ser estilo de botão e Área de desenho.
+  static void _ownPieces(AppProject p) {
+    ButtonLookRes.restore(p);
+    var pads = false;
+    for (final s in [...p.screens, ...p.customViews]) {
+      for (final c in s.all.where((c) => c.type == CompType.drawPad)) {
+        pads = true;
+        if (c.background == 0xFFFFFFFF) c.background = 0;
+        if (c.color == 0xFF000000) c.color = 0;
+        // a chamada que punha a área dentro do LinearLayout no Pro
+        s.onOpen.removeWhere((a) => a.block?.op == 'addSourceDirectly' && '${a.block!.params.firstOrNull}'.trim() == 'DesenhoView.of(${c.id});');
+      }
+    }
+    if (pads) p.javaFiles.remove('DesenhoView.java');
   }
 
   /// Blocos do Gerenciador de blocos do Sketchware Pro no aparelho (resources/block/My Block/block.json).
@@ -926,6 +946,7 @@ class SketchwareImport {
     if (t == 30 || has('TabLayout')) return CompType.tabLayout;
     if (t == 32 || has('BottomNavigationView')) return CompType.bottomNav;
     if (t == 34 || has('PatternLockView')) return CompType.patternLock;
+    if (has('DesenhoView') || (t == 0 && RegExp(r'android:tag="espessura=').hasMatch('${v['inject'] ?? ''}'))) return CompType.drawPad;
     if (t == 35 || has('WaveSideBar')) return CompType.waveSideBar;
     if (t == 44 || has('LottieAnimationView')) return CompType.lottie;
     if (t == 45 || has('YouTubePlayerView')) return CompType.youtube;
@@ -1148,7 +1169,7 @@ class SketchwareImport {
       color: type == CompType.button && color == 0 ? 0xFFFFFFFF : color,
       background: bg,
       align: alignOf(g),
-      height: ((type.hasItemLayout && type != CompType.spinner) || type == CompType.web || type == CompType.image) ? (h > 0 ? h : 0) : 0,
+      height: ((type.hasItemLayout && type != CompType.spinner) || type == CompType.web || type == CompType.image || type == CompType.drawPad) ? (h > 0 ? h : 0) : 0,
     );
     if (type.hasItemLayout) c.itemLayout = '${v['customView'] ?? ''}'.trim();
     _props(c, v, text, layout);
@@ -1214,6 +1235,11 @@ class SketchwareImport {
       if (k == 'android:id') continue;
       if (k == 'android:rotation' && double.tryParse(val) != null) {
         c.rotation = double.parse(val);
+      } else if (k == 'android:tag' && c.type == CompType.drawPad) {
+        final cor = RegExp(r'cor=(#[0-9A-Fa-f]{6,8})').firstMatch(val);
+        c
+          ..hint = DrawPadOptions.of(val).encode()
+          ..color = parseColor(cor?.group(1), 0);
       } else if (k == 'android:background' && val.startsWith('@drawable/')) {
         c.bgImage = val.substring(10);
       } else {

@@ -1,9 +1,12 @@
 import 'androidx_attrs.dart';
 import 'bluetooth_lite.dart';
+import 'button_look_res.dart';
+import 'draw_pad_lite.dart';
 import 'floating_menu_lite.dart';
 import 'fragment_java.dart';
 import 'glide_lite.dart';
 import 'pattern_lock_lite.dart';
+import 'theme_palette.dart';
 import 'firebase_lite.dart';
 import 'gson_lite.dart';
 import 'dart:convert';
@@ -62,6 +65,10 @@ class CodeGen {
           '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">${xmlText(p.name)}</string>\n</resources>\n',
       'res/values/styles.xml': styles(p),
       if (p.followSystemTheme) 'res/values-night/styles.xml': styles(p, night: true),
+      // cores do papel de parede: só do Android 12 (API 31) em diante; antes vale a paleta do app
+      if (p.dynamicOn) 'res/values-v31/styles.xml': styles(p, dynamic: true),
+      if (p.dynamicOn && p.followSystemTheme) 'res/values-night-v31/styles.xml': styles(p, night: true, dynamic: true),
+      for (final e in ButtonLookRes.files(p).entries) 'res/${e.key}': e.value,
       'res/mipmap-xxhdpi/ic_launcher.png': appIcon(p),
     };
     for (final e in p.images.entries) {
@@ -108,6 +115,7 @@ class CodeGen {
       files['src/criador/widget/PatternLockViewListener.java'] = patternLockListenerJava;
       files['src/criador/widget/PatternLockUtils.java'] = patternLockUtilsJava;
     }
+    if (usedTypes.contains(CompType.drawPad)) files['src/$pkgPath/DesenhoView.java'] = drawPadJava.replaceFirst('package PKG;', 'package ${p.packageName};');
     if (usedTypes.contains(CompType.waveSideBar)) files['src/criador/widget/WaveSideBar.java'] = waveSideBarJava;
     for (final e in p.fonts.entries) {
       try {
@@ -145,7 +153,9 @@ class CodeGen {
     if (own.contains('AppTheme')) {
       files
         ..remove('res/values/styles.xml')
-        ..remove('res/values-night/styles.xml');
+        ..remove('res/values-night/styles.xml')
+        ..remove('res/values-v31/styles.xml')
+        ..remove('res/values-night-v31/styles.xml');
     }
     if (own.contains('app_name')) files['res/values/strings.xml'] = '<?xml version="1.0" encoding="utf-8"?>\n<resources/>\n';
     if (p.resFiles.isNotEmpty) {
@@ -558,12 +568,30 @@ class CodeGen {
   static bool hasDrawer(AppProject p, AppScreen s) => !s.isFragment && s.drawer.isNotEmpty && p.customView(s.drawer) != null;
 
   /// Estilos do tema. [night] = versão do modo escuro do celular (res/values-night, com [AppProject.followSystemTheme]).
-  static String styles(AppProject p, {bool? night}) {
+  /// [dynamic] = versão do Android 12+ com as cores do papel de parede.
+  static String styles(AppProject p, {bool? night, bool dynamic = false}) {
     final dark = night ?? (p.followSystemTheme ? false : p.darkTheme);
     final color = night == true ? p.colorAtNight : p.color;
     if (p.material3) {
       // Material 3 (como o Library Manager do Sketchware Pro): cores do tema a partir da cor do app
       final parent = dark ? 'Theme.Material3.Dark' : 'Theme.Material3.Light';
+      if (dynamic) {
+        return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+            '    <style name="AppTheme" parent="Theme.Material3.DynamicColors.${dark ? 'Dark' : 'Light'}">\n'
+            '        <item name="android:statusBarColor">?attr/colorSurface</item>\n'
+            '        <item name="android:windowLightStatusBar">${!dark}</item>\n'
+            '    </style>\n</resources>\n';
+      }
+      if (p.themePalette) {
+        final roles = ThemePalette.roles(p, dark: dark, night: night == true);
+        return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+            '    <style name="AppTheme" parent="$parent">\n'
+            '${roles.entries.map((e) => '        <item name="${e.key}">${hex(e.value)}</item>\n').join()}'
+            '        <item name="colorPrimaryDark">${hex(darken(color))}</item>\n'
+            '        <item name="colorAccent">${hex(color)}</item>\n'
+            '        <item name="android:statusBarColor">${hex(darken(color))}</item>\n'
+            '    </style>\n</resources>\n';
+      }
       final on = _onColor(color);
       return '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
           '    <style name="AppTheme" parent="$parent">\n'
@@ -678,13 +706,14 @@ class CodeGen {
   static String layoutBody(AppProject p, AppScreen s, {bool item = false}) {
     p.link();
     _banner = p.admobBanner;
+    _proj = p;
     final free = p.freeLayout;
     final scroll = rootScrolls(s, free: free, item: item);
     final bgAttr = !item && s.background != 0 ? '\n    android:background="${hex(s.background)}"' : '';
     final b = StringBuffer('<?xml version="1.0" encoding="utf-8"?>\n');
     // atributos app:… (Material/AndroidX) precisam do namespace res-auto
     final ns = 'xmlns:android="http://schemas.android.com/apk/res/android"'
-        '${s.all.any((c) => appNs.contains(c.type) || c.customAttrs.keys.any((k) => k.startsWith('app:'))) ? ' xmlns:app="http://schemas.android.com/apk/res-auto"' : ''}';
+        '${s.all.any((c) => appNs.contains(c.type) || (ButtonLookRes.has(c) && usesAndroidx(p)) || c.customAttrs.keys.any((k) => k.startsWith('app:'))) ? ' xmlns:app="http://schemas.android.com/apk/res-auto"' : ''}';
     if (scroll) {
       b
         ..writeln('<ScrollView $ns')
@@ -741,8 +770,15 @@ class CodeGen {
         CompType.spinner,
       }.contains(t);
 
+  /// Opções da Área de desenho como vão no android:tag.
+  static String drawPadTag(AppComponent c) =>
+      '${DrawPadOptions.of(c.hint).encode()}; cor=${hex(c.color == 0 ? 0xFF000000 : c.color)}';
+
   /// Id do banner do Gerenciador de bibliotecas do projeto que está sendo gerado.
   static String _banner = '';
+
+  /// Projeto que está sendo gerado (o estilo do botão depende da cor do app; a Área de desenho, do pacote).
+  static AppProject? _proj;
 
   static String _view(AppComponent c,
       {bool horizontal = false, bool top = false, int depth = 1, Set<String> images = const {}, bool free = false, bool pageInScroll = false}) {
@@ -840,6 +876,12 @@ class CodeGen {
           if (id.isNotEmpty) a.add('app:videoId="$id"');
         }
         if (c.background != 0) a.add('android:background="${hex(c.background)}"');
+      case CompType.drawPad:
+        a
+          ..add('android:layout_height="${height('280dp')}"')
+          ..add(margin)
+          ..add('android:background="${hex(c.background == 0 ? 0xFFFFFFFF : c.background)}"')
+          ..add('android:tag="${drawPadTag(c)}"');
       case CompType.adView:
         a
           ..[1] = c.width.isEmpty ? 'android:layout_width="wrap_content"' : a[1]
@@ -964,7 +1006,13 @@ class CodeGen {
           ..add('android:text="${xmlText(c.text)}"')
           ..add('android:textSize="${c.textSize.round()}sp"')
           ..add('android:gravity="$gravity"');
-        if (c.color != 0) a.add('android:textColor="${hex(c.color)}"');
+        // botão nas cores do papel de parede: o branco padrão sumiria num tema claro, então vale o texto do tema
+        final themed = (_proj?.dynamicOn ?? false) && c.type.isButton && c.background == 0 && (c.buttonLook?.gradient ?? 0) == 0;
+        if (themed && c.buttonLook != null) {
+          a.add('android:textColor="?attr/colorOnPrimary"');
+        } else if (c.color != 0 && !(themed && c.color == 0xFFFFFFFF)) {
+          a.add('android:textColor="${hex(c.color)}"');
+        }
         if (c.bold) a.add('android:textStyle="bold"');
         if (c.type.isInput) {
           a
@@ -989,6 +1037,12 @@ class CodeGen {
       // nada automático: sem margens e widgets do tamanho do conteúdo
       a.removeWhere((x) => x.startsWith('android:layout_margin'));
       if (freeWrap(c.type) && a[1] == 'android:layout_width="match_parent"') a[1] = 'android:layout_width="wrap_content"';
+    }
+    if (ButtonLookRes.has(c) && _proj != null) {
+      a
+        ..removeWhere((x) => x.startsWith('android:background'))
+        ..addAll(ButtonLookRes.attrs(_proj!, c, androidx: images.contains('?attr')));
+      if (c.type == CompType.button) a.addAll(const ['android:paddingStart="24dp"', 'android:paddingEnd="24dp"']);
     }
     _extraAttrs(c, a, images);
     final tag = switch (c.type) {
@@ -1036,6 +1090,7 @@ class CodeGen {
       CompType.lottie => 'com.airbnb.lottie.LottieAnimationView',
       CompType.patternLock => 'criador.widget.PatternLockView',
       CompType.waveSideBar => 'criador.widget.WaveSideBar',
+      CompType.drawPad => '${_proj?.packageName ?? 'app'}.DesenhoView',
       CompType.codeView => 'TextView',
       CompType.otp => 'EditText',
       CompType.adView => 'com.google.android.gms.ads.AdView',
@@ -2887,7 +2942,7 @@ class _JavaScreen {
         ..writeln('        _fab = (ImageButton) findViewById(R.id._fab);')
         ..writeln('        { android.graphics.drawable.GradientDrawable _g = new android.graphics.drawable.GradientDrawable();')
         ..writeln('          _g.setShape(android.graphics.drawable.GradientDrawable.OVAL);')
-        ..writeln('          _g.setColor(0x${(p.color | 0xFF000000).toRadixString(16).toUpperCase()}); _fab.setBackground(_g); _fab.setColorFilter(Color.WHITE); }')
+        ..writeln('          _g.setColor(${_themeColor('_fab')}); _fab.setBackground(_g); _fab.setColorFilter(Color.WHITE); }')
         ..writeln('        _fab.setOnClickListener(new View.OnClickListener() {')
         ..writeln('            @Override public void onClick(View _v) {');
       actions(b, s.onFab, 16);
@@ -2955,7 +3010,8 @@ class _JavaScreen {
           final sug = c.items.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).map(CodeGen.javaStr).join(', ');
           b.writeln('        ${c.id}.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, new String[] {$sug}));');
           if (c.type == CompType.multiAutoComplete) b.writeln('        ${c.id}.setTokenizer(new MultiAutoCompleteTextView.CommaTokenizer());');
-        case CompType.materialButton:
+        // sem cor própria e com as cores do papel de parede: fica o botão do tema
+        case CompType.materialButton when c.buttonLook == null && !(p.dynamicOn && c.background == 0):
           final col = (c.background == 0 ? p.color : c.background).toRadixString(16).padLeft(8, '0').toUpperCase();
           b.writeln('        { android.graphics.drawable.GradientDrawable _g = new android.graphics.drawable.GradientDrawable();'
               ' _g.setColor(0x$col); _g.setCornerRadius(20 * getResources().getDisplayMetrics().density);'
@@ -3696,6 +3752,12 @@ class _JavaScreen {
     if (last == null) return code;
     return '${code.substring(0, last.end)}${add.join('\n')}\n${code.substring(last.end)}';
   }
+
+  /// Cor principal do app em Java; com as cores do papel de parede, a do tema que o celular escolheu.
+  String _themeColor(String view) => p.dynamicOn
+      ? 'com.google.android.material.color.MaterialColors.getColor($view.getContext(), '
+          'getResources().getIdentifier("colorPrimary", "attr", $view.getContext().getPackageName()), 0x${(p.color | 0xFF000000).toRadixString(16).toUpperCase()})'
+      : '0x${(p.color | 0xFF000000).toRadixString(16).toUpperCase()}';
 
   String _rootField(String code) {
     final r = s.rootId;

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'code_text.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../services/block_java.dart';
@@ -298,7 +299,7 @@ class _SlotTextDialog extends StatefulWidget {
 }
 
 class _SlotTextDialogState extends State<_SlotTextDialog> {
-  late final _c = TextEditingController(text: widget.initial);
+  late final _c = widget.tok == 's.inputOnly' ? CodeController(text: widget.initial) : TextEditingController(text: widget.initial);
   String? _error;
 
   @override
@@ -423,7 +424,7 @@ class _PaletteState extends State<BlockPalette> {
   static const _viewNames = {
     'textview': 'TextView', 'edittext': 'EditText', 'checkbox': 'CheckBox', 'compoundButton': 'CheckBox/Switch',
     'imageview': 'ImageView', 'seekbar': 'SeekBar', 'progressbar': 'ProgressBar', 'spinner': 'Spinner',
-    'switch': 'Switch', 'listview': 'ListView/GridView', 'webview': 'WebView', 'cardview': 'Cartão', 'gridview': 'GridView', 'patternview': 'PatternLockView', 'youtubeview': 'YouTube Player', 'viewpager': 'ViewPager', 'view': 'uma view',
+    'switch': 'Switch', 'listview': 'ListView/GridView', 'webview': 'WebView', 'cardview': 'Cartão', 'gridview': 'GridView', 'patternview': 'PatternLockView', 'drawpad': 'Área de desenho', 'youtubeview': 'YouTube Player', 'viewpager': 'ViewPager', 'view': 'uma view',
   };
 
   Widget _missingBar(Set<Object> missing) {
@@ -942,7 +943,7 @@ class _BlockPageState extends State<_BlockPage> {
         ]),
       );
     }
-    final ctrl = TextEditingController(text: '${v ?? ''}');
+    final ctrl = tok == 's.inputOnly' ? CodeController(text: '${v ?? ''}') : TextEditingController(text: '${v ?? ''}');
     Widget field;
     if (tok == 'b') {
       field = SegmentedButton<String>(

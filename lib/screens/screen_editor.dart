@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../services/draw_pad_lite.dart';
+import 'button_look_page.dart';
 import '../services/app_ideas.dart';
 import '../widgets/new_screen_dialog.dart';
 import '../models/app_project.dart';
@@ -84,6 +86,7 @@ String _baseId(CompType t) => switch (t) {
   CompType.lottie => 'lottie',
   CompType.patternLock => 'pattern',
   CompType.waveSideBar => 'wavesidebar',
+  CompType.drawPad => 'desenho',
   CompType.codeView => 'codeview',
   CompType.otp => 'otp',
   CompType.adView => 'adview',
@@ -474,7 +477,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     ('Library', [CompType.waveSideBar, CompType.patternLock, CompType.codeView, CompType.lottie, CompType.otp]),
     ('Google', [CompType.adView, CompType.mapView, CompType.signIn, CompType.youtube]),
     ('Date & Time', [CompType.analogClock, CompType.digitalClock, CompType.timePicker, CompType.datePicker, CompType.calendarView]),
-    ('Outros', [CompType.card, CompType.include, CompType.space, CompType.divider]),
+    ('Outros', [CompType.drawPad, CompType.card, CompType.include, CompType.space, CompType.divider]),
   ];
   static final _layouts = [for (final g in _paletteGroups.take(2)) ...g.$2, ..._paletteGroups.last.$2];
   static final _widgets = [for (final g in _paletteGroups.skip(2).take(4)) ...g.$2];
@@ -505,6 +508,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     CompType.lottie => 'LottieAnimation',
     CompType.patternLock => 'PatternLockView',
     CompType.waveSideBar => 'WaveSideBar',
+    CompType.drawPad => 'Área de desenho',
     CompType.codeView => 'CodeView',
     CompType.otp => 'OTPView',
     CompType.adView => 'AdView',
@@ -983,6 +987,23 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       if (t == CompType.otp)
         (Icons.pin_outlined, 'Dígitos', '${c.max <= 0 || c.max > 12 ? 4 : c.max}',
             () => _propNum(c, 'Quantos dígitos', c.max.toDouble().clamp(1, 12), 4, (v) => c.max = v.round().clamp(1, 12), min: 1, max: 12)),
+      if (t.isButton)
+        (
+          Icons.style_outlined,
+          'Estilo do botão',
+          c.buttonLook == null ? 'comum' : 'cantos ${c.buttonLook!.radius.round()}dp',
+          () async {
+            final r = await Navigator.push<AppComponent>(context, MaterialPageRoute(builder: (_) => ButtonLookPage(project: p, component: c)));
+            if (r == null) return;
+            c
+              ..buttonLook = r.buttonLook
+              ..background = r.background
+              ..color = r.color
+              ..text = r.text
+              ..textSize = r.textSize;
+          },
+        ),
+      if (t == CompType.drawPad) ..._drawPadTiles(c),
       if (t.hasSuggestions)
         (
           Icons.manage_search,
@@ -1082,6 +1103,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
               ..italic = v.contains('italic');
           },
         ),
+      if (t == CompType.drawPad)
+        (Icons.format_color_text, 'Cor do traço', colorName(c.color), () => _propColor(c, 'Cor do traço', c.color, (v) => c.color = v)),
       if (t.hasText || t == CompType.waveSideBar)
         (Icons.format_color_text, 'Cor do texto', colorName(c.color), () => _propColor(c, 'Cor do texto', c.color, (v) => c.color = v)),
       if (t.hasText)
@@ -1249,6 +1272,25 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       (Icons.badge_outlined, 'ID', c.id, () => _propText(c, 'Id', c.id, (v) => _renameId(c, v))),
       (Icons.bookmark_add_outlined, 'Salvar na coleção', '', () => _saveToCollection(c)),
       (Icons.tune, 'Avançado', '', () => _edit(c)),
+    ];
+  }
+
+  /// Opções da Área de desenho (ficam no campo "hint").
+  List<(IconData, String, String, Future<void> Function())> _drawPadTiles(AppComponent c) {
+    final o = DrawPadOptions.of(c.hint);
+    (IconData, String, String, Future<void> Function()) onOff(IconData i, String label, bool v, DrawPadOptions Function(bool) set) =>
+        (i, label, v ? 'sim' : 'não', () async => c.hint = set(!v).encode());
+    return [
+      (
+        Icons.line_weight,
+        'Espessura',
+        '${o.width}dp',
+        () => _propNum(c, 'Espessura do traço', o.width.toDouble(), 8, (v) => c.hint = o.copyWith(width: v.round()).encode(),
+            min: 1, max: 40, hardMin: 1, hardMax: 80, unit: 'dp'),
+      ),
+      onOff(Icons.grid_on, 'Grade', o.grid, (v) => o.copyWith(grid: v)),
+      onOff(Icons.flip, 'Simetria', o.mirror, (v) => o.copyWith(mirror: v)),
+      onOff(Icons.auto_awesome_outlined, 'Brilho', o.glow, (v) => o.copyWith(glow: v)),
     ];
   }
 

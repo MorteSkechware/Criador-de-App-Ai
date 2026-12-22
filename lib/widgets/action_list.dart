@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'code_text.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import '../services/storage.dart';
@@ -630,7 +631,7 @@ class _ActionPageState extends State<_ActionPage> {
   late final _text2 = TextEditingController(text: a.text2);
   late final _key = TextEditingController(text: a.key);
   late final _num = TextEditingController(text: a.number == 0 ? '' : _fmt(a.number));
-  late final _code = TextEditingController(text: a.code);
+  late final _code = CodeController(text: a.code);
   bool _busy = false;
 
   static String _fmt(double v) => v == v.roundToDouble() ? v.toInt().toString() : '$v';
@@ -852,6 +853,7 @@ class _ActionPageState extends State<_ActionPage> {
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
                 decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Java'),
               ),
+              CodeBar(controller: _code),
               const SizedBox(height: 8),
               FilledButton.tonalIcon(
                 onPressed: _busy ? null : _aiJava,

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'blocks.dart';
+import 'button_look.dart';
 
 /// Tipos de componente: cada um vira uma View nativa do Android.
 enum CompType {
@@ -56,6 +57,8 @@ enum CompType {
   lottie('Animação Lottie', 'LottieAnimationView'),
   patternLock('Desenho de senha (PatternLock)', 'PatternLockView'),
   waveSideBar('Barra de letras (WaveSideBar)', 'WaveSideBar'),
+  // tela de desenhar com o dedo (classe que o Criador escreve no app, sem biblioteca)
+  drawPad('Área de desenho', 'DesenhoView'),
   codeView('Código (CodeView)', 'TextView'),
   otp('Código OTP', 'EditText'),
   // grupo Google do Pro (bibliotecas do Google: compilar na nuvem)
@@ -93,8 +96,11 @@ enum CompType {
     _ => null,
   };
 
+  /// Botões que aceitam estilo ([AppComponent.buttonLook]).
+  bool get isButton => this == CompType.button || this == CompType.materialButton;
+
   /// Classe Java que o Criador escreve dentro do app (no pacote do app).
-  bool get ownClass => this == CompType.patternLock || this == CompType.waveSideBar;
+  bool get ownClass => this == CompType.patternLock || this == CompType.waveSideBar || this == CompType.drawPad;
 
   /// Classe Java do campo na Activity (o Campo Material é o EditText de dentro).
   String get javaClass => switch (this) {
@@ -408,6 +414,7 @@ class AppComponent {
     this.paddingSides,
     this.marginSides,
     Map<String, String>? customAttrs,
+    this.buttonLook,
     Map<EventType, List<AppAction>>? events,
     List<AppComponent>? children,
   }) : customAttrs = customAttrs ?? {},
@@ -472,6 +479,9 @@ class AppComponent {
 
   /// Atributos XML extras (ex.: android:letterSpacing → 0.1).
   Map<String, String> customAttrs;
+
+  /// Estilo do botão (cantos, borda, sombra, degradê, toque); null = o botão comum.
+  ButtonLook? buttonLook;
   Map<EventType, List<AppAction>> events;
 
   /// Include: eventos dos widgets da Custom View incluída, por id de dentro (ex.: "titulo" -> Ao tocar...).
@@ -536,6 +546,7 @@ class AppComponent {
         for (final e in (j['customAttrs'] as Map? ?? const {}).entries)
           if (validAttr.hasMatch('${e.key}')) '${e.key}': '${e.value}',
       },
+      buttonLook: CompType.from(j['type']).isButton ? ButtonLook.decode(j['buttonStyle']) : null,
       events: ev,
       children: (j['children'] as List? ?? const [])
           .whereType<Map>()
@@ -582,6 +593,7 @@ class AppComponent {
     if (paddingSides != null) 'paddingSides': paddingSides,
     if (marginSides != null) 'marginSides': marginSides,
     if (customAttrs.isNotEmpty) 'customAttrs': customAttrs,
+    if (buttonLook != null) 'buttonStyle': buttonLook!.encode(),
     if (children.isNotEmpty) 'children': children.map((c) => c.toJson()).toList(),
     if (events.isNotEmpty) 'events': {for (final e in events.entries) e.key.name: e.value.map((a) => a.toJson()).toList()},
     if (includeEvents.values.any((m) => m.values.any((l) => l.isNotEmpty)))
@@ -1119,6 +1131,11 @@ class AppProject {
     this.freeLayout = false,
     this.useAndroidx = false,
     this.material3 = false,
+    this.themePalette = false,
+    this.secondaryColor = 0,
+    this.tertiaryColor = 0,
+    this.highContrast = false,
+    this.dynamicColors = false,
     this.target = AppTarget.apk,
     this.crashScreen = true,
     this.number = 0,
@@ -1213,6 +1230,28 @@ class AppProject {
   /// Tema Material 3 (Theme.Material3, como o "Material 3" do Library Manager do Sketchware Pro).
   /// Liga o AppCompat/Material junto.
   bool material3;
+
+  /// Material 3 com a paleta completa (três cores, fundos e textos com contraste). Projetos antigos ficam
+  /// desligados, para não mudarem de cara sozinhos; ligar o Material 3 liga junto.
+  bool themePalette;
+
+  /// Segunda e terceira cor da paleta (0 = tirada da cor do app).
+  int secondaryColor, tertiaryColor;
+
+  /// Paleta com contraste alto entre fundo e texto.
+  bool highContrast;
+
+  /// Usa as cores do papel de parede do celular (Material You, Android 12+); antes disso vale a cor do app.
+  bool dynamicColors;
+
+  bool get dynamicOn => material3 && dynamicColors;
+
+  /// Liga ou desliga o Material 3 (ligado leva o AppCompat e a paleta completa).
+  void setMaterial3(bool on) {
+    if (on && !material3) themePalette = true;
+    material3 = on;
+    if (on) useAndroidx = true;
+  }
 
   /// Para onde o projeto vai: APK direto pelo Criador (sem as limitações do Sketchware)
   /// ou projeto compatível com o Sketchware Pro (.swb).
@@ -1415,6 +1454,11 @@ class AppProject {
       freeLayout: j['freeLayout'] == true,
       useAndroidx: j['useAndroidx'] == true,
       material3: j['material3'] == true,
+      themePalette: j['themePalette'] == true,
+      secondaryColor: j['secondaryColor'] == null ? 0 : _color(j['secondaryColor'], 0),
+      tertiaryColor: j['tertiaryColor'] == null ? 0 : _color(j['tertiaryColor'], 0),
+      highContrast: j['highContrast'] == true,
+      dynamicColors: j['dynamicColors'] == true,
       target: AppTarget.from(j['target']),
       crashScreen: j['crashScreen'] != false,
       number: (j['number'] as num?)?.toInt() ?? 0,
@@ -1514,6 +1558,11 @@ class AppProject {
     if (freeLayout) 'freeLayout': true,
     if (useAndroidx) 'useAndroidx': true,
     if (material3) 'material3': true,
+    if (themePalette) 'themePalette': true,
+    if (secondaryColor != 0) 'secondaryColor': secondaryColor,
+    if (tertiaryColor != 0) 'tertiaryColor': tertiaryColor,
+    if (highContrast) 'highContrast': true,
+    if (dynamicColors) 'dynamicColors': true,
     if (target != AppTarget.apk) 'target': target.name,
     if (!crashScreen) 'crashScreen': false,
     'screens': screens.map((s) => s.toJson()).toList(),

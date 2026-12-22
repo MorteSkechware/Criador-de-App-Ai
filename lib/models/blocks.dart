@@ -435,6 +435,18 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'patternSetViewMode', '%m.patternview mostrar como %m.patternviewmode', ' ',
       '{0}.setViewMode(criador.widget.PatternLockView.PatternViewMode.{1});'),
   BlockDef('Views', 'patternLockClear', '%m.patternview limpar desenho', ' ', '{0}.clearPattern();'),
+  // Área de desenho
+  BlockDef('Views', 'drawPadColor', '%m.drawpad cor do traço %m.color', ' ', 'DesenhoView.of({0}).setCor({1});'),
+  BlockDef('Views', 'drawPadWidth', '%m.drawpad espessura do traço %d', ' ', 'DesenhoView.of({0}).setEspessura({1});'),
+  BlockDef('Views', 'drawPadEraser', '%m.drawpad borracha %b', ' ', 'DesenhoView.of({0}).setBorracha({1});'),
+  BlockDef('Views', 'drawPadMirror', '%m.drawpad simetria %b', ' ', 'DesenhoView.of({0}).setSimetria({1});'),
+  BlockDef('Views', 'drawPadGrid', '%m.drawpad grade %b', ' ', 'DesenhoView.of({0}).setGrade({1});'),
+  BlockDef('Views', 'drawPadGlow', '%m.drawpad brilho %b', ' ', 'DesenhoView.of({0}).setBrilho({1});'),
+  BlockDef('Views', 'drawPadUndo', '%m.drawpad desfazer traço', ' ', 'DesenhoView.of({0}).desfazer();'),
+  BlockDef('Views', 'drawPadRedo', '%m.drawpad refazer traço', ' ', 'DesenhoView.of({0}).refazer();'),
+  BlockDef('Views', 'drawPadClear', '%m.drawpad limpar desenho', ' ', 'DesenhoView.of({0}).limpar();'),
+  BlockDef('Views', 'drawPadSave', '%m.drawpad salvar PNG em %s', ' ', 'DesenhoView.of({0}).salvarPng({1});'),
+  BlockDef('Views', 'drawPadEmpty', '%m.drawpad está vazio', 'b', 'DesenhoView.of({0}).vazio()'),
   // YouTube
   BlockDef('Views', 'YTPVLifecycle', '%m.youtubeview pausar junto com a tela', ' ', 'getLifecycle().addObserver({0});'),
   BlockDef('Views', 'YTPVSetListener', '%m.youtubeview preparar o vídeo %s', 'c',

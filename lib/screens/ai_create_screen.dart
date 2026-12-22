@@ -91,7 +91,7 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
       // o que a IA já usou dos materiais sugeridos fica até você decidir
       final draft = AiService.projectFrom(r, notes: notes, keep: {for (final x in suggested) ...x.names})
         ..target = _target
-        ..material3 = _material3;
+        ..setMaterial3(_material3);
       final check = AiProjectCheck.run(draft);
       setState(() {
         _draft = draft;

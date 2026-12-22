@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/theme_palette_editor.dart';
 import '../models/app_project.dart';
 import '../services/cloud_build.dart' show GoogleServicesInfo;
 import '../services/codegen.dart';
@@ -116,8 +117,7 @@ class _SwitchLibPageState extends State<_SwitchLibPage> {
                   p.useAndroidx = v;
                   if (!v) p.material3 = false; // Material 3 vive dentro da AppCompat (como no Pro)
                 } else {
-                  p.material3 = v;
-                  if (v) p.useAndroidx = true;
+                  p.setMaterial3(v);
                 }
               });
               await Storage.instance.changed(p);
@@ -128,6 +128,7 @@ class _SwitchLibPageState extends State<_SwitchLibPage> {
               ? 'Usa a AppCompat e a Material Design do AndroidX: Drawer, Toolbar, botão flutuante, CardView, abas e '
                   'navegação inferior. Liga sozinha quando a tela usa uma dessas peças. O APK fica maior.'
               : 'Tema Material 3 (cores, botões e campos do visual novo do Android). Liga a AppCompat junto.'),
+          if (!compat && on) ThemePaletteEditor(project: p),
         ],
       ),
     );

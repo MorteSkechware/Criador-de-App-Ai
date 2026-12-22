@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/app_project.dart';
 import '../services/codegen.dart';
 import '../services/xml_layout.dart';
+import 'code_text.dart';
 import 'phone_preview.dart';
 
 const _mono = TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.45);
@@ -29,7 +30,11 @@ class CodeView extends StatelessWidget {
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(6, 8, 16, 8),
-            child: SelectableText(lines.join('\n'), strutStyle: _strut, style: _mono),
+            child: SelectableText.rich(
+              TextSpan(children: CodeHighlight.spans(lines.join('\n'), CodeColors.of(Theme.of(context).brightness))),
+              strutStyle: _strut,
+              style: _mono,
+            ),
           ),
         ),
       ]),
@@ -82,7 +87,7 @@ class XmlEditorPage extends StatefulWidget {
 }
 
 class _XmlEditorPageState extends State<XmlEditorPage> {
-  late final _c = TextEditingController(text: _generated());
+  late final _c = CodeController(text: _generated());
   final _undo = <String>[];
   final _redo = <String>[];
   late String _last = _c.text;
@@ -239,6 +244,10 @@ class _XmlEditorPageState extends State<XmlEditorPage> {
               ],
             ),
           ],
+        ),
+        bottomNavigationBar: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: CodeBar(controller: _c),
         ),
         body: LayoutBuilder(
           builder: (ctx, box) => SingleChildScrollView(

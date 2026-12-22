@@ -90,6 +90,7 @@ AppProject blocksApp() {
     AppComponent(id: 'sugere', type: CompType.autoComplete, items: 'maçã\nbanana', hint: 'Fruta'),
     AppComponent(id: 'sugere2', type: CompType.multiAutoComplete, items: 'a\nb'),
     AppComponent(id: 'mbotao', type: CompType.materialButton, text: 'Material', color: 0xFFFFFFFF),
+    AppComponent(id: 'desenho', type: CompType.drawPad, hint: 'espessura=6; grade'),
     AppComponent(id: 'avatar', type: CompType.circleImage, text: 'foto', height: 64),
     AppComponent(id: 'busca', type: CompType.search, hint: 'Buscar', events: {
       EventType.querySubmit: [AppAction.ofBlock(Block(op: 'doToast', params: [Block(op: 'getArg', spec: 'charSeq', type: 's')]))],
@@ -477,7 +478,7 @@ void main() {
     final projects = [for (final t in appTemplates) t.build('App ${t.title}'), everything(), blocksApp(), livre];
     for (final p in projects) {
       final files = CodeGen.generate(p);
-      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0) + (CodeGen.usesFirebase(p) ? 1 : 0) + (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth)) ? 1 : 0) + files.keys.where((k) => k.endsWith('/FileUtil.java') || k.endsWith('/SketchwareUtil.java') || k.endsWith('/FloatingMenu.java') || k.startsWith('src/criador/') || k.endsWith('/CriadorFragmentActivity.java')).length);
+      expect(files.keys.where((k) => k.endsWith('.java')).length, p.screens.length + (usesCrashScreen(p) ? 2 : 0) + (CodeGen.usesFirebase(p) ? 1 : 0) + (p.screens.any((s) => s.vars.any((v) => v.kind == VarKind.bluetooth)) ? 1 : 0) + files.keys.where((k) => k.endsWith('/FileUtil.java') || k.endsWith('/DesenhoView.java') || k.endsWith('/SketchwareUtil.java') || k.endsWith('/FloatingMenu.java') || k.startsWith('src/criador/') || k.endsWith('/CriadorFragmentActivity.java')).length);
       if (out != null) {
         for (final e in files.entries) {
           final f = File('$out/${p.packageName}/${e.key}')..createSync(recursive: true);

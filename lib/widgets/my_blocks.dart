@@ -1,3 +1,4 @@
+import 'code_text.dart';
 import '../services/sketchware_blocks.dart';
 import '../services/apk_builder.dart';
 import 'package:share_plus/share_plus.dart';
@@ -225,7 +226,7 @@ class _CustomBlockPageState extends State<CustomBlockPage> {
   CustomBlock get c => widget.block;
   late final _name = TextEditingController(text: c.name);
   late final _spec = TextEditingController(text: c.spec);
-  late final _java = TextEditingController(text: c.java);
+  late final _java = CodeController(text: c.java);
   late String _type = c.type;
   late int _color = c.color;
   late String? _err = widget.firstError;

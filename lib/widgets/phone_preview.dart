@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../services/draw_pad_lite.dart';
+import '../services/theme_palette.dart';
+import 'look_button.dart';
 import '../models/app_project.dart';
 import '../services/codegen.dart';
 import '../models/widget_collection.dart';
@@ -53,6 +56,7 @@ IconData compIcon(CompType t) => switch (t) {
   CompType.lottie => Icons.animation,
   CompType.patternLock => Icons.pattern,
   CompType.waveSideBar => Icons.sort_by_alpha,
+  CompType.drawPad => Icons.draw_outlined,
   CompType.codeView => Icons.code,
   CompType.otp => Icons.pin_outlined,
   CompType.adView => Icons.ad_units_outlined,
@@ -66,7 +70,7 @@ const proMatchWidth = {
   CompType.linearH, CompType.scrollH, CompType.radioGroup, CompType.relative, CompType.list, CompType.grid, CompType.progress,
   CompType.seek, CompType.spinner, CompType.search, CompType.web, CompType.calendarView, CompType.timePicker,
   CompType.datePicker, CompType.cardView, CompType.collapsingToolbar, CompType.lottie, CompType.patternLock,
-  CompType.waveSideBar, CompType.codeView, CompType.mapView, CompType.youtube,
+  CompType.waveSideBar, CompType.drawPad, CompType.codeView, CompType.mapView, CompType.youtube,
 };
 const proFullHeight = {CompType.linearV, CompType.scrollV, CompType.web, CompType.calendarView};
 
@@ -176,7 +180,11 @@ class _PhonePreviewState extends State<PhonePreview> {
   Widget build(BuildContext context) {
     _dark = project.darkTheme;
     // fundo da tela (ex.: app escuro vindo do Sketchware, onde o fundo era do linear1)
-    final bg = screen.background != 0 ? Color(screen.background) : (_dark ? const Color(0xFF121212) : Colors.white);
+    final bg = screen.background != 0
+        ? Color(screen.background)
+        : project.material3 && project.themePalette
+        ? Color(ThemePalette.roles(project, dark: _dark)['android:colorBackground']!)
+        : (_dark ? const Color(0xFF121212) : Colors.white);
     _fg = _dark ? Colors.white : const Color(0xFF1C1B1F);
     _primary = Color(project.color);
     final free = project.freeLayout;
@@ -598,6 +606,8 @@ class _PhonePreviewState extends State<PhonePreview> {
           padding: c.background == 0 ? EdgeInsets.zero : const EdgeInsets.all(8),
           child: Text(shown.isEmpty ? ' ' : shown, style: style, textAlign: align),
         );
+      case CompType.button || CompType.materialButton when c.buttonLook != null:
+        w = LookButton(project: project, component: c, live: false);
       case CompType.button:
         // medidas do Button do Android (tema Material): 48 dp de altura com 6 dp de folga em cima e embaixo,
         // 36 dp de botão visível e 16 dp de texto até a borda
@@ -800,6 +810,15 @@ class _PhonePreviewState extends State<PhonePreview> {
                 ],
               ),
             ),
+          ),
+        );
+      case CompType.drawPad:
+        final o = DrawPadOptions.of(c.hint);
+        w = SizedBox(
+          height: c.height > 0 ? c.height : 280,
+          width: double.infinity,
+          child: CustomPaint(
+            painter: _DrawPadPainter(o, Color(c.background == 0 ? 0xFFFFFFFF : c.background), Color(c.color == 0 ? 0xFF000000 : c.color)),
           ),
         );
       case CompType.waveSideBar:
@@ -1386,4 +1405,52 @@ class _PhonePreviewState extends State<PhonePreview> {
       child: w,
     );
   }
+}
+
+/// Área de desenho no editor: fundo, grade, linha da simetria e um traço de exemplo.
+class _DrawPadPainter extends CustomPainter {
+  _DrawPadPainter(this.o, this.bg, this.line);
+  final DrawPadOptions o;
+  final Color bg, line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = bg);
+    final guide = Paint()
+      ..color = const Color(0x33808080)
+      ..strokeWidth = 1;
+    if (o.grid) {
+      for (var x = 24.0; x < size.width; x += 24) {
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), guide);
+      }
+      for (var y = 24.0; y < size.height; y += 24) {
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), guide);
+      }
+    }
+    final h = size.height, w = size.width;
+    final path = Path()
+      ..moveTo(w * 0.12, h * 0.6)
+      ..cubicTo(w * 0.2, h * 0.15, w * 0.3, h * 0.95, w * 0.42, h * 0.45);
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    void draw() {
+      if (o.glow) canvas.drawPath(path, pen..color = line.withValues(alpha: 0.28)..strokeWidth = o.width * 2.3);
+      canvas.drawPath(path, pen..color = line..strokeWidth = o.width.toDouble());
+    }
+
+    draw();
+    if (o.mirror) {
+      canvas
+        ..drawLine(Offset(w / 2, 0), Offset(w / 2, h), guide)
+        ..save()
+        ..translate(w, 0)
+        ..scale(-1, 1);
+      draw();
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DrawPadPainter old) => old.o.encode() != o.encode() || old.bg != bg || old.line != line;
 }

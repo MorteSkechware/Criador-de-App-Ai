@@ -484,7 +484,12 @@ class AiAssistant {
       q
         ..resFiles = Map.of(p.resFiles)
         ..useAndroidx = p.useAndroidx
-        ..material3 = p.material3;
+        ..material3 = p.material3
+        ..themePalette = p.themePalette
+        ..secondaryColor = p.secondaryColor
+        ..tertiaryColor = p.tertiaryColor
+        ..highContrast = p.highContrast
+        ..dynamicColors = p.dynamicColors;
       for (final qs in q.screens) {
         final ps = p.screen(qs.name);
         if (ps == null) continue;
@@ -652,6 +657,11 @@ class AiAssistant {
       ..manifestTop = q.manifestTop
       ..useAndroidx = q.useAndroidx
       ..material3 = q.material3
+      ..themePalette = q.themePalette
+      ..secondaryColor = q.secondaryColor
+      ..tertiaryColor = q.tertiaryColor
+      ..highContrast = q.highContrast
+      ..dynamicColors = q.dynamicColors
       ..images = q.images
       ..sounds = q.sounds // antes ficavam de fora: sons e assets trazidos pela IA sumiam
       ..fonts = q.fonts

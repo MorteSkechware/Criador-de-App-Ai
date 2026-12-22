@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:material_ui/material_ui.dart';
 
+import 'code_text.dart';
 import '../models/app_project.dart';
 import '../services/codegen.dart';
 import '../services/storage.dart';
@@ -841,7 +842,7 @@ class TextEditPage extends StatefulWidget {
 }
 
 class _TextEditPageState extends State<TextEditPage> {
-  late final _c = TextEditingController(text: widget.initial);
+  late final _c = CodeController(text: widget.initial);
   String? _err;
 
   @override
@@ -911,6 +912,7 @@ class _TextEditPageState extends State<TextEditPage> {
               ),
             ),
           ),
+          CodeBar(controller: _c),
         ]),
       ),
     );

@@ -1,7 +1,9 @@
 import 'package:xml/xml.dart';
 
 import '../models/app_project.dart';
+import 'button_look_res.dart';
 import 'codegen.dart';
+import 'draw_pad_lite.dart';
 
 /// Resultado de ler um layout XML editado à mão.
 class XmlLayoutResult {
@@ -31,6 +33,7 @@ class XmlLayout {
     CompType.collapsingToolbar: {'contentScrim'},
     CompType.lottie: {'lottie_autoPlay', 'lottie_loop', 'lottie_url', 'lottie_fileName'},
     CompType.youtube: {'autoPlay', 'videoId'},
+    CompType.drawPad: {'tag'},
     CompType.adView: {'adSize', 'adUnitId'},
   };
 
@@ -120,6 +123,7 @@ class XmlLayout {
       'LottieAnimationView' => CompType.lottie,
       'PatternLockView' => CompType.patternLock,
       'WaveSideBar' => CompType.waveSideBar,
+      'DesenhoView' => CompType.drawPad,
       'AdView' => CompType.adView,
       'MapView' => CompType.mapView,
       'SignInButton' => CompType.signIn,
@@ -238,9 +242,15 @@ class XmlLayout {
         ..itemLayout = prev.itemLayout;
     }
     if (t == CompType.include) c.itemLayout = (_attr(e, 'layout') ?? '').replaceFirst('@layout/', '').trim();
+    // o estilo do botão continua enquanto o fundo for o que ele gerou
+    final look = prev != null && ButtonLookRes.has(prev) && t.isButton && _attr(e, 'background') == '@drawable/${ButtonLookRes.drawable(project, prev)}'
+        ? prev.buttonLook
+        : null;
+    c.buttonLook = look;
     c.customAttrs = {};
     for (final a in e.attributes) {
       if (a.name.prefix == 'xmlns' || a.name.local == 'xmlns') continue;
+      if (look != null && ButtonLookRes.ownAttrs.contains(a.name.qualified)) continue;
       if (_known.contains(a.name.local) || (_ownAttrs[t]?.contains(a.name.local) ?? false)) continue;
       if ((a.name.prefix == 'android' || a.name.prefix == 'app' || a.name.qualified == 'style') && AppComponent.validAttr.hasMatch(a.name.qualified)) {
         c.customAttrs[a.name.qualified] = a.value;
@@ -262,7 +272,7 @@ class XmlLayout {
     final allMargin = _dp(_attr(e, 'layout_margin'));
     c.margin = allMargin?.round() ?? -1;
     final bgRes = _attr(e, 'background') ?? '';
-    if (bgRes.startsWith('@drawable/')) {
+    if (bgRes.startsWith('@drawable/') && look == null) {
       final n = bgRes.substring(10);
       c.bgImage = project.images.keys.firstWhere((k) => CodeGen.drawableName(k) == n, orElse: () => n);
     }
@@ -274,7 +284,7 @@ class XmlLayout {
     c.bold = (_attr(e, 'textStyle') ?? '').contains('bold');
     c.color = _color(_attr(e, 'textColor')) ?? 0;
     final bg = _color(_attr(e, t == CompType.button ? 'backgroundTint' : 'background')) ?? _color(_attr(e, 'background'));
-    c.background = bg ?? 0;
+    c.background = look != null ? prev!.background : bg ?? 0;
     if (t == CompType.card && c.background == 0xFFFFFFFF) c.background = 0;
     if (t == CompType.divider && c.background == 0x1F000000) c.background = 0;
     final g = _attr(e, 'gravity') ?? '';
@@ -350,6 +360,14 @@ class XmlLayout {
       case CompType.cardView:
         final cor = _color(_attr(e, 'cardBackgroundColor')) ?? 0;
         c.background = cor == 0xFFFFFFFF ? 0 : cor;
+      case CompType.drawPad:
+        final tag = _attr(e, 'tag') ?? '';
+        c
+          ..hint = DrawPadOptions.of(tag).encode()
+          ..color = _color(RegExp(r'cor=(#[0-9A-Fa-f]+)').firstMatch(tag)?.group(1)) ?? 0;
+        if (c.color == 0xFF000000) c.color = 0;
+        if (c.background == 0xFFFFFFFF) c.background = 0;
+        if (c.height == 280) c.height = 0; // o tamanho padrão dele
       case CompType.waveSideBar || CompType.mapView:
         // a cor e a posição do mapa vão no código Java, não no XML
         if (prev != null) {
