@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [main, master]
+    # trocar o anúncio não precisa de APK novo
+    paths-ignore: ['docs/anuncio.json']
   pull_request:
   workflow_dispatch:
 
