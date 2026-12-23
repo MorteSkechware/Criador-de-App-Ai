@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/app_project.dart';
 import '../services/ai_service.dart';
+import '../services/api_apps.dart';
 import '../services/sample_images.dart';
 import '../services/codegen.dart';
 import '../services/storage.dart';
@@ -239,6 +241,7 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
               children: [for (final n in _check) ListTile(dense: true, leading: const Icon(Icons.error_outline, size: 16), title: Text(n))],
             ),
           ),
+          for (final k in ApiApps.keysOf(d)) ApiKeyField(key: ValueKey('apiKey:${d.id}:${k.name}'), slot: k),
           const SizedBox(height: 8),
           Text('${d.screens.length} tela(s) · ${_blockCount(d)} bloco(s) de lógica · revise antes de salvar', style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),
@@ -299,4 +302,34 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
       ]),
     );
   }
+}
+
+/// Campo para o criador colar a chave da API que o app usa (fica só no projeto).
+class ApiKeyField extends StatelessWidget {
+  const ApiKeyField({super.key, required this.slot});
+  final ApiKeySlot slot;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextFormField(
+            initialValue: slot.value,
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: (v) => slot.value = v,
+            decoration: InputDecoration(
+              labelText: 'Chave da API ${slot.name}',
+              helperText: 'Sem ela a busca não funciona. Fica guardada dentro do app e não vai para a IA.',
+              helperMaxLines: 2,
+            ),
+          ),
+          if (slot.site.isNotEmpty)
+            TextButton.icon(
+              onPressed: () => launchUrl(Uri.parse(slot.site), mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: const Text('Pegar a chave grátis'),
+            ),
+        ]),
+      );
 }
