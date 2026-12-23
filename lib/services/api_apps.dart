@@ -110,12 +110,13 @@ class ApiApps {
         {'titulo': '{razao_social}', 'subtitulo': '{descricao_situacao_cadastral}', 'detalhe': '{municipio} - {uf}'}),
     ApiEntry('moedas', 'AwesomeAPI (cotações)', 'painel/dashboard de dólar, euro e bitcoin em reais (lista fixa, sem busca)',
         'https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,GBP-BRL,BTC-BRL', '*',
-        {'titulo': '{name}', 'subtitulo': r'R$ {bid}', 'detalhe': 'Variação {pctChange}%'}),
+        {'titulo': '{name}', 'subtitulo': r'R$ {bid}', 'detalhe': 'Variação {pctChange}%'},
+        note: 'Sem chave há um limite de consultas por internet; se passar, a API avisa.'),
     ApiEntry('wikipedia', 'Wikipédia', 'enciclopédia, estudo, pessoas, lugares, qualquer assunto em português',
         'https://pt.wikipedia.org/w/rest.php/v1/search/page?limit=30&q={q}', 'pages',
         {'titulo': '{title}', 'subtitulo': '{description}', 'detalhe': '{excerpt}', 'capa': 'https:{thumbnail.url}', 'link': 'https://pt.wikipedia.org/wiki/{key}'}),
     ApiEntry('imagens', 'Openverse (imagens livres)', 'galeria, fotos, papéis de parede, casas, decoração',
-        'https://api.openverse.org/v1/images/?page_size=20&q={q}', 'results',
+        'https://api.openverse.org/v1/images/?format=json&page_size=20&q={q}', 'results',
         {'titulo': '{title}', 'subtitulo': '{creator}', 'detalhe': 'Licença {license}', 'capa': '{thumbnail}', 'link': '{foreign_landing_url}'},
         note: 'Busca melhor em inglês.'),
     ApiEntry('github', 'GitHub (projetos)', 'repositórios e projetos de código',
@@ -169,6 +170,7 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
     {4} = "";
     try {
         Object _raiz = new org.json.JSONTokener({0}).nextValue();
+        if (_raiz instanceof String) throw new Exception();
         Object _no = _raiz;
         boolean _valores = false;
         for (String _k : {1}.split("[.]")) {
@@ -217,7 +219,7 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
         if ({3}.isEmpty()) {
             {4} = "Nada encontrado.";
             if (_raiz instanceof org.json.JSONObject) {
-                for (String _k : new String[] {"message", "status_message", "error", "errors"}) {
+                for (String _k : new String[] {"message", "status_message", "detail", "error", "errors"}) {
                     Object _e = ((org.json.JSONObject) _raiz).opt(_k);
                     if (_e instanceof org.json.JSONObject) _e = ((org.json.JSONObject) _e).opt("message");
                     if (_e instanceof org.json.JSONArray) _e = ((org.json.JSONArray) _e).opt(0);
