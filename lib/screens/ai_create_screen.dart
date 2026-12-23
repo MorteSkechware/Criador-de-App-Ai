@@ -29,6 +29,10 @@ class AiCreateScreen extends StatefulWidget {
 class _AiCreateScreenState extends State<AiCreateScreen> {
   late final _desc = TextEditingController(text: widget.initialText);
   bool _busy = false;
+
+  /// Esperando a resposta da IA: mostra o tempo e o botão de cancelar.
+  bool _asking = false;
+  Stream<int>? _clock;
   String? _error;
   AppProject? _draft;
   String _summary = '';
@@ -87,7 +91,19 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
       }
       if (mounted) setState(() => _status = offered.isEmpty ? null : '${offered.length} arquivo(s) parecido(s) vão junto para a IA avaliar.');
       final ask = '${_desc.text}\n\n${AiService.targetRules(_target, material3: _material3)}';
-      final r = await AiService.instance.run(AiTask.createApp, ask, context: await LocalMaterials.describe(offered));
+      final materials = await LocalMaterials.describe(offered);
+      if (mounted) {
+        setState(() {
+          _asking = true;
+          _clock = Stream.periodic(const Duration(seconds: 1), (n) => n);
+        });
+      }
+      final Map<String, dynamic> r;
+      try {
+        r = await AiService.instance.run(AiTask.createApp, ask, context: materials);
+      } finally {
+        if (mounted) setState(() => _asking = false);
+      }
       final notes = <String>[];
       final suggested = LocalMaterials.suggestions(offered, r['materials']);
       // o que a IA já usou dos materiais sugeridos fica até você decidir
@@ -208,6 +224,19 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
               : const Icon(Icons.auto_awesome),
           label: Text(_busy ? 'A IA está criando…' : (d == null ? 'Criar' : 'Criar de novo')),
         ),
+        if (_asking)
+          Row(children: [
+            Expanded(
+              child: StreamBuilder<int>(
+                stream: _clock,
+                builder: (_, n) => Text(
+                  'Esperando a IA há ${(n.data ?? -1) + 1} s. Um app completo pode levar alguns minutos.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
+            TextButton(onPressed: AiService.instance.cancel, child: const Text('Cancelar')),
+          ]),
         if (_error != null) ...[
           const SizedBox(height: 12),
           Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
