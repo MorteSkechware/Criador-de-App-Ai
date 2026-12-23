@@ -780,6 +780,17 @@ Modelo do app:
   elevation 0 a 24, gradient (segunda cor; a primeira é background), scaleOnPress 0.8 a 1. Prefira isto a drawable.
   drawPad (desenhar com o dedo, assinatura): color = cor do traço, hint = "espessura=8; grade; simetria" (só o que quiser);
   blocos drawPad… limpam, desfazem, salvam em PNG e dizem se está vazio.
+  youtube (YouTubePlayerView, toca vídeo do YouTube DENTRO do app): use sempre que o pedido falar em assistir vídeos do YouTube;
+  não use web nem abra o navegador no lugar dele. text = link ou id de um vídeo fixo ("" quando o vídeo vem de fora); width match, height 0.
+  O player só funciona se alguém disser o vídeo:
+  · Lista -> tela do player: cada linha da lista guarda "id_video"; o toque faz intentPutExtra(intent, id_video, valor da linha),
+    intentSetScreen e startActivity; na tela do player, ao abrir: YTPVLifecycle(player) e YTPVSetListenerAutoplay(player, intentGetString(id_video)).
+  · Lista e player na mesma tela: o toque no item faz YTPVSetListenerAutoplay(player, id da linha), que troca o vídeo.
+  · Link digitado: o botão faz YTPVSetListenerAutoplay(player, getText(campo)). Link ou id, os dois valem.
+  Botões: ytPlay, ytPause, ytSeek (segundos), ytMute. ytOnEnd = quando acabar (tocar o próximo). ytOnError = avisar que não dá para tocar.
+  Título e canal vão no mesmo intent e aparecem na tela. Capa do vídeo: setImageUrl(imagem, ytThumb(link ou id)). Nunca invente
+  id de vídeo: sem vídeos do criador, deixe-o cadastrar o link (salve ytVideoId(getText(campo))) ou use a API "videos".
+  Diga no summary que o app com YouTube é gerado em "Compilar na nuvem".
   Layouts linearH (lado a lado), linearV (um embaixo do outro) e scrollV (rolagem) guardam componentes em children;
   padding = espaço interno (dp); weight (dentro de linearH) divide a largura, ex.: 1. Sem layout: children [].
 - Eventos: button/text -> "click"; checkbox/toggle -> "change"; list -> "itemClick".

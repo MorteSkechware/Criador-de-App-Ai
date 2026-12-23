@@ -52,7 +52,162 @@ class AiWiring {
         _closeOnce(e.actions);
       }
     }
+    _extras(p, notes);
+    _youtube(p, notes);
     return notes;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Dados que vão de uma tela para a outra e o player do YouTube
+  // ---------------------------------------------------------------------------
+  static const playOps = {'YTPVSetListener', 'YTPVSetListenerAutoplay'};
+  static final _videoKey = RegExp(r'video|youtube|(^|_)yt(_|$)');
+  static final _notVideo = RegExp(r'titulo|title|nome|name|canal|capa|thumb|desc|imagem|foto|duracao|views|autor');
+  static bool _isVideoKey(String k) => _videoKey.hasMatch(k.toLowerCase()) && !_notVideo.hasMatch(k.toLowerCase());
+
+  static AppAction _do(String op, List<Object?> params, [List<AppAction> then = const []]) {
+    final b = Block(op: op, params: [...params]);
+    b.sub1.addAll(then);
+    return AppAction.ofBlock(b);
+  }
+
+  static Iterable<Block> _blocksOf(AppScreen s) sync* {
+    for (final l in [
+      s.onOpen, s.onFab, ...s.activityEvents.values, for (final f in s.funcs) f.actions, //
+      for (final c in s.all) ...c.events.values, for (final v in s.vars) ...v.events.values,
+    ]) {
+      yield* _Event(s, l).blocks;
+    }
+  }
+
+  /// Telas de verdade com os eventos delas; os itens das listas entram pela Custom View.
+  static Iterable<_Event> _tapEvents(AppProject p, AppScreen s) sync* {
+    for (final c in s.all) {
+      for (final e in c.events.entries) {
+        yield _Event(e.key == EventType.bindItem ? p.bindScreen(s, c) : s, e.value, args: CodeGen.eventArgs(e.key), owner: c.id);
+      }
+    }
+  }
+
+  /// Nome do campo do vídeo nas linhas dessa lista ("" = a lista não guarda vídeos).
+  static Set<String> _keysOf(AppScreen s, String list) {
+    final keys = <String>{};
+    for (final b in _blocksOf(s)) {
+      if (b.op == 'addListMap' && b.params.length > 2 && '${b.params[2]}' == list && b.params[0] is String) keys.add('${b.params[0]}');
+      if (b.op == 'strToListMap' && b.params.length > 1 && '${b.params[1]}' == list && b.params[0] is String) {
+        keys.addAll(RegExp(r'"([^"\\]+)"\s*:').allMatches('${b.params[0]}').map((m) => m[1]!));
+      }
+      if (b.op == 'getAtListMap' && b.params.length > 2 && '${b.params[2]}' == list && b.params[1] is String) keys.add('${b.params[1]}');
+    }
+    return keys;
+  }
+
+  /// Lista de mapas que a tela mostra nesse componente.
+  static String? _rowsOf(AppProject p, AppScreen s, String owner) =>
+      _shownBy(owner, [_Event(s, s.onOpen), for (final f in s.funcs) _Event(s, f.actions), ..._tapEvents(p, s), for (final v in s.vars) for (final l in v.events.values) _Event(s, l)],
+          (x) => x is String && s.vars.any((v) => v.kind == VarKind.listMap && v.name == x.trim()));
+
+  static Block _cell(String key, String rows) => Block(op: 'getAtListMap', params: [Block(op: 'getArg', spec: 'position', type: 'd'), key, rows]);
+
+  /// O toque no item abre uma tela que lê um valor que ninguém mandou: manda o campo de mesmo nome da linha tocada.
+  static void _extras(AppProject p, List<String> notes) {
+    for (final s in p.screens) {
+      for (final e in _tapEvents(p, s)) {
+        if (!e.args.contains('position')) continue;
+        final rows = _rowsOf(p, s, e.owner);
+        if (rows == null) continue;
+        final keys = _keysOf(s, rows);
+        void walk(List<AppAction> l) {
+          for (var i = 0; i < l.length; i++) {
+            final b = l[i].block;
+            if (b == null) continue;
+            walk(b.sub1);
+            walk(b.sub2);
+            if (b.op != 'intentSetScreen' || b.params.length < 2) continue;
+            final to = p.screen('${b.params[1]}');
+            if (to == null || to == s) continue;
+            final sent = {for (final x in e.blocks) if (x.op == 'intentPutExtra' && x.params.length > 1) '${x.params[1]}'};
+            for (final x in _blocksOf(to).where((x) => x.op == 'intentGetString').toList()) {
+              final k = '${x.params.firstOrNull ?? ''}';
+              if (!keys.contains(k) || !sent.add(k)) continue;
+              l.insert(++i, _do('intentPutExtra', [b.params[0], k, _cell(k, rows)]));
+              notes.add('${s.name}: o toque no item agora manda "$k" para a tela ${to.name}.');
+            }
+          }
+        }
+
+        walk(e.actions);
+      }
+    }
+  }
+
+  /// Player do YouTube: todo player precisa saber qual vídeo tocar, parar quando a tela fecha e avisar quando não dá.
+  static void _youtube(AppProject p, List<String> notes) {
+    for (final s in p.screens) {
+      for (final c in s.all.where((c) => c.type == CompType.youtube && !c.isIncluded).toList()) {
+        bool uses(String op) => _blocksOf(s).any((b) => b.op == op && '${b.params.firstOrNull}' == c.id);
+        // código Java que fala com o player: a pessoa (ou a IA) cuida dele por lá
+        final byCode = RegExp('\\b${RegExp.escape(c.id)}\\b').hasMatch([
+          for (final b in _blocksOf(s)) if (b.op == 'addSourceDirectly') '${b.params.firstOrNull}',
+          for (final l in [s.onOpen, for (final x in s.all) ...x.events.values]) for (final a in l) if (a.type == ActionType.java) a.code,
+        ].join('\n'));
+        if (byCode) continue;
+        if (!uses('YTPVLifecycle')) s.onOpen.insert(0, _do('YTPVLifecycle', [c.id]));
+        if (youtubeId(c.text).isEmpty && !playOps.any(uses)) {
+          final from = _playFrom(p, s, c.id);
+          notes.add(from == null
+              ? '${s.name}: o player "${c.id}" ainda não tem vídeo. Coloque o link nas propriedades dele ou use o bloco "tocar o vídeo".'
+              : '${s.name}: o player "${c.id}" não tocava nada; agora toca $from.');
+        }
+        if (!uses('ytOnError') && (youtubeId(c.text).isNotEmpty || playOps.any(uses))) {
+          s.onOpen.add(_do('ytOnError', [c.id], [_do('doToast', ['Este vídeo não pode ser tocado aqui.'])]));
+        }
+      }
+    }
+  }
+
+  /// Descobre de onde vem o vídeo e liga no player. Devolve a explicação, ou null se não der para saber.
+  static String? _playFrom(AppProject p, AppScreen s, String player) {
+    AppAction play(Object? video) => _do('YTPVSetListenerAutoplay', [player, video]);
+    // 1º: outra tela já manda o vídeo para esta
+    for (final other in p.screens.where((o) => o != s)) {
+      for (final e in [_Event(other, other.onOpen), ..._tapEvents(p, other), for (final f in other.funcs) _Event(other, f.actions)]) {
+        if (!e.blocks.any((b) => b.op == 'intentSetScreen' && b.params.length > 1 && '${b.params[1]}' == s.name)) continue;
+        for (final b in e.blocks.where((b) => b.op == 'intentPutExtra' && b.params.length > 1)) {
+          final k = '${b.params[1]}';
+          if (!_isVideoKey(k)) continue;
+          s.onOpen.add(play(Block(op: 'intentGetString', params: [k])));
+          return 'o vídeo que a tela ${other.name} manda ("$k")';
+        }
+      }
+    }
+    // 2º: lista de vídeos na mesma tela: tocar no item troca o vídeo, e o primeiro já fica pronto
+    for (final list in s.all.where((c) => const {CompType.list, CompType.grid, CompType.recycler}.contains(c.type))) {
+      final rows = _rowsOf(p, s, list.id);
+      final key = rows == null ? null : _keysOf(s, rows).where(_isVideoKey).firstOrNull;
+      if (rows == null || key == null) continue;
+      if (list.type == CompType.recycler) {
+        final bind = list.events[EventType.bindItem] ??= [];
+        final root = p.customView(list.itemLayout)?.components.firstOrNull;
+        if (root == null || bind.any((a) => a.block?.op == 'viewOnClick')) continue;
+        bind.add(_do('viewOnClick', [root.id], [play(_cell(key, rows))]));
+      } else {
+        final tap = list.events[EventType.itemClick] ??= [];
+        if (tap.isNotEmpty) continue;
+        tap.add(play(_cell(key, rows)));
+      }
+      return 'o vídeo do item tocado na lista ${list.id}';
+    }
+    // 3º: campo para colar o link e um botão que ainda não faz nada
+    final input = s.all.where((c) => c.type == CompType.input && (_isVideoKey(c.id) || RegExp('youtube|v[ií]deo|link').hasMatch(c.hint.toLowerCase()))).firstOrNull;
+    final button = s.all
+        .where((c) => const {CompType.button, CompType.materialButton}.contains(c.type) &&
+            RegExp('assistir|tocar|play|abrir|carregar|ver').hasMatch('${c.id} ${c.text}'.toLowerCase()) &&
+            (c.events[EventType.click] ?? const []).every((a) => a.type == ActionType.toast || a.block?.op == 'doToast'))
+        .firstOrNull;
+    if (input == null || button == null) return null;
+    button.events[EventType.click] = [play(Block(op: 'getText', params: [input.id]))];
+    return 'o link digitado em "${input.id}"';
   }
 
   static bool _free(AppScreen s, String n) =>

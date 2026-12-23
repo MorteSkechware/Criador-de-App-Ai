@@ -537,16 +537,41 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'drawPadClear', '%m.drawpad limpar desenho', ' ', 'DesenhoView.of({0}).limpar();'),
   BlockDef('Views', 'drawPadSave', '%m.drawpad salvar PNG em %s', ' ', 'DesenhoView.of({0}).salvarPng({1});'),
   BlockDef('Views', 'drawPadEmpty', '%m.drawpad está vazio', 'b', 'DesenhoView.of({0}).vazio()'),
-  // YouTube
+  // YouTube: pelo "quando estiver pronto", o vídeo troca também depois de aberto (o "ao ficar pronto" só avisa uma vez)
   BlockDef('Views', 'YTPVLifecycle', '%m.youtubeview pausar junto com a tela', ' ', 'getLifecycle().addObserver({0});'),
   BlockDef('Views', 'YTPVSetListener', '%m.youtubeview preparar o vídeo %s', 'c',
-      '{0}.addYouTubePlayerListener(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener() {\n'
-          '    @Override public void onReady(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
+      '{0}.getYouTubePlayerWhenReady(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.YouTubePlayerCallback() {\n'
+          '    @Override public void onYouTubePlayer(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
           '        youTubePlayer.cueVideo(_videoId({1}), 0);\n{s1}    }\n});'),
   BlockDef('Views', 'YTPVSetListenerAutoplay', '%m.youtubeview tocar o vídeo %s', 'c',
-      '{0}.addYouTubePlayerListener(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener() {\n'
-          '    @Override public void onReady(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
+      '{0}.getYouTubePlayerWhenReady(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.YouTubePlayerCallback() {\n'
+          '    @Override public void onYouTubePlayer(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
           '        youTubePlayer.loadVideo(_videoId({1}), 0);\n{s1}    }\n});'),
+  BlockDef('Views', 'ytPlay', '%m.youtubeview continuar o vídeo', ' ',
+      '{0}.getYouTubePlayerWhenReady(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.YouTubePlayerCallback() {\n'
+          '    @Override public void onYouTubePlayer(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
+          '        youTubePlayer.play();\n    }\n});'),
+  BlockDef('Views', 'ytPause', '%m.youtubeview pausar o vídeo', ' ',
+      '{0}.getYouTubePlayerWhenReady(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.YouTubePlayerCallback() {\n'
+          '    @Override public void onYouTubePlayer(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
+          '        youTubePlayer.pause();\n    }\n});'),
+  BlockDef('Views', 'ytSeek', '%m.youtubeview ir para o segundo %d', ' ',
+      '{0}.getYouTubePlayerWhenReady(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.YouTubePlayerCallback() {\n'
+          '    @Override public void onYouTubePlayer(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
+          '        youTubePlayer.seekTo((float)({1}));\n    }\n});'),
+  BlockDef('Views', 'ytMute', '%m.youtubeview sem som %b', ' ',
+      '{0}.getYouTubePlayerWhenReady(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.YouTubePlayerCallback() {\n'
+          '    @Override public void onYouTubePlayer(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer) {\n'
+          '        if ({1}) youTubePlayer.mute(); else youTubePlayer.unMute();\n    }\n});'),
+  BlockDef('Views', 'ytOnEnd', '%m.youtubeview quando o vídeo acabar', 'c',
+      '{0}.addYouTubePlayerListener(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener() {\n'
+          '    @Override public void onStateChange(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer, com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState _estado) {\n'
+          '        if (_estado != com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.ENDED) return;\n{s1}    }\n});'),
+  BlockDef('Views', 'ytOnError', '%m.youtubeview quando o vídeo não puder tocar', 'c',
+      '{0}.addYouTubePlayerListener(new com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener() {\n'
+          '    @Override public void onError(com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer youTubePlayer, com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerError _erro) {\n{s1}    }\n});'),
+  BlockDef('Views', 'ytVideoId', 'id do vídeo do YouTube %s', 's', r'''(" " + {0}.trim()).replaceAll("(?s)^.*(?:youtu[.]be/|[?&]v=|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11,11}).*$", "$1").trim()'''),
+  BlockDef('Views', 'ytThumb', 'capa do vídeo do YouTube %s', 's', r'''("https://img.youtube.com/vi/" + (" " + {0}.trim()).replaceAll("(?s)^.*(?:youtu[.]be/|[?&]v=|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11,11}).*$", "$1").trim() + "/hqdefault.jpg")'''),
   BlockDef('Views', 'setupWithViewPager', '%m.tablayout ligar com %m.viewpager', ' ', '{0}.setupWithViewPager({1});'),
   // menu da barra do app (onCreateOptionsMenu)
   BlockDef('Views', 'menuAddItem', 'menu adicionar id %d título %s', ' ', 'menu.add(0, (int)({0}), 0, {1});'),
@@ -724,6 +749,9 @@ const blockDefs = <BlockDef>[
   BlockDef('Operadores', 'CommandBlockJava', 'Java Command Block: reference %s distance %d frontend %d backend %d command %m.Command', 'c', '{s1}'),
   BlockDef('Operadores', 'CommandBlockXML', 'XML Command Block: reference %s distance %d frontend %d backend %d command %m.Command xml name %s.inputOnly', 'c', ''),
 ];
+
+/// Blocos do YouTube que o Sketchware Pro não tem (vão no .swb como blocos personalizados).
+const youtubeOwnOps = {'ytPlay', 'ytPause', 'ytSeek', 'ytMute', 'ytOnEnd', 'ytOnError', 'ytVideoId', 'ytThumb'};
 
 final blockDefByOp = {for (final d in blockDefs) d.op: d};
 

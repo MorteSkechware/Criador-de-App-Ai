@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
+import 'ai_wiring.dart';
 
 /// Uma API de busca que o Criador sabe ligar num app: endereço, onde está a lista na resposta
 /// e de onde vem cada campo (`{caminho.no.json}`).
@@ -151,6 +152,7 @@ APP LIGADO À INTERNET ("apis"):
   {key} no lugar da chave, listPath = caminho da lista no JSON ("" = resposta inteira) e fields com {caminho}. Só GET.
   Em API da lista deixe url e listPath "".
 - NUNCA escreva uma chave de API: use {key}. O Criador pede a chave ao criador e mostra onde pegar.
+- API "videos" + componente youtube na tela detail: o Criador já toca o vídeo do item tocado. Não ponha blocos de tocar nela.
 - No summary diga qual API usou, se precisa de chave e o aviso dela, se houver.
 APIs prontas (id | para quê | chave | aviso):
 ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa de chave grátis' : 'sem chave'}${e.note.isEmpty ? '' : ' | ${e.note}'}').join('\n')}''';
@@ -517,6 +519,14 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
     };
     d.onOpen.addAll(_fill(d, here, fields, (f) => _val('intentGetString', [f])));
     if (!fields.containsKey('link')) return;
+    // player do YouTube: toca o vídeo do item tocado (o link traz o id)
+    final yt = '${fields['link']}'.contains('youtu') ? d.all.where((c) => c.type == CompType.youtube && !c.isIncluded).firstOrNull : null;
+    if (yt != null) {
+      yt.text = '';
+      d.onOpen
+        ..removeWhere((a) => AiWiring.playOps.contains(a.block?.op) && '${a.block!.params.firstOrNull}' == yt.id)
+        ..add(_do('YTPVSetListenerAutoplay', [yt.id, _val('intentGetString', ['link'])]));
+    }
     for (final c in d.all.where((c) => !c.isIncluded && const {CompType.button, CompType.materialButton}.contains(c.type))) {
       final now = c.events[EventType.click] ?? const <AppAction>[];
       // só se a IA deixou vazio ou com uma mensagem de faz de conta ("Instalando…")

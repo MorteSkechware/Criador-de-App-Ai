@@ -108,7 +108,8 @@ class LibraryCatalog {
       'youtube',
       'YouTube Player',
       'Tocar vídeos do YouTube dentro do app (YoutubePlayer do Pro).',
-      ['com.pierfrancescosoffritti.androidyoutubeplayer:core:12.1.1'],
+      // a 13 identifica o app para o YouTube; nas anteriores o vídeo abre com "Erro 153"
+      ['com.pierfrancescosoffritti.androidyoutubeplayer:core:13.1.0'],
       perms: _net,
     ),
     LibraryModule(
