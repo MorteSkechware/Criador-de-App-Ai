@@ -2525,7 +2525,23 @@ class _JavaScreen {
         }
     }
 
+    private static final android.util.LruCache<String, Bitmap> _imagensDaUrl = new android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        @Override protected int sizeOf(String k, Bitmap b) {
+            return b.getByteCount();
+        }
+    };
+    private static final java.util.WeakHashMap<ImageView, String> _urlDaImagem = new java.util.WeakHashMap<ImageView, String>();
+
     private void _imagemDaUrl(final ImageView v, final String url) {
+        // a lista reaproveita a mesma ImageView em outro item: só a última URL pedida vale
+        String antes = _urlDaImagem.put(v, url);
+        Bitmap pronta = _imagensDaUrl.get(url);
+        if (pronta != null) {
+            v.setImageBitmap(pronta);
+            return;
+        }
+        if (antes != null && !antes.equals(url)) v.setImageDrawable(null);
+        if (url.isEmpty()) return;
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
@@ -2538,7 +2554,8 @@ class _JavaScreen {
                     if (bmp == null) return;
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            v.setImageBitmap(bmp);
+                            _imagensDaUrl.put(url, bmp);
+                            if (url.equals(_urlDaImagem.get(v))) v.setImageBitmap(bmp);
                         }
                     });
                 } catch (Exception e) {

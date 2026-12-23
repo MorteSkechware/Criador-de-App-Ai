@@ -14,6 +14,7 @@ import '../models/blocks.dart';
 import 'ai_app_builder.dart';
 import 'ai_blueprint.dart';
 import 'ai_examples.dart';
+import 'api_apps.dart';
 import 'app_ideas.dart';
 import 'sample_images.dart';
 import 'ai_blocks.dart';
@@ -289,9 +290,14 @@ class AiService extends ChangeNotifier {
         '(com.google.gson.Gson com toJson/fromJson e com.google.gson.reflect.TypeToken, para listas e mapas), o FirebaseLite '
         '(FirebaseDatabase/FirebaseAuth) e os métodos _jsonMap, _jsonListMap e _listMapJson. Não diga que eles faltam. '
         'Responda só com o JSON pedido, em português do Brasil.';
-    if (isClaude) return _runClaude(task, key, system, user.toString());
-    if (isGoogleGemini && webSearch) return _runGeminiSearch(task, key, system, user.toString());
-    return _runOpenAi(task, key, system, user.toString());
+    // as chaves de API que o criador pôs no projeto não vão para a IA: vira uma marca e volta na resposta
+    final (text, marks) = ApiApps.hideKeys(user.toString());
+    final answer = isClaude
+        ? await _runClaude(task, key, system, text)
+        : isGoogleGemini && webSearch
+            ? await _runGeminiSearch(task, key, system, text)
+            : await _runOpenAi(task, key, system, text);
+    return ApiApps.restoreKeys(answer, marks) as Map<String, dynamic>;
   }
 
   /// Aviso quando a IA não alcança o servidor (sem internet, Wi-Fi sem sinal, servidor local desligado).
@@ -650,7 +656,7 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
   static Map<String, dynamic> debugSchema(AiTask t) => _schema(t);
 
   String _rules(AiTask t) => switch (t) {
-        AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
+        AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules\n${ApiApps.forPrompt}\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
         AiTask.editScreen => '$_model\n${AiBlueprint.forPrompt}\n'
             'Devolva a tela inteira já melhorada conforme o pedido (mesmo name), mantendo o que já funciona. '
             'summary: o que mudou.',
@@ -1010,6 +1016,18 @@ $_newBlockRules''';
             'permissions': _arr(_s),
             'manifestApp': _s,
             'useAndroidx': _b,
+            'apis': _arr(_obj({
+              'screen': _s,
+              'api': {'type': 'string', 'enum': [for (final e in ApiApps.catalog) e.id, 'outra']},
+              'input': _s,
+              'button': _s,
+              'list': _s,
+              'first': _s,
+              'detail': _s,
+              'fields': _arr(_obj({'target': _s, 'value': _s})),
+              'url': _s,
+              'listPath': _s,
+            })),
             'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
           }),
         AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
@@ -1231,6 +1249,8 @@ $_newBlockRules''';
     if (SampleImages.addPlaceholders(p, pics) > 0) {
       issues.add('Imagens de exemplo: ${pics.map((x) => x.name).join(', ')} (troque em Imagens quando quiser).');
     }
+    // buscas em APIs: a IA escolhe qual, o Criador monta os blocos
+    ApiApps.connect(p, d['apis'], issues);
     issues.addAll(AiAppBuilder.complete(p));
     issues.addAll(AiAppBuilder.sanitize(p, keep: keep));
     issues.addAll(AiAppBuilder.completeManifest(p));
