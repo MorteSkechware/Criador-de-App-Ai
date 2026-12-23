@@ -117,7 +117,7 @@ class CodeGen {
       files['src/criador/widget/PatternLockViewListener.java'] = patternLockListenerJava;
       files['src/criador/widget/PatternLockUtils.java'] = patternLockUtilsJava;
     }
-    if (usedTypes.contains(CompType.drawPad)) files['src/$pkgPath/DesenhoView.java'] = drawPadJava.replaceFirst('package PKG;', 'package ${p.packageName};');
+    if (usedTypes.contains(CompType.drawPad)) files['src/$pkgPath/DesenhoView.java'] = drawPadSource(p.packageName, javaTexts(p));
     if (usedTypes.contains(CompType.waveSideBar)) files['src/criador/widget/WaveSideBar.java'] = waveSideBarJava;
     for (final e in p.fonts.entries) {
       try {

@@ -778,7 +778,8 @@ Modelo do app:
   "cornerRadius=24; elevation=8; gradient=#EC4899; scaleOnPress=0.94". Chaves: cornerRadius 0 a 40, borderWidth, borderColor,
   elevation 0 a 24, gradient (segunda cor; a primeira é background), scaleOnPress 0.8 a 1. Prefira isto a drawable.
   drawPad (desenhar com o dedo, assinatura): color = cor do traço, hint = "espessura=8; grade; simetria" (só o que quiser);
-  blocos drawPad… limpam, desfazem, salvam em PNG e dizem se está vazio.
+  blocos drawPad… limpam, desfazem, abrem uma imagem para desenhar por cima (drawPadOpen com o caminho; editor de fotos), salvam
+  em PNG e dizem se está vazio. No Java, id.canvas e id.bitmap são o Canvas e a imagem embaixo dos traços.
   youtube (YouTubePlayerView, toca vídeo do YouTube DENTRO do app): use sempre que o pedido falar em assistir vídeos do YouTube;
   não use web nem abra o navegador no lugar dele. text = link ou id de um vídeo fixo ("" quando o vídeo vem de fora); width match, height 0.
   O player só funciona se alguém disser o vídeo:

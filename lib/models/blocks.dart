@@ -535,6 +535,7 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'drawPadUndo', '%m.drawpad desfazer traço', ' ', 'DesenhoView.of({0}).desfazer();'),
   BlockDef('Views', 'drawPadRedo', '%m.drawpad refazer traço', ' ', 'DesenhoView.of({0}).refazer();'),
   BlockDef('Views', 'drawPadClear', '%m.drawpad limpar desenho', ' ', 'DesenhoView.of({0}).limpar();'),
+  BlockDef('Views', 'drawPadOpen', '%m.drawpad abrir imagem %s', ' ', 'DesenhoView.of({0}).abrirImagem({1});'),
   BlockDef('Views', 'drawPadSave', '%m.drawpad salvar PNG em %s', ' ', 'DesenhoView.of({0}).salvarPng({1});'),
   BlockDef('Views', 'drawPadEmpty', '%m.drawpad está vazio', 'b', 'DesenhoView.of({0}).vazio()'),
   // YouTube: pelo "quando estiver pronto", o vídeo troca também depois de aberto (o "ao ficar pronto" só avisa uma vez)

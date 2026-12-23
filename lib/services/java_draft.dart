@@ -236,6 +236,24 @@ class JavaDraft {
     return near.length == 1 ? near.single : null;
   }
 
+  /// "area.canvas" e "area.bitmap" pela classe: no Sketchware Pro a Área de desenho é um LinearLayout.
+  static String _drawPads(AppScreen s, String code) {
+    var out = code;
+    for (final c in s.all.where((c) => c.type == CompType.drawPad)) {
+      final id = RegExp.escape(c.id);
+      if (RegExp('\\b(Canvas|Bitmap)\\s+$id\\b').hasMatch(out)) continue; // variável do código com o mesmo nome
+      final masked = _mask(out);
+      final b = StringBuffer();
+      var last = 0;
+      for (final m in RegExp('(?<![\\w.])$id(?=\\s*\\.\\s*(?:(?:bitmap|canvas)\\b(?!\\s*\\()|(?:setImageBitmap|setBitmap|getBitmap)\\s*\\())').allMatches(masked)) {
+        b.write('${out.substring(last, m.start)}DesenhoView.of(${c.id})');
+        last = m.end;
+      }
+      out = '$b${out.substring(last)}';
+    }
+    return out;
+  }
+
   // ---------------------------------------------------------------------------
   // Eventos
   // ---------------------------------------------------------------------------
@@ -244,8 +262,9 @@ class JavaDraft {
   static void _walk(AppProject p, AppScreen s, AppScreen scope, List<AppAction> l, Map<String, String> args, List<String> notes) {
     String fixed(String code) {
       final out = _support(_replace(code, (n, t) => _valueOf(p, s, scope, args, n, t)));
+      final pads = _drawPads(scope, out);
       if (out != code) notes.add('${s.name}: o código Java tinha marcadores inválidos (ex.: {path} no lugar de path); foi arrumado.');
-      return out;
+      return pads;
     }
 
     void block(Block b) {

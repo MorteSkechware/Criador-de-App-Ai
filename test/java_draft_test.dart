@@ -113,4 +113,41 @@ void main() {
     AiWiring.complete(p);
     expect(s.components.last.events[EventType.itemClick]!.single.code, 'int n = 1 + _pos; nome.setText(nome.getText().toString() + n);');
   });
+
+  // Daniel (23/12): "canvas.bitmap e canvas.canvas: a classe DesenhoView não expõe esses campos"
+  test('Área de desenho: o Java que mexe em bitmap e canvas compila, no APK e no .swb', () {
+    const code = 'android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeResource(getResources(), android.R.drawable.ic_menu_camera); '
+        'canvas.bitmap = b.copy(android.graphics.Bitmap.Config.ARGB_8888, true); canvas.canvas = new android.graphics.Canvas(canvas.bitmap); canvas.invalidate();';
+    AppProject make(String java) {
+      final p = AppProject(id: 'f', name: 'Editor', packageName: 'com.a.editor');
+      p.screens.first.components.add(AppComponent(id: 'canvas', type: CompType.drawPad, width: 'match', height: 300));
+      p.screens.first.onOpen.addAll([
+        _a('addSourceDirectly', [java]),
+        _a('drawPadOpen', ['canvas', '/sdcard/foto.jpg']),
+      ]);
+      return p;
+    }
+
+    final p = make(code);
+    final out = Platform.environment['GEN_OUT'];
+    void dump(String name) {
+      if (out == null) return;
+      for (final e in GradleExport.files(p).entries) {
+        final f = File('$out/$name/${e.key}')..createSync(recursive: true);
+        e.value is String ? f.writeAsStringSync(e.value as String) : f.writeAsBytesSync(e.value as List<int>);
+      }
+    }
+
+    dump('desenho_antes'); // compila mesmo sem o conserto
+    AiWiring.complete(p);
+    dump('desenho');
+    expect(CodeGen.problems(p), isEmpty);
+    final java = CodeGen.activity(p, p.screens.first);
+    expect(java, contains('DesenhoView.of(canvas).canvas = new android.graphics.Canvas(DesenhoView.of(canvas).bitmap);'));
+    expect(java, contains('DesenhoView.of(canvas).abrirImagem("/sdcard/foto.jpg");'));
+    expect(JavaDraft.fix(p), isEmpty);
+    String pad(AppProject p) => CodeGen.generate(p).entries.firstWhere((e) => e.key.endsWith('DesenhoView.java')).value as String;
+    expect(pad(p), contains('TELA = true'));
+    expect(pad(make('int a = 1;')), contains('TELA = false'));
+  });
 }
