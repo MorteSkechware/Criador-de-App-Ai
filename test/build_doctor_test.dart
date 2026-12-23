@@ -233,8 +233,33 @@ class A {
       expect(bytes, [80, 75, 1, 2]);
     });
 
+    test('só o nome do repositório, link copiado e repositório vazio', () async {
+      expect(CloudBuild.cleanRepo(' https://github.com/eu/app.git '), 'eu/app');
+      expect(CloudBuild.cleanRepo('github.com/eu/app/tree/main'), 'eu/app');
+      final calls = <String>[];
+      final cb = CloudBuild(
+        token: 't',
+        repo: 'app ',
+        client: MockClient((r) async {
+          final k = '${r.method} ${r.url.path}';
+          calls.add(k);
+          return switch (k) {
+            'GET /user' => http.Response('{"login":"eu"}', 200),
+            'GET /repos/eu/app' => http.Response('{"default_branch":"main"}', 200),
+            'GET /repos/eu/app/git/ref/heads/criador-build' || 'GET /repos/eu/app/git/ref/heads/main' => http.Response('{"message":"Git Repository is empty."}', 409),
+            'PUT /repos/eu/app/contents/README.md' => http.Response('{"commit":{"sha":"c0"}}', 201),
+            'POST /repos/eu/app/git/commits' when '${(jsonDecode(r.body) as Map)['parents']}' != '[c0]' => http.Response('{}', 422),
+            _ => http.Response('{"sha":"x"}', 201),
+          };
+        }),
+      );
+      expect(await cb.push({'a.txt': 'oi'}), 'x');
+      expect(cb.repo, 'eu/app');
+      expect(calls.last, 'POST /repos/eu/app/git/refs');
+    });
+
     test('erros explicados e validação', () async {
-      expect(() => CloudBuild(token: 'x', repo: 'sem-barra').verify(), throwsA(isA<CloudBuildException>()));
+      expect(() => CloudBuild(token: 'x', repo: 'nome inválido').verify(), throwsA(isA<CloudBuildException>()));
       expect(() => CloudBuild(token: ' ', repo: 'a/b').verify(), throwsA(isA<CloudBuildException>()));
       final c401 = CloudBuild(
         token: 't',
