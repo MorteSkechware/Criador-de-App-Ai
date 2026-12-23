@@ -202,7 +202,7 @@ class AiService extends ChangeNotifier {
   /// (dão erro 400 ou 404). Um modelo fora da lista ainda pode ser digitado no campo.
   @visibleForTesting
   static bool geminiWritesText(String model) => !RegExp(
-          r'embedding|image|imagen|banana|veo|lyria|tts|audio|speech|live|transcribe|translate|aqa|robotics|computer-use|deep-research')
+          r'embedding|image|imagen|banana|veo|lyria|tts|audio|speech|live|transcribe|translate|aqa|computer-use|deep-research')
       .hasMatch(model.toLowerCase());
 
   Map<String, String> _headers(String key) => isClaude
@@ -280,7 +280,7 @@ class AiService extends ChangeNotifier {
           _ => 'Muitos pedidos em pouco tempo: é o limite por minuto da API de ${provider.label} (não o do site/app). '
               'Aguarde um minuto e tente de novo.$extra',
         },
-      529 || 503 => 'Serviço sobrecarregado. Tente de novo.$extra',
+      529 || 503 => 'O servidor de ${provider.label} está sobrecarregado neste modelo ($model). Tente de novo mais tarde ou escolha outro modelo.$extra',
       _ => 'Erro ${res.statusCode}: ${msg ?? 'falha na API'}',
     };
   }
@@ -299,7 +299,25 @@ class AiService extends ChangeNotifier {
   }
 
   // ===========================================================================
+  /// Pedido em andamento que o criador pode cancelar.
+  Completer<Map<String, dynamic>>? _cancel;
+
+  /// Para de esperar a resposta (o servidor pode travar sem dar erro).
+  void cancel() {
+    final c = _cancel;
+    if (c != null && !c.isCompleted) c.completeError(AiException('Pedido cancelado.'));
+  }
+
   Future<Map<String, dynamic>> run(AiTask task, String request, {String? context}) async {
+    final stop = _cancel = Completer<Map<String, dynamic>>();
+    try {
+      return await Future.any([stop.future, _run(task, request, context: context)]);
+    } finally {
+      if (_cancel == stop) _cancel = null;
+    }
+  }
+
+  Future<Map<String, dynamic>> _run(AiTask task, String request, {String? context}) async {
     final key = (await _secure.read(key: _kKey)) ?? '';
     if (provider.needsKey && key.isEmpty) throw AiException('Coloque a chave de API de ${provider.label} em Configurar IA.');
 
@@ -328,8 +346,8 @@ class AiService extends ChangeNotifier {
     searchSkipped = false;
     final answer = isClaude
         ? await _runClaude(task, key, system, text)
-        : isGoogleGemini && webSearch
-            ? await _runGeminiSearch(task, key, system, text)
+        : isGoogleGemini
+            ? await _runGemini(task, key, system, text)
             : await _runOpenAi(task, key, system, text);
     return ApiApps.restoreKeys(answer, marks) as Map<String, dynamic>;
   }
@@ -464,35 +482,48 @@ class AiService extends ChangeNotifier {
   /// Modelos do Gemini que recusaram o nível de raciocínio.
   static final _noThinking = <String>{};
 
-  /// Gemini com pesquisa no Google (API "interactions", ferramenta google_search).
+  String get _interactionsUrl => '${baseUrl.replaceFirst(RegExp(r'/openai/?$'), '')}/interactions';
+  static String _bareModel(String m) => m.startsWith('models/') ? m.substring(7) : m;
+
+  /// Gemini pelo endereço oficial: API "interactions", onde o Google lança os modelos novos, com ou sem
+  /// a pesquisa na web (ferramenta google_search). Modelo que não aceita essa API vai pela compatível com OpenAI.
   /// O esquema vai no texto: alguns modelos não aceitam ferramenta junto com saída JSON forçada.
-  Future<Map<String, dynamic>> _runGeminiSearch(AiTask task, String key, String system, String user) async {
+  Future<Map<String, dynamic>> _runGemini(AiTask task, String key, String system, String user) async {
     final memo = '$baseUrl|$model';
-    if (_noSearch.contains(memo)) {
-      searchSkipped = true;
-      return _runOpenAi(task, key, system, user);
-    }
     final schema = _schema(task);
-    final url = '${baseUrl.replaceFirst(RegExp(r'/openai/?$'), '')}/interactions';
-    final body = jsonEncode({
-      'model': model.startsWith('models/') ? model.substring(7) : model,
-      'system_instruction': '$system Pesquise na web quando precisar de dados atuais (versões, APIs, documentação) '
-          'e use o que encontrar, mas a resposta final continua sendo só o JSON.',
-      'input': '$user\n\nResponda SOMENTE com um objeto JSON neste esquema (JSON Schema):\n${jsonEncode(schema)}',
-      'tools': [
-        {'type': 'google_search'},
-      ],
-      'generation_config': {
-        'max_output_tokens': _maxOut(task),
-        'thinking_level': const ['low', 'medium', 'high'].contains(effort) ? effort : 'medium',
-      },
-      'store': false,
-    });
-    final res = await _post(url, key, body, google: true);
-    if (res.statusCode == 429) {
-      // a pesquisa tem cota separada (nenhuma no plano grátis): responde sem ela
+    Future<http.Response> ask(bool search) => _post(
+        _interactionsUrl,
+        key,
+        jsonEncode({
+          'model': _bareModel(model),
+          'system_instruction': search
+              ? '$system Pesquise na web quando precisar de dados atuais (versões, APIs, documentação) '
+                  'e use o que encontrar, mas a resposta final continua sendo só o JSON.'
+              : system,
+          'input': '$user\n\nResponda SOMENTE com um objeto JSON neste esquema (JSON Schema):\n${jsonEncode(schema)}',
+          if (search)
+            'tools': [
+              {'type': 'google_search'},
+            ],
+          'generation_config': {
+            'max_output_tokens': _maxOut(task),
+            'thinking_level': const ['low', 'medium', 'high'].contains(effort) ? effort : 'medium',
+          },
+          'store': false,
+        }),
+        google: true);
+
+    final search = webSearch && !_noSearch.contains(memo);
+    searchSkipped = webSearch && !search;
+    var res = await ask(search);
+    if (search && res.statusCode == 429) {
+      // a pesquisa tem cota separada (pode não haver nenhuma no plano grátis): responde sem ela
       if (_limitKind(_apiMessage(res)) == 'quota') _noSearch.add(memo);
       searchSkipped = true;
+      res = await ask(false);
+    }
+    if (res.statusCode == 400 || res.statusCode == 404) {
+      searchSkipped = webSearch;
       return _runOpenAi(task, key, system, user);
     }
     if (res.statusCode != 200) throw AiException(_httpError(res));
@@ -506,6 +537,61 @@ class AiService extends ChangeNotifier {
       if (j['status'] == 'incomplete') throw AiException('Resposta grande demais. Peça algo menor.');
       rethrow;
     }
+  }
+
+  /// Ordem para procurar um modelo que funcione: os Flash (que têm plano grátis) mais novos primeiro.
+  @visibleForTesting
+  static List<String> geminiCandidates(List<String> models) {
+    int kind(String m) => m.contains('robotics') || m.contains('gemma')
+        ? 3
+        : m.contains('flash-lite')
+            ? 1
+            : m.contains('flash')
+                ? 0
+                : 2;
+    double version(String m) => double.tryParse(RegExp(r'-(\d+(?:\.\d+)?)').firstMatch(m)?.group(1) ?? '') ?? 0;
+    return [...models]..sort((a, b) {
+        final k = kind(a).compareTo(kind(b));
+        if (k != 0) return k;
+        final v = version(b).compareTo(version(a));
+        return v != 0 ? v : a.compareTo(b);
+      });
+  }
+
+  /// Quanto esperar por cada modelo em [findWorkingModel].
+  @visibleForTesting
+  static Duration probeLimit = const Duration(seconds: 20);
+
+  /// Gemini: a lista do Google traz modelos que a chave não pode usar (404) ou sem cota (429).
+  /// Faz um pedido mínimo a cada um, 4 por vez, e devolve o primeiro que respondeu; null se nenhum respondeu.
+  Future<String?> findWorkingModel(List<String> models) async {
+    final key = (await _secure.read(key: _kKey)) ?? '';
+    Future<bool> answers(String m) async {
+      try {
+        final res = await _http
+            .post(Uri.parse(_interactionsUrl),
+                headers: {'content-type': 'application/json', 'x-goog-api-key': key},
+                body: jsonEncode({
+                  'model': _bareModel(m),
+                  'input': 'Responda só: ok',
+                  'generation_config': {'max_output_tokens': 512},
+                  'store': false,
+                }))
+            .timeout(probeLimit);
+        return res.statusCode == 200;
+      } on Exception {
+        return false; // travou ou caiu: passa para o próximo
+      }
+    }
+
+    final list = geminiCandidates(models).take(16).toList();
+    for (var i = 0; i < list.length; i += 4) {
+      final part = list.skip(i).take(4).toList();
+      final ok = await Future.wait(part.map(answers));
+      final n = ok.indexOf(true);
+      if (n >= 0) return part[n];
+    }
+    return null;
   }
 
   /// Texto final de uma resposta da API "interactions" (passos model_output; formato antigo: outputs).
@@ -657,9 +743,23 @@ class AiService extends ChangeNotifier {
     return m;
   }
 
+  /// O teste não espera como um pedido normal: um modelo travado deixava a tela carregando por minutos.
+  @visibleForTesting
+  static Duration testLimit = const Duration(seconds: 45);
+
   Future<bool> test() async {
-    final r = await run(AiTask.javaCode, 'Mostre um Toast dizendo "Conexão ok".');
-    return '${r['code']}'.isNotEmpty;
+    final saved = effort;
+    effort = 'low'; // resposta curta e rápida; a escolha do criador volta no fim
+    try {
+      final r = await run(AiTask.javaCode, 'Mostre um Toast dizendo "Conexão ok".').timeout(testLimit);
+      return '${r['code']}'.isNotEmpty;
+    } on TimeoutException {
+      cancel();
+      throw AiException('O modelo $model não respondeu em ${testLimit.inSeconds} segundos. '
+          'O servidor de ${provider.label} pode estar lento ou cheio. Escolha outro modelo ou tente mais tarde.');
+    } finally {
+      effort = saved;
+    }
   }
 
   // ===========================================================================

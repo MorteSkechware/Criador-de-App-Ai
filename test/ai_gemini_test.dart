@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:criador_apps_ia/services/ai_service.dart';
+import 'package:criador_apps_ia/screens/ai_settings_screen.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -109,8 +111,8 @@ void main() {
     var chatStatus = 200;
     var error = '';
     server.listen((req) async {
-      await utf8.decoder.bind(req).join();
-      paths.add(req.uri.path);
+      final sent = await utf8.decoder.bind(req).join();
+      paths.add('${req.uri.path}${sent.contains('google_search') ? '?web' : ''}');
       req.response.headers.contentType = ContentType.json;
       if (req.uri.path.endsWith('/models')) {
         req.response.write(jsonEncode({
@@ -118,7 +120,7 @@ void main() {
             for (final m in ['gemini-embedding-2', 'gemini-3.8-flash', 'gemini-3.5-flash-tts', 'gemini-3.5-flash-lite']) {'id': 'models/$m'},
           ]
         }));
-      } else if (req.uri.path.endsWith('/interactions')) {
+      } else if (sent.contains('google_search')) {
         req.response.statusCode = 429;
         req.response.write(jsonEncode({'error': {'message': 'You exceeded your current quota, please check your plan and billing details.'}}));
       } else if (chatStatus != 200) {
@@ -126,9 +128,10 @@ void main() {
         req.response.write(jsonEncode([{'error': {'message': error}}]));
       } else {
         req.response.write(jsonEncode({
-          'choices': [
-            {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': '{"code": "ok();"}'}},
-          ]
+          'status': 'completed',
+          'steps': [
+            {'type': 'model_output', 'content': [{'type': 'text', 'text': '{"code": "ok();"}'}]},
+          ],
         }));
       }
       await req.response.close();
@@ -144,10 +147,10 @@ void main() {
 
     expect((await ai.run(AiTask.assistant, 'x'))['code'], 'ok();');
     expect(ai.searchSkipped, isTrue);
-    expect(paths, ['/v1beta/interactions', '/v1beta/openai/chat/completions']);
+    expect(paths, ['/v1beta/interactions?web', '/v1beta/interactions']);
     await ai.run(AiTask.assistant, 'x');
     expect(ai.searchSkipped, isTrue);
-    expect(paths.where((p) => p.endsWith('/interactions')).length, 1);
+    expect(paths.where((p) => p.endsWith('?web')).length, 1);
 
     // a lista só traz os modelos de texto
     expect(await ai.listModels(), ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
@@ -165,6 +168,90 @@ void main() {
     AiService.testAnyGeminiHost = false;
     await ai.saveSettings(webSearch: false);
     await server.close(force: true);
+  });
+
+  test('Gemini: modelo sem a API interactions vai pela outra, e o Criador acha um modelo que responde', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      final model = (jsonDecode(await utf8.decoder.bind(req).join()) as Map)['model'];
+      final chat = req.uri.path.endsWith('/chat/completions');
+      if (model == 'gemini-3.8-flash') return; // travado
+      req.response.headers.contentType = ContentType.json;
+      if (chat && model == 'so-chat') {
+        req.response.write(jsonEncode({
+          'choices': [
+            {'finish_reason': 'stop', 'message': {'content': '{"code": "chat();"}'}},
+          ]
+        }));
+      } else if (model == 'gemini-3.5-flash-lite') {
+        req.response.write('{}');
+      } else {
+        req.response.statusCode = 404;
+        req.response.write(jsonEncode({'error': {'message': 'not found'}}));
+      }
+      await req.response.close();
+    });
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    AiService.testAnyGeminiHost = true;
+    final ai = AiService.instance;
+    await ai.load();
+    await ai.setProvider(AiProvider.gemini);
+    await ai.saveKey('chave-teste');
+    await ai.saveSettings(baseUrl: 'http://127.0.0.1:${server.port}/v1beta/openai', model: 'so-chat');
+    expect((await ai.run(AiTask.assistant, 'x'))['code'], 'chat();');
+
+    final normal = AiService.probeLimit;
+    AiService.probeLimit = const Duration(seconds: 1);
+    expect(await ai.findWorkingModel(['gemini-2.5-pro', 'gemini-3.5-flash-lite', 'gemini-3.7-flash', 'gemini-3.8-flash']), 'gemini-3.5-flash-lite');
+    expect(await ai.findWorkingModel(['gemini-2.5-pro']), isNull);
+    AiService.probeLimit = normal;
+    AiService.testAnyGeminiHost = false;
+    await server.close(force: true);
+  });
+
+  test('Modelo travado: o teste para sozinho e o pedido pode ser cancelado', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((_) {}); // recebe e nunca responde
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final ai = AiService.instance;
+    await ai.load();
+    await ai.setProvider(AiProvider.gemini);
+    await ai.saveKey('chave-teste');
+    await ai.saveSettings(baseUrl: 'http://127.0.0.1:${server.port}/v1beta/openai', model: 'gemini-3.7-flash', effort: 'high');
+
+    Matcher fails(String text) => throwsA(isA<AiException>().having((e) => e.message, 'mensagem', contains(text)));
+    final normal = AiService.testLimit;
+    AiService.testLimit = const Duration(seconds: 1);
+    await expectLater(ai.test(), fails('gemini-3.7-flash não respondeu'));
+    AiService.testLimit = normal;
+    expect(ai.effort, 'high');
+
+    final pending = expectLater(ai.run(AiTask.createApp, 'x'), fails('Pedido cancelado'));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    ai.cancel();
+    await pending;
+    await server.close(force: true);
+  });
+
+  testWidgets('Configurar IA: o botão de achar modelo só aparece no Gemini', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final ai = AiService.instance;
+    await ai.load();
+    await ai.setProvider(AiProvider.gemini);
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: AiSettingsScreen()));
+    await tester.pump();
+    expect(find.text('Achar um modelo que funciona'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await ai.setProvider(AiProvider.claude);
+    await tester.pumpWidget(const MaterialApp(home: AiSettingsScreen()));
+    await tester.pump();
+    expect(find.text('Achar um modelo que funciona'), findsNothing);
   });
 
   test('Texto da resposta interactions: formato antigo (outputs) e vazio', () {

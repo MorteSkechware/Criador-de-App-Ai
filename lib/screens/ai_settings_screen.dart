@@ -16,6 +16,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
   final _base = TextEditingController();
   late String _effort = ai.effort;
   bool _busy = false;
+  bool _testing = false;
   List<String>? _models;
 
   @override
@@ -61,7 +62,13 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
 
   Future<void> _test() => _run(() async {
         await _save(quiet: true);
-        final ok = await ai.test();
+        if (mounted) setState(() => _testing = true);
+        final bool ok;
+        try {
+          ok = await ai.test();
+        } finally {
+          _testing = false; // _run redesenha a tela no fim
+        }
         if (mounted) {
           _msg(!ok
               ? 'A IA respondeu, mas vazio.'
@@ -69,6 +76,22 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                   ? 'Conexão com a IA ok ✓\nSem a pesquisa na web: sua conta não tem cota para ela agora.'
                   : 'Conexão com a IA ok ✓');
         }
+      });
+
+  /// Testa os modelos da conta e escolhe o primeiro que responder.
+  Future<void> _findModel() => _run(() async {
+        await _save(quiet: true);
+        final l = await ai.listModels();
+        if (mounted) setState(() => _models = l);
+        final m = await ai.findWorkingModel(l);
+        if (!mounted) return;
+        if (m == null) {
+          _msg('Nenhum modelo respondeu com esta chave agora. Veja seus limites em ${ai.provider.site} ou use outra empresa.');
+          return;
+        }
+        _model.text = m;
+        await ai.saveSettings(model: m);
+        if (mounted) _msg('$m respondeu e já está escolhido ✓');
       });
 
   Future<void> _fetchModels() => _run(() async {
@@ -86,8 +109,8 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
       appBar: AppBar(title: const Text('Configurar IA')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         DropdownButtonFormField<AiProvider>(
-          initialValue: p,
           isExpanded: true,
+          initialValue: p,
           decoration: const InputDecoration(labelText: 'Empresa / serviço de IA'),
           items: [for (final x in AiProvider.values) DropdownMenuItem(value: x, child: Text(x.label))],
           onChanged: _busy
@@ -163,6 +186,15 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             child: OutlinedButton(onPressed: _busy ? null : _fetchModels, child: const Text('Buscar\nmodelos', textAlign: TextAlign.center)),
           ),
         ]),
+        if (ai.isGoogleGemini) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('ai:findModel'),
+            onPressed: _busy ? null : _findModel,
+            icon: const Icon(Icons.search),
+            label: Text(_busy && !_testing ? 'Aguarde, até 80 segundos…' : 'Achar um modelo que funciona'),
+          ),
+        ],
         if (p == AiProvider.claude && _models == null)
           Wrap(spacing: 6, children: [
             for (final m in const ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'])
@@ -193,6 +225,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
         if (p == AiProvider.claude || p == AiProvider.gemini) ...[
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue: const ['low', 'medium', 'high'].contains(_effort) ? _effort : 'medium',
             decoration: InputDecoration(labelText: p == AiProvider.gemini ? 'Raciocínio' : 'Esforço'),
             items: const [
@@ -251,6 +284,13 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
           ),
         ]),
+        if (_testing) ...[
+          const SizedBox(height: 8),
+          Row(children: [
+            const Expanded(child: Text('Testando o modelo. Leva até 45 segundos.')),
+            TextButton(onPressed: ai.cancel, child: const Text('Cancelar')),
+          ]),
+        ],
       ]),
     );
   }
