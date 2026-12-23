@@ -364,6 +364,21 @@ class _PhonePreviewState extends State<PhonePreview> {
   /// Onde a peça vai entrar: caixa cinza, como o "highlight" do ViewPane do Sketchware Pro.
   static const _hl = Color(0xFFDADADA); // cor do highlight.9.png do Pro
 
+  (AppComponent, Size)? _grabbed;
+
+  void _grab(AppComponent c) {
+    _grabbed = null;
+    final box = _keys[c]?.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || box.size.height <= 0 || c.type == CompType.circleImage) return;
+    var w = box.size.width;
+    // numa coluna o alvo ocupa a largura toda; a sombra de um botão é do tamanho do botão
+    if (c.width.trim() != 'match' && const {CompType.text, CompType.button, CompType.materialButton, CompType.checkbox, CompType.radio, CompType.toggle}.contains(c.type)) {
+      final own = box.getMaxIntrinsicWidth(double.infinity);
+      if (own > 0 && own < w) w = own;
+    }
+    _grabbed = (c, Size(w, box.size.height.clamp(16, 240).toDouble()));
+  }
+
   /// Formato da sombra de "soltar aqui": o da peça arrastada, como o highlight do ViewEditor do Pro
   /// (peça da tela = o tamanho dela; Linear(H) = largura toda; Linear(V) = alta e estreita; o resto 50x30).
   Size dropSize() {
@@ -373,6 +388,8 @@ class _PhonePreviewState extends State<PhonePreview> {
       return Size(sz, sz);
     }
     if (d is AppComponent) {
+      // medida de quando a peça foi pega: durante o arraste o alvo dela inclui a própria sombra, que crescia sem parar
+      if (identical(_grabbed?.$1, d)) return _grabbed!.$2;
       final box = _keys[d]?.currentContext?.findRenderObject() as RenderBox?;
       if (box != null && box.hasSize && box.size.height > 0) return Size(box.size.width, box.size.height.clamp(16, 240).toDouble());
     }
@@ -468,6 +485,7 @@ class _PhonePreviewState extends State<PhonePreview> {
             feedback: dragChip(context, compIcon(c.type), c.id),
             childWhenDragging: Opacity(opacity: 0.3, child: child),
             onDragStarted: () {
+              _grab(c);
               Storage.instance.grab(); // vibra ao segurar (como no Pro)
               widget.onDragging?.call(true);
             },

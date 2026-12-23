@@ -8,9 +8,12 @@ import '../services/voice_input.dart';
 /// para qualquer canto e abre uma janelinha para escrever ou falar o pedido.
 /// Tocar no microfone usa o comando de voz; segurar o botão também começa a ouvir.
 class AiFloating extends StatefulWidget {
-  const AiFloating({super.key, required this.child, required this.onRequest, this.onOpenFull});
+  const AiFloating({super.key, required this.child, required this.onRequest, this.onOpenFull, this.hidden = false});
 
   final Widget child;
+
+  /// Uma peça está sendo arrastada: a bolinha some para não tampar onde soltar.
+  final bool hidden;
 
   /// Pedido pronto (escrito ou falado) para a IA do projeto.
   final Future<void> Function(String request) onRequest;
@@ -97,7 +100,7 @@ class _AiFloatingState extends State<AiFloating> {
       final below = pos.dy < area.height / 2;
       return Stack(children: [
         Positioned.fill(child: widget.child),
-        if (_open)
+        if (_open && !widget.hidden)
           Positioned(
             left: left,
             width: panelW,
@@ -172,57 +175,58 @@ class _AiFloatingState extends State<AiFloating> {
           ),
         // a bolinha tem uma área de toque maior que o desenho (fácil de pegar) e, ao soltar,
         // encosta no lado mais perto da tela, como os menus flutuantes
-        AnimatedPositioned(
-          duration: _dragging ? Duration.zero : const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          left: pos.dx - _pad,
-          top: pos.dy - _pad,
-          child: GestureDetector(
-            key: const ValueKey('aiFloatingButton'),
-            behavior: HitTestBehavior.opaque,
-            dragStartBehavior: DragStartBehavior.down,
-            onTap: () => setState(() {
-              _open = !_open;
-              _error = null;
-            }),
-            // segurar: já começa a ouvir e manda o pedido falado direto para a IA
-            onLongPress: _listening ? null : () => _voice(sendNow: true),
-            // usa a posição guardada (não a do último desenho): eventos rápidos chegam antes do próximo quadro
-            onPanStart: (_) => setState(() {
-              _dragging = true;
-              _pos = pos;
-            }),
-            onPanUpdate: (d) => setState(() => _pos = _lastPos = _clamp((_pos ?? pos) + d.delta, area)),
-            onPanEnd: (_) => setState(() {
-              _dragging = false;
-              final cur = _pos ?? pos;
-              final mid = cur.dx + _size / 2;
-              _pos = _lastPos = _clamp(Offset(mid < area.width / 2 ? 4 : area.width - _size - 4, cur.dy), area);
-            }),
-            child: Padding(
-              padding: const EdgeInsets.all(_pad),
-              child: AnimatedScale(
-                scale: _dragging ? 1.12 : 1,
-                duration: const Duration(milliseconds: 120),
-                child: AnimatedOpacity(
-                  opacity: _dragging || _open || _listening ? 1 : 0.85,
-                  duration: const Duration(milliseconds: 150),
-                  child: Material(
-                    elevation: _dragging ? 10 : 6,
-                    shape: const CircleBorder(),
-                    color: _listening ? cs.tertiary : cs.primary,
-                    child: SizedBox(
-                      width: _size,
-                      height: _size,
-                      child: Icon(_listening ? Icons.mic : (_dragging ? Icons.open_with : Icons.auto_awesome),
-                          color: _listening ? cs.onTertiary : cs.onPrimary),
+        if (!widget.hidden)
+          AnimatedPositioned(
+            duration: _dragging ? Duration.zero : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            left: pos.dx - _pad,
+            top: pos.dy - _pad,
+            child: GestureDetector(
+              key: const ValueKey('aiFloatingButton'),
+              behavior: HitTestBehavior.opaque,
+              dragStartBehavior: DragStartBehavior.down,
+              onTap: () => setState(() {
+                _open = !_open;
+                _error = null;
+              }),
+              // segurar: já começa a ouvir e manda o pedido falado direto para a IA
+              onLongPress: _listening ? null : () => _voice(sendNow: true),
+              // usa a posição guardada (não a do último desenho): eventos rápidos chegam antes do próximo quadro
+              onPanStart: (_) => setState(() {
+                _dragging = true;
+                _pos = pos;
+              }),
+              onPanUpdate: (d) => setState(() => _pos = _lastPos = _clamp((_pos ?? pos) + d.delta, area)),
+              onPanEnd: (_) => setState(() {
+                _dragging = false;
+                final cur = _pos ?? pos;
+                final mid = cur.dx + _size / 2;
+                _pos = _lastPos = _clamp(Offset(mid < area.width / 2 ? 4 : area.width - _size - 4, cur.dy), area);
+              }),
+              child: Padding(
+                padding: const EdgeInsets.all(_pad),
+                child: AnimatedScale(
+                  scale: _dragging ? 1.12 : 1,
+                  duration: const Duration(milliseconds: 120),
+                  child: AnimatedOpacity(
+                    opacity: _dragging || _open || _listening ? 1 : 0.85,
+                    duration: const Duration(milliseconds: 150),
+                    child: Material(
+                      elevation: _dragging ? 10 : 6,
+                      shape: const CircleBorder(),
+                      color: _listening ? cs.tertiary : cs.primary,
+                      child: SizedBox(
+                        width: _size,
+                        height: _size,
+                        child: Icon(_listening ? Icons.mic : (_dragging ? Icons.open_with : Icons.auto_awesome),
+                            color: _listening ? cs.onTertiary : cs.onPrimary),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
       ]);
     });
   }
