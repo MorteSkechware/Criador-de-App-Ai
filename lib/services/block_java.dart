@@ -3,6 +3,7 @@ import '../models/blocks.dart';
 import '../models/motion.dart';
 import 'codegen.dart';
 import 'fragment_java.dart';
+import 'java_draft.dart';
 
 class _Bad implements Exception {
   _Bad(this.reason);
@@ -80,6 +81,7 @@ class BlockJava {
     if (comp != null && !s.vars.any((v) => v.kind == comp)) {
       throw _Bad('adicione o componente ${comp.name[0].toUpperCase()}${comp.name.substring(1)} nesta tela (aba Componente)');
     }
+    _complete(b, d);
     var java = d.java;
     if (b.op == 'intentSetScreen' && b.params.length > 1 && (screenOf(p, '${b.params[1]}')?.isFragment ?? false)) {
       // um Fragment não abre por Intent: abre dentro da tela que mostra Fragments
@@ -116,6 +118,15 @@ class BlockJava {
     return _coerce(code, type, want);
   }
 
+  /// Código escrito à mão (código direto ou "Meus blocos") com pedaço faltando não compila: fica de fora, com o aviso.
+  static void _complete(Block b, BlockDef d) {
+    final code = d.category == myBlocksCategory ? d.java : (_written.contains(b.op) && b.params.firstOrNull is String ? b.params.first as String : null);
+    final w = code == null ? null : JavaDraft.problem(code);
+    if (w != null) throw _Bad(w);
+  }
+
+  static const _written = {'addSourceDirectly', 'asdString', 'asdNumber', 'asdBoolean', 'asdView'};
+
   (String, String) _expr(Block b) {
     if (b.op == 'getVar') {
       final v = s.vars.where((v) => v.name == b.spec).firstOrNull;
@@ -139,6 +150,7 @@ class BlockJava {
     final d = b.def;
     if (d == null) throw _Bad('bloco "${b.op}" ainda não é suportado');
     if (!d.isReporter) throw _Bad('"${d.spec}" não é um bloco de valor');
+    _complete(b, d);
     final values = _params(b, d);
     final code = d.java.replaceAllMapped(RegExp(r'\{(\d+)\}'), (m) => values[int.parse(m.group(1)!)]);
     return (code, d.type);
@@ -201,7 +213,7 @@ class BlockJava {
           return args[v.spec]!; // parâmetro do More Block
         }
         // como no Sketchware Pro (Fx.java): qualquer bloco encaixado numa escolha vira o código dele
-        if (const {'addSourceDirectly', 'asdString', 'asdNumber', 'asdBoolean', 'asdView'}.contains(v.op) && v.params.isNotEmpty && v.params.first is String) {
+        if (_written.contains(v.op) && v.params.isNotEmpty && v.params.first is String) {
           final code = (v.params.first as String).trim().replaceAll(RegExp(r';+$'), '');
           if (code.isNotEmpty) return code;
         }

@@ -814,7 +814,8 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
         AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules\n${ApiApps.forPrompt}\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
         AiTask.javaCode => 'Escreva Java 8 para colar numa ação "Código Java" de uma Activity Android '
             '(android.app.Activity, sem AppCompat). Sem imports: use nomes completos fora de android.widget/view/os/content/app. '
-            'Componentes da tela estão no contexto e podem ser usados pelo id. code: só o código; explanation: curto.',
+            'Componentes da tela estão no contexto e podem ser usados pelo id. Código inteiro, sem "..."; variável é só o nome, sem chaves. '
+            'code: só o código; explanation: curto.',
         AiTask.explainError => 'O contexto tem o log de compilação (ECJ/aapt2) e o código gerado. '
             'Explique em português simples o que está errado e como corrigir no editor (qual tela/componente/ação). '
             'summary curto; issues com where, message e fix; fixedCode: se o erro for numa ação Java, o código corrigido; senão "".',
@@ -1052,7 +1053,11 @@ BLOCOS LIGADOS (obrigatório):
 - Lista vazia se confere com "==" entre lengthList(lista) e 0, nunca com isEmpty(listMapToStr(lista)).
 - requestNetwork só funciona completo: startRequestNetwork + evento onResponse (lê a resposta e mostra) + onErrorResponse (avisa).
 - timer, filePicker, camera, login e outros componentes com evento: escreva também o evento que usa o resultado.
-- Dados salvos: quem salva numa chave precisa de quem leia a mesma chave ao abrir a tela.''';
+- Dados salvos: quem salva numa chave precisa de quem leia a mesma chave ao abrir a tela.
+- Todo código Java vai INTEIRO e compila: nunca escreva "..." nem "resto do código" no lugar de código. Variável no Java é só o
+  nome (path), nunca {path}; em "newBlocks" cada campo do texto é {0}, {1}… e nunca o nome dele.
+- Lista (listView, gridView, recycler, viewPager): nunca escreva Adapter em Java. Preencha a lista de mapas e use o bloco
+  …SetCustomViewData + o evento bindItem. Nada de android.support.*: só androidx.''';
 
   static String get _blocksRules => '''
 $_wiringRules

@@ -2,6 +2,7 @@ import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'block_java.dart';
 import 'codegen.dart';
+import 'java_draft.dart';
 
 /// Liga o que a IA deixou solto nos blocos: escolhas vazias ("falta escolher…"), variáveis, listas e
 /// componentes usados mas não criados. Só para o que a IA fez: num projeto importado isso esconderia erros.
@@ -26,8 +27,9 @@ class AiWiring {
       menu == 'list' ? _lists.toList() : [for (final k in VarKind.values) if (k.menu == menu && !_manual.contains(k)) k];
 
   static List<String> complete(AppProject p) {
-    final notes = <String>[];
     p.link();
+    // antes de tudo: o Java arrumado diz quais variáveis existem
+    final notes = JavaDraft.fix(p);
     for (final s in [...p.screens, ...p.customViews]) {
       final events = <_Event>[
         _Event(s, s.onOpen),

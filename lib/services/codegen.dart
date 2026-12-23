@@ -10,6 +10,7 @@ import 'pattern_lock_lite.dart';
 import 'theme_palette.dart';
 import 'firebase_lite.dart';
 import 'gson_lite.dart';
+import 'java_draft.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -274,6 +275,9 @@ class CodeGen {
 
   /// Argumentos de um More Block: nome -> variável Java, e tipos.
   /// Nomes dos parâmetros de um evento de componente (position, charSeq…).
+  /// Argumentos do evento e como cada um se chama no Java gerado (ex.: position → _pos).
+  static Map<String, String> eventJavaArgs(EventType e) => _JavaScreen.argsOf(e);
+
   static Set<String> eventArgs(EventType e) => {for (final n in _JavaScreen.argsOf(e).keys) if (!n.startsWith('@')) n};
 
   static (Map<String, String>, Map<String, String>) funcArgs(ScreenFunc f) => (
@@ -448,6 +452,8 @@ class CodeGen {
     r'SmsManager': ['android.permission.SEND_SMS'],
     r'WakeLock|PowerManager\.(PARTIAL|FULL|SCREEN)_': ['android.permission.WAKE_LOCK'],
     r'startForeground\s*\(': ['android.permission.FOREGROUND_SERVICE'],
+    // Android 11+: sem ela, a lista de apps instalados vem quase vazia
+    r'\.getInstalled(Packages|Applications)\s*\(': ['android.permission.QUERY_ALL_PACKAGES'],
     r'ACTION_BOOT_COMPLETED': ['android.permission.RECEIVE_BOOT_COMPLETED'],
     r'REQUEST_INSTALL_PACKAGES|ACTION_INSTALL_PACKAGE|application/vnd\.android\.package-archive': ['android.permission.REQUEST_INSTALL_PACKAGES'],
   };
@@ -1337,6 +1343,8 @@ class CodeGen {
       if (!RegExp('(class|interface|enum)\\s+$cls\\b').hasMatch(e.value)) {
         out.add('Java ${e.key}: precisa declarar "class $cls" (o nome do arquivo e da classe devem ser iguais).');
       }
+      final w = JavaDraft.problem(e.value);
+      if (w != null) out.add('Java ${e.key}: $w');
     }
     for (final c in p.customBlocks) {
       final w = c.problem;
@@ -1903,6 +1911,8 @@ class _JavaScreen {
         if (a.cond == 'marcado' && !const {CompType.checkbox, CompType.toggle}.contains(comp(a.text)?.type)) {
           return '"${a.text}" não é caixa de seleção/interruptor';
         }
+      case ActionType.java:
+        return JavaDraft.problem(a.code);
       default:
     }
     return null;
