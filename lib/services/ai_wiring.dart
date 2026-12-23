@@ -49,6 +49,7 @@ class AiWiring {
       }
       for (final e in events) {
         _reads(s, e, notes);
+        _closeOnce(e.actions);
       }
     }
     return notes;
@@ -163,6 +164,13 @@ class AiWiring {
     return null;
   }
 
+  /// "Fechar a tela" duas vezes seguidas: a segunda não faz nada.
+  static void _closeOnce(List<AppAction> l) {
+    for (var i = l.length - 1; i > 0; i--) {
+      if (l[i].block?.op == 'finishActivity' && l[i - 1].block?.op == 'finishActivity') l.removeAt(i);
+    }
+  }
+
   /// "=var:x" sem a variável x: argumento do evento, texto de um campo ou variável nova.
   static void _reads(AppScreen s, _Event e, List<String> notes) {
     for (final b in e.blocks) {
@@ -190,7 +198,7 @@ class AiWiring {
 
 /// Os blocos de um evento, na ordem em que aparecem (com os encaixados).
 class _Event {
-  _Event(this.scope, List<AppAction> actions, {this.args = const {}, this.owner = ''}) {
+  _Event(this.scope, this.actions, {this.args = const {}, this.owner = ''}) {
     void walk(Block b) {
       blocks.add(b);
       for (final x in b.params) {
@@ -214,6 +222,7 @@ class _Event {
 
   /// Tela onde o evento roda (no "ao montar o item", com os widgets da Custom View).
   final AppScreen scope;
+  final List<AppAction> actions;
   final Set<String> args;
 
   /// Id do componente dono do evento ('' = evento da tela, de variável ou More Block).

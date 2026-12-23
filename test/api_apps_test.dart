@@ -73,6 +73,38 @@ void _dump(AppProject p, String name) {
 }
 
 void main() {
+  test('tela de detalhe da IA: ícone, descrição e o botão "Instalar" abrem o item de verdade', () {
+    final app = _app([
+      _screen('main', [_c('campo', 'input'), _c('btn', 'button', text: 'Buscar'), _c('apps', 'recycler', itemLayout: 'item_app')]),
+      _screen('detail', [
+        _c('btn_voltar', 'button', text: 'Voltar'),
+        _c('app_icon', 'circleImage'),
+        _c('app_title_text', 'text'),
+        _c('app_desc_text', 'text'),
+        _c('btn_install', 'materialButton', text: 'Instalar'),
+      ], logic: [
+        {'target': 'btn_voltar', 'event': 'click', 'blocks': [for (var i = 0; i < 2; i++) {'op': 'finishActivity', 'args': []}]},
+        {'target': 'btn_install', 'event': 'click', 'blocks': [{'op': 'doToast', 'args': ['Instalando…']}]},
+      ]),
+    ], [
+      {'screen': 'main', 'api': 'apps', 'input': 'campo', 'button': 'btn', 'list': 'apps', 'first': 'games', 'detail': 'detail', 'url': '', 'listPath': '',
+        'fields': [{'target': 'app_title_text', 'value': 'titulo'}, {'target': 'app_desc_text', 'value': 'subtitulo'}]},
+    ], views: [
+      {'name': 'item_app', 'components': [_c('card', 'card', children: [_c('icone', 'image'), _c('app_title_text', 'text'), _c('app_desc_text', 'text')])]},
+    ]);
+    final p = AiService.projectFrom(app);
+    expect(CodeGen.problems(p), isEmpty);
+    final d = p.screen('detail')!;
+    final java = CodeGen.activity(p, d);
+    expect(java, contains(RegExp(r'app_icon.*"capa"')));
+    expect(java, contains(RegExp(r'app_desc_text\.setText\(.*"detalhe"')));
+    expect(java, contains('Intent.ACTION_VIEW'));
+    expect(java, isNot(contains('Instalando')));
+    expect(d.all.firstWhere((c) => c.id == 'btn_voltar').events[EventType.click], hasLength(1));
+    expect(CodeGen.activity(p, p.screen('main')!), contains(RegExp(r'app_desc_text\S*setText\(.*"subtitulo"')));
+    _dump(p, 'instalar');
+  });
+
   test('Assistente: põe a busca num app que já existe, uma vez só, e respeita as permissões', () {
     final p = AppProject(id: 'x', name: 'Livros', packageName: 'com.teste.livros');
     p.screens.first.components.addAll([
