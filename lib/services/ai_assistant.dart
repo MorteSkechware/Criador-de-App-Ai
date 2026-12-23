@@ -9,6 +9,7 @@ import 'ai_blocks.dart';
 import 'ai_blueprint.dart';
 import 'ai_service.dart';
 import 'ai_wiring.dart';
+import 'api_apps.dart';
 import 'codegen.dart';
 import 'local_materials.dart';
 import 'sample_images.dart';
@@ -175,6 +176,7 @@ class AiAssistant {
       final next = parse(
         {
           ...r,
+          'apis': const [], // já ligadas na primeira resposta
           'summary': '${first['summary'] ?? ''}',
           'diagnosis': first['diagnosis'],
           'changes': [...(first['changes'] as List? ?? const []), ...(r['changes'] as List? ?? const [])],
@@ -280,7 +282,7 @@ class AiAssistant {
   }) async {
     var merged = base ?? p.toJson();
     final skipped = <String>[];
-    final agg = <String, dynamic>{'summary': <String>[], 'diagnosis': [], 'changes': [], 'images': [], 'materials': []};
+    final agg = <String, dynamic>{'summary': <String>[], 'diagnosis': [], 'changes': [], 'images': [], 'materials': [], 'apis': []};
     AiException? last;
     var ok = 0;
     for (var i = 0; i < groups.length; i++) {
@@ -302,7 +304,7 @@ class AiAssistant {
         ok++;
         final s = '${r['summary'] ?? ''}'.trim();
         if (s.isNotEmpty) (agg['summary'] as List).add(s);
-        for (final k in ['diagnosis', 'changes', 'images', 'materials']) {
+        for (final k in ['diagnosis', 'changes', 'images', 'materials', 'apis']) {
           (agg[k] as List).addAll(r[k] as List? ?? const []);
         }
       } on AiException catch (e) {
@@ -411,6 +413,15 @@ class AiAssistant {
     for (final s in q.screens) {
       _fixIds(s);
     }
+    // busca em API que o pedido precisa: a IA escolhe qual, o Criador monta os blocos
+    final apiNotes = <String>[];
+    if ((r['apis'] as List? ?? const []).isNotEmpty) {
+      if (perm.layout && perm.logic && perm.newBlocks) {
+        ApiApps.connect(q, r['apis'], apiNotes, known: p);
+      } else {
+        blocked.add('Busca em API não foi criada: precisa de "Componentes", "Ações" e "Criar blocos novos" ligados.');
+      }
+    }
     // telas que os botões abrem e variáveis Intent que faltaram
     final added = perm.screens ? AiAppBuilder.complete(q, reportIdle: false, known: p) : const <String>[];
     // conserta enganos comuns nos blocos (e a IA aprende com eles)
@@ -430,7 +441,7 @@ class AiAssistant {
       summary: '${r['summary'] ?? ''}'.trim(),
       changes: [...before, ...(r['changes'] as List? ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty), ...added, ...repaired],
       project: q,
-      diff: [...diff(p, q), if (picsAdded) 'Imagens de exemplo: ${pics.map((x) => x.name).join(', ')}'],
+      diff: [...apiNotes, ...diff(p, q), if (picsAdded) 'Imagens de exemplo: ${pics.map((x) => x.name).join(', ')}'],
       problems: problems,
       blocked: blocked,
     );

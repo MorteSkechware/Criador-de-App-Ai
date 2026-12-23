@@ -4,7 +4,9 @@ import '../models/app_project.dart';
 import '../screens/ai_settings_screen.dart';
 import '../services/ai_app_builder.dart';
 import '../services/ai_memory.dart';
+import '../screens/ai_create_screen.dart' show ApiKeyField;
 import '../services/ai_assistant.dart';
+import '../services/api_apps.dart';
 import '../services/ai_service.dart';
 import '../services/apk_builder.dart';
 import '../services/codegen.dart';
@@ -458,6 +460,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
           title: const Text('O que a IA disse que fez', style: TextStyle(fontSize: 14)),
           children: [for (final c in r.changes) ListTile(dense: true, title: Text(c))],
         ),
+      for (final k in ApiApps.keysOf(r.project)) ApiKeyField(key: ValueKey('apiKey:${k.name}'), slot: k),
       const SizedBox(height: 12),
       Wrap(
         spacing: 8,

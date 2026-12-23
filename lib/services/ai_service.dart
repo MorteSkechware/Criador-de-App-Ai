@@ -816,7 +816,10 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
             'Monte os blocos (em ordem) que fazem o pedido no evento indicado no contexto. Prefira os blocos existentes; '
             'se faltar algum, crie em newBlocks (mesmas regras de bloco novo) e use pelo name. '
             'Variáveis/componentes não visuais que precisar e não existirem: crie em newVars. summary: o que os blocos fazem.',
-        AiTask.assistant => '$_assistantRules\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
+        AiTask.assistant => '$_assistantRules\n${ApiApps.forPrompt}\n'
+            'No Assistente: apis só quando o pedido precisa buscar dados na internet; senão []. Vale para telas que já existem (use os '
+            'ids delas em input, button e list) e para telas novas de "parts". Tela que já tem a busca ligada (variável api_… e More '
+            'Block buscar_…) não entra em apis: mude os blocos dela em "parts".\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
         AiTask.translate => 'Traduza cada texto para o idioma pedido, natural e curto como num app de celular. '
             'Mantenha iguais: {marcações}, %s, %d, números, emojis, nomes próprios e quebras \\n. '
             'Responda os textos no idioma pedido (não em português, a menos que seja o pedido). '
@@ -1062,6 +1065,20 @@ $_newBlockRules''';
   static const _n = {'type': 'number'};
   static const _b = {'type': 'boolean'};
 
+  /// Buscas em APIs que a IA pede e o Criador monta (ApiApps.connect).
+  static Map<String, dynamic> _apis() => _arr(_obj({
+        'screen': _s,
+        'api': {'type': 'string', 'enum': [for (final e in ApiApps.catalog) e.id, 'outra']},
+        'input': _s,
+        'button': _s,
+        'list': _s,
+        'first': _s,
+        'detail': _s,
+        'fields': _arr(_obj({'target': _s, 'value': _s})),
+        'url': _s,
+        'listPath': _s,
+      }));
+
   static Map<String, dynamic> _action({required bool withBranches}) => _obj({
         'type': {'type': 'string', 'enum': ActionType.values.where((t) => t != ActionType.block).map((t) => t.name).toList()},
         'target': _s,
@@ -1175,18 +1192,7 @@ $_newBlockRules''';
             'permissions': _arr(_s),
             'manifestApp': _s,
             'useAndroidx': _b,
-            'apis': _arr(_obj({
-              'screen': _s,
-              'api': {'type': 'string', 'enum': [for (final e in ApiApps.catalog) e.id, 'outra']},
-              'input': _s,
-              'button': _s,
-              'list': _s,
-              'first': _s,
-              'detail': _s,
-              'fields': _arr(_obj({'target': _s, 'value': _s})),
-              'url': _s,
-              'listPath': _s,
-            })),
+            'apis': _apis(),
             'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
           }),
         AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
@@ -1208,6 +1214,7 @@ $_newBlockRules''';
             'changes': _arr(_s),
             'parts': _arr(_obj({'name': _s, 'json': _s})),
             'projectJson': _s,
+            'apis': _apis(),
             'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
             'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),
           }),

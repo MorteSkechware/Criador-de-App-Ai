@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:criador_apps_ia/models/app_project.dart';
 import 'package:criador_apps_ia/models/blocks.dart';
 import 'package:criador_apps_ia/screens/ai_create_screen.dart';
+import 'package:criador_apps_ia/services/ai_assistant.dart';
 import 'package:criador_apps_ia/services/ai_project_check.dart';
 import 'package:criador_apps_ia/services/ai_service.dart';
 import 'package:criador_apps_ia/services/api_apps.dart';
@@ -72,6 +73,37 @@ void _dump(AppProject p, String name) {
 }
 
 void main() {
+  test('Assistente: põe a busca num app que já existe, uma vez só, e respeita as permissões', () {
+    final p = AppProject(id: 'x', name: 'Livros', packageName: 'com.teste.livros');
+    p.screens.first.components.addAll([
+      AppComponent(id: 'campo', type: CompType.input),
+      AppComponent(id: 'btn', type: CompType.button, text: 'Buscar'),
+      AppComponent(id: 'lista', type: CompType.recycler),
+    ]);
+    final answer = {
+      'summary': 'Busca de livros.',
+      'projectJson': '{}',
+      'apis': [
+        {'screen': 'main', 'api': 'livros', 'input': 'campo', 'button': 'btn', 'list': 'lista', 'first': '', 'detail': '', 'fields': [], 'url': '', 'listPath': ''},
+      ],
+    };
+    final r = AiAssistant.parse(answer, p, AiPermissions());
+    expect(r.problems, isEmpty);
+    expect(r.diff.first, contains('ligado à API'));
+    expect(p.screens.first.funcs, isEmpty, reason: 'nada muda no projeto antes de aplicar');
+    final java = CodeGen.activity(r.project, r.project.screens.first);
+    expect(java, contains('_buscar_livros('));
+    _dump(r.project, 'assistente');
+
+    final again = AiAssistant.parse(answer, r.project, AiPermissions());
+    expect(again.project.screens.first.funcs, hasLength(1));
+    expect(again.diff.single, contains('já estava ligada'));
+
+    final no = AiAssistant.parse(answer, p, AiPermissions()..newBlocks = false);
+    expect(no.project.screens.first.funcs, isEmpty);
+    expect(no.blocked.single, contains('Busca em API'));
+  });
+
   test('app de filmes: lista, busca, detalhe e chave ligados pela API', () {
     final notes = <String>[];
     final p = AiService.projectFrom(_filmes(), notes: notes);

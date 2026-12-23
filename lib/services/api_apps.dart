@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
@@ -288,11 +290,13 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
   static String _hideUrlKey(String url) => url.replaceAllMapped(
       RegExp(r'([?&](?:api_?key|key|token|access_token|appid|apikey)=)([^&{]+)', caseSensitive: false), (m) => '${m[1]}{key}');
 
-  /// Liga ao projeto as APIs que a IA pediu ("apis" da resposta).
-  static void connect(AppProject p, Object? raw, List<String> notes) {
+  /// Liga ao projeto as APIs que a IA pediu ("apis" da resposta). [known]: o projeto antes do pedido, no Assistente.
+  static void connect(AppProject p, Object? raw, List<String> notes, {AppProject? known}) {
+    final seen = <String>{}; // projeto em partes: duas respostas podem pedir a mesma busca
     for (final m in (raw as List? ?? const []).whereType<Map>()) {
+      if (known != null && !seen.add(jsonEncode(m))) continue;
       final api = byId('${m['api'] ?? ''}') ?? _custom(m, notes);
-      if (api != null) _connect(p, api, m, notes);
+      if (api != null) _connect(p, api, m, notes, known);
     }
   }
 
@@ -320,8 +324,16 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
     return ApiEntry(id, uri.host, '', url, '${m['listPath'] ?? ''}'.trim(), fields);
   }
 
-  static void _connect(AppProject p, ApiEntry api, Map m, List<String> notes) {
+  static void _connect(AppProject p, ApiEntry api, Map m, List<String> notes, AppProject? known) {
     final s = p.screen(AiAppBuilder.screenNameOf('${m['screen'] ?? ''}')) ?? p.screen('main') ?? p.screens.first;
+
+    // projeto que já existe: a mesma busca não entra duas vezes na mesma lista
+    final had = known?.screen(s.name)?.vars.where((v) => v.kind == VarKind.requestNetwork && RegExp('^api_${api.id}\\d*\$').hasMatch(v.name)) ?? const <ScreenVar>[];
+    final target = _id('${m['list'] ?? ''}');
+    if (had.any((v) => target.isEmpty || jsonEncode(v.toJson()).contains('"$target"'))) {
+      notes.add('${s.name}: a busca na API ${api.name} já estava ligada; ficou como estava.');
+      return;
+    }
 
     // lista: a que a IA indicou ou uma nova no fim da tela
     var list = s.all.where((c) => c.id == _id('${m['list'] ?? ''}') && !c.isIncluded && _dataOps.containsKey(c.type)).firstOrNull;
