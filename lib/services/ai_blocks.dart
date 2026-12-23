@@ -136,6 +136,54 @@ class AiBlocks {
     }
   }
 
+  /// Blocos no JSON do projeto ({"op", "p", "s1", "s2"}) escritos pela IA. Ela mistura este formato com o outro
+  /// ("args", "inside", "otherwise" e valores "=op(...)"); lidos assim, os campos ficavam vazios ("falta escolher…").
+  /// Devolve uma cópia com tudo no formato do projeto.
+  static Object? fixJson(Object? x, {bool inParams = false}) {
+    if (x is List) {
+      return [
+        for (final e in x)
+          // bloco solto numa lista de ações: falta a "embalagem" {"type": "block"}
+          if (!inParams && e is Map && e['op'] is String && e['type'] != 'block')
+            {'type': 'block', 'block': fixJson(e)}
+          else
+            fixJson(e, inParams: inParams),
+      ];
+    }
+    if (x is! Map) return x;
+    final m = <String, dynamic>{for (final e in x.entries) '${e.key}': e.value};
+    if (m['op'] is! String || (m['type'] == 'block' && m['block'] is Map)) return {for (final e in m.entries) e.key: fixJson(e.value)};
+    if (m['type'] == 'block') m.remove('type');
+    void alias(String to, List<String> from) {
+      for (final k in from) {
+        final v = m.remove(k);
+        if (v is List && (m[to] as List? ?? const []).isEmpty) m[to] = v;
+      }
+    }
+
+    alias('p', const ['args', 'params']);
+    alias('s1', const ['inside', 'then']);
+    alias('s2', const ['otherwise', 'else']);
+    final toks = findBlockDef(m['op'] as String)?.params ?? const <String>[];
+    final ps = m['p'] as List?;
+    return {
+      ...m,
+      if (ps != null) 'p': [for (var i = 0; i < ps.length; i++) _fixParam(ps[i], i < toks.length ? toks[i] : 's')],
+      if (m['s1'] is List) 's1': fixJson(m['s1']),
+      if (m['s2'] is List) 's2': fixJson(m['s2']),
+    };
+  }
+
+  static final _encoded = RegExp(r'^=\s*(var:|arg:|[^\s(]+\()');
+
+  static Object? _fixParam(Object? v, String tok) {
+    if (v is Map) return fixJson(v, inParams: true);
+    if (v is! String || !_encoded.hasMatch(v.trim())) return v;
+    final bad = <String>[];
+    final out = value(v, tok, bad);
+    return bad.isEmpty && out is Block ? out.toJson() : v; // não era bloco: fica o texto
+  }
+
   /// Blocos (formato da IA: op/args/inside/otherwise) -> ações da tela [s].
   static List<AppAction> statements(Object? raw, AppScreen s, List<String> issues) {
     final out = <AppAction>[];
@@ -286,7 +334,10 @@ class _Parser {
       i++;
     }
     final raw = src.substring(start, i);
-    return raw.trim().startsWith('=') ? raw.trim() : raw.trim();
+    final t = raw.trim();
+    // a IA esquece o "=" do bloco de dentro: isEmpty(listMapToStr(x)) compararia com o texto "listMapToStr(x)"
+    final inner = RegExp(r'^([A-Za-z_]\w*)\(.*\)$').firstMatch(t)?.group(1);
+    return inner != null && (findBlockDef(inner)?.isReporter ?? false) ? '=$t' : t;
   }
 
   String _quoted() {

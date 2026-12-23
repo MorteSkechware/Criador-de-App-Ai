@@ -108,7 +108,8 @@ class LibraryCatalog {
       'youtube',
       'YouTube Player',
       'Tocar vídeos do YouTube dentro do app (YoutubePlayer do Pro).',
-      ['com.pierfrancescosoffritti.androidyoutubeplayer:core:12.1.1'],
+      // a 13 identifica o app para o YouTube; nas anteriores o vídeo abre com "Erro 153"
+      ['com.pierfrancescosoffritti.androidyoutubeplayer:core:13.1.0'],
       perms: _net,
     ),
     LibraryModule(
@@ -158,6 +159,8 @@ class GradleExport {
       final k = e.key;
       if (k == 'AndroidManifest.xml') {
         out['app/src/main/AndroidManifest.xml'] = manifest(e.value as String, mods);
+      } else if (k.startsWith('src/com/google/gson/') && mods.any((m) => m.deps.any((d) => d.contains('gson')))) {
+        continue; // a biblioteca de verdade foi marcada: a versão simplificada daria classe repetida
       } else if (k.startsWith('src/')) {
         out['app/src/main/java/${k.substring(4)}'] = e.value;
       } else {
@@ -404,12 +407,23 @@ class CloudBuildException implements Exception {
 
 /// Cliente da API do GitHub para a compilação na nuvem (usa o token do usuário).
 class CloudBuild {
-  CloudBuild({required this.token, required this.repo, http.Client? client}) : _c = client ?? http.Client();
+  CloudBuild({required this.token, required String repo, http.Client? client}) : repo = cleanRepo(repo), _c = client ?? http.Client();
 
   final String token;
 
-  /// dono/repositorio
-  final String repo;
+  /// dono/repositorio. Só com o nome do repositório, [verify] completa com o dono do token.
+  String repo;
+
+  /// Aceita também o link copiado do navegador e espaços que o teclado põe no fim.
+  static String cleanRepo(String v) => v
+      .trim()
+      .replaceFirst(RegExp(r'^(https?://)?(www\.)?github\.com/', caseSensitive: false), '')
+      .replaceFirst(RegExp(r'(\.git)?/*$'), '')
+      .split('/')
+      .take(2)
+      .join('/');
+
+  static final _name = RegExp(r'^[A-Za-z0-9_.-]+$');
   final http.Client _c;
 
   static final repoPattern = RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$');
@@ -422,12 +436,12 @@ class CloudBuild {
   };
 
   void _validate() {
-    if (!repoPattern.hasMatch(repo.trim())) throw CloudBuildException('Use o formato usuario/repositorio (ex.: meuuser/meu-app).');
+    if (!repoPattern.hasMatch(repo) && !_name.hasMatch(repo)) throw CloudBuildException('Use o formato usuario/repositorio (ex.: meuuser/meu-app).');
     if (token.trim().isEmpty) throw CloudBuildException('Cole o seu token do GitHub.');
   }
 
   Future<dynamic> _req(String method, String path, {Object? body, Set<int> okAlso = const {}}) async {
-    final uri = Uri.parse(path.startsWith('http') ? path : '$api/repos/${repo.trim()}$path');
+    final uri = Uri.parse(path.startsWith('http') ? path : '$api/repos/$repo$path');
     final Future<http.Response> f = switch (method) {
       'GET' => _c.get(uri, headers: _h),
       'POST' => _c.post(uri, headers: _h, body: jsonEncode(body)),
@@ -441,7 +455,7 @@ class CloudBuild {
     throw CloudBuildException(_explain(r.statusCode, r.body));
   }
 
-  static String _explain(int code, String body) {
+  String _explain(int code, String body) {
     var msg = '';
     try {
       msg = '${(jsonDecode(body) as Map)['message'] ?? ''}';
@@ -450,7 +464,7 @@ class CloudBuild {
       401 => 'Token do GitHub inválido ou vencido.',
       403 when msg.toLowerCase().contains('workflow') =>
         'O token não pode mexer em workflows. Marque "workflow" (token clássico) ou "Workflows: Read and write".',
-      403 || 404 => 'Sem acesso ao repositório. Confira o nome e as permissões do token (Contents, Actions e Workflows).',
+      403 || 404 => 'Sem acesso ao repositório $repo. Confira se ele existe no GitHub com esse nome se o token tem as permissões Contents, Actions e Workflows.',
       409 => 'O repositório está vazio. Crie um README nele pelo site e tente de novo.',
       422 => 'O GitHub recusou: $msg',
       _ => 'GitHub respondeu $code${msg.isEmpty ? '' : ': $msg'}',
@@ -460,6 +474,10 @@ class CloudBuild {
   /// Confere o acesso e devolve o branch padrão.
   Future<String> verify() async {
     _validate();
+    if (!repo.contains('/')) {
+      final me = await _req('GET', '$api/user') as Map;
+      repo = '${me['login']}/$repo';
+    }
     final j = await _req('GET', '') as Map;
     return '${j['default_branch'] ?? 'main'}';
   }
@@ -473,11 +491,16 @@ class CloudBuild {
   }) async {
     _validate();
     final base = await verify();
-    final ref = await _req('GET', '/git/ref/heads/${GradleExport.branch}', okAlso: {404}) as Map?;
+    final ref = await _req('GET', '/git/ref/heads/${GradleExport.branch}', okAlso: {404, 409}) as Map?;
     String? parent = (ref?['object'] as Map?)?['sha'] as String?;
     if (parent == null) {
       final b = await _req('GET', '/git/ref/heads/$base', okAlso: {404, 409}) as Map?;
       parent = (b?['object'] as Map?)?['sha'] as String?;
+      // repositório recém-criado, sem nada: o GitHub só aceita o envio depois do primeiro arquivo
+      parent ??= ((await _req('PUT', '/contents/README.md', body: {
+        'message': 'Primeiro arquivo',
+        'content': base64Encode(utf8.encode('Compilações do Criador de Apps IA Prime.\n')),
+      }) as Map)['commit'] as Map)['sha'] as String?;
       if (parent == null) throw CloudBuildException(_explain(409, ''));
     }
     final tree = <Map<String, Object>>[];

@@ -151,8 +151,10 @@ class SketchwareExport {
     }
 
     final ownOps = {for (final s in p.screens) for (final a in CodeGen.actionsOf(s)) if (MotionJava.blockOps.contains(a.block?.op)) a.block!.op};
+    final all = jsonEncode([for (final s in [...p.screens, ...p.customViews]) s.toJson()]);
+    ownOps.addAll(youtubeOwnOps.where((o) => all.contains('"op":"$o"')));
     final custom = [
-      // blocos de animação do Criador: o Pro recebe com o mesmo nome e código
+      // blocos de animação e do YouTube que são do Criador: o Pro recebe com o mesmo nome e código
       for (final d in ownOps.map((o) => blockDefByOp[o]!))
         {
           'code': toFormat(CustomBlock(name: d.op, spec: d.spec, type: d.type, java: d.java)),

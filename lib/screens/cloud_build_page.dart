@@ -136,12 +136,18 @@ class _CloudBuildPageState extends State<CloudBuildPage> {
       _report = null;
     });
     try {
-      final sha = await _client.push(
+      final client = _client;
+      final sha = await client.push(
         files,
         message: 'Criador: ${p.name} v${p.versionName} (${p.versionCode})',
         onProgress: (v) => mounted ? setState(() => _progress = v) : null,
       );
       if (!mounted) return;
+      if (_repo.text.trim() != client.repo) {
+        _repo.text = client.repo; // com o dono completo: a consulta da compilação usa este campo
+        await Storage.instance.setSetting('cloudRepo', client.repo);
+        if (!mounted) return;
+      }
       setState(() {
         _sha = sha;
         _progress = null;

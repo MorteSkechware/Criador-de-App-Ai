@@ -1,6 +1,11 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
+import 'ai_wiring.dart';
 
 /// Uma API de busca que o Criador sabe ligar num app: endereço, onde está a lista na resposta
 /// e de onde vem cada campo (`{caminho.no.json}`).
@@ -147,6 +152,7 @@ APP LIGADO À INTERNET ("apis"):
   {key} no lugar da chave, listPath = caminho da lista no JSON ("" = resposta inteira) e fields com {caminho}. Só GET.
   Em API da lista deixe url e listPath "".
 - NUNCA escreva uma chave de API: use {key}. O Criador pede a chave ao criador e mostra onde pegar.
+- API "videos" + componente youtube na tela detail: o Criador já toca o vídeo do item tocado. Não ponha blocos de tocar nela.
 - No summary diga qual API usou, se precisa de chave e o aviso dela, se houver.
 APIs prontas (id | para quê | chave | aviso):
 ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa de chave grátis' : 'sem chave'}${e.note.isEmpty ? '' : ' | ${e.note}'}').join('\n')}''';
@@ -288,11 +294,13 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
   static String _hideUrlKey(String url) => url.replaceAllMapped(
       RegExp(r'([?&](?:api_?key|key|token|access_token|appid|apikey)=)([^&{]+)', caseSensitive: false), (m) => '${m[1]}{key}');
 
-  /// Liga ao projeto as APIs que a IA pediu ("apis" da resposta).
-  static void connect(AppProject p, Object? raw, List<String> notes) {
+  /// Liga ao projeto as APIs que a IA pediu ("apis" da resposta). [known]: o projeto antes do pedido, no Assistente.
+  static void connect(AppProject p, Object? raw, List<String> notes, {AppProject? known}) {
+    final seen = <String>{}; // projeto em partes: duas respostas podem pedir a mesma busca
     for (final m in (raw as List? ?? const []).whereType<Map>()) {
+      if (known != null && !seen.add(jsonEncode(m))) continue;
       final api = byId('${m['api'] ?? ''}') ?? _custom(m, notes);
-      if (api != null) _connect(p, api, m, notes);
+      if (api != null) _connect(p, api, m, notes, known);
     }
   }
 
@@ -320,8 +328,16 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
     return ApiEntry(id, uri.host, '', url, '${m['listPath'] ?? ''}'.trim(), fields);
   }
 
-  static void _connect(AppProject p, ApiEntry api, Map m, List<String> notes) {
+  static void _connect(AppProject p, ApiEntry api, Map m, List<String> notes, AppProject? known) {
     final s = p.screen(AiAppBuilder.screenNameOf('${m['screen'] ?? ''}')) ?? p.screen('main') ?? p.screens.first;
+
+    // projeto que já existe: a mesma busca não entra duas vezes na mesma lista
+    final had = known?.screen(s.name)?.vars.where((v) => v.kind == VarKind.requestNetwork && RegExp('^api_${api.id}\\d*\$').hasMatch(v.name)) ?? const <ScreenVar>[];
+    final target = _id('${m['list'] ?? ''}');
+    if (had.any((v) => target.isEmpty || jsonEncode(v.toJson()).contains('"$target"'))) {
+      notes.add('${s.name}: a busca na API ${api.name} já estava ligada; ficou como estava.');
+      return;
+    }
 
     // lista: a que a IA indicou ou uma nova no fim da tela
     var list = s.all.where((c) => c.id == _id('${m['list'] ?? ''}') && !c.isIncluded && _dataOps.containsKey(c.type)).firstOrNull;
@@ -452,8 +468,7 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
       final it = s.vars.where((v) => v.kind == VarKind.intent).firstOrNull?.name ?? add(VarKind.intent, 'intent');
       if (detailName.isNotEmpty) {
         final d = p.screen(detailName) ?? _detailScreen(p, detailName, fields);
-        final fill = _fill(d, wanted, fields, (f) => _val('intentGetString', [f]));
-        d.onOpen.addAll(fill);
+        connectDetail(p, d, wanted, fields);
         tap.addAll([
           for (final f in fields.keys) _do('intentPutExtra', [it, f, cell(f)]),
           _do('intentSetScreen', [it, d.name]),
@@ -461,14 +476,7 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
         ]);
       } else {
         // variável própria: o Intent que abre telas não pode ficar com a ação "ver link"
-        final web = add(VarKind.intent, 'abrir_link');
-        tap.add(_do('ifElse', [_val('stringEquals', [cell('link'), ''])], then: [
-          _do('doToast', ['Este item não tem link.']),
-        ], other: [
-          _do('intentSetAction', [web, 'ACTION_VIEW']),
-          _do('intentSetData', [web, cell('link')]),
-          _do('startActivity', [web]),
-        ]));
+        tap.add(_openLink(add(VarKind.intent, 'abrir_link'), () => cell('link')));
       }
       final root = item.components.first;
       bind.add(_do('viewOnClick', [root.id], then: tap));
@@ -488,6 +496,47 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
     }
 
     notes.add('${s.name}: ligado à API ${api.name}${key == null ? ' (sem chave)' : ' (precisa de uma chave grátis)'}.${api.note.isEmpty ? '' : ' ${api.note}'}');
+  }
+
+  static AppAction _openLink(String intent, Block Function() link) => _do('ifElse', [_val('stringEquals', [link(), ''])], then: [
+        _do('doToast', ['Este item não tem link.']),
+      ], other: [
+        _do('intentSetAction', [intent, 'ACTION_VIEW']),
+        _do('intentSetData', [intent, link()]),
+        _do('startActivity', [intent]),
+      ]);
+
+  static final _aboutId = RegExp(r'desc|sinopse|sobre|resumo|detalhe|about');
+  static final _linkButton = RegExp(r'\b(instalar|install|baixar|download|abrir|open|assistir|watch|ouvir|play|comprar|buy|site|link|saiba mais|ver (no|na|mais))\b');
+
+  /// Tela de detalhe: mostra os campos que a lista mandou e liga o botão principal ("Instalar", "Assistir"…) ao link do item.
+  @visibleForTesting
+  static void connectDetail(AppProject p, AppScreen d, Map<String, String> wanted, Map<String, String> fields) {
+    final here = {
+      for (final e in wanted.entries)
+        // na lista cabe só o subtítulo; aqui o texto de descrição mostra a descrição inteira
+        e.key: e.value == 'subtitulo' && fields.containsKey('detalhe') && _aboutId.hasMatch(e.key) ? 'detalhe' : e.value,
+    };
+    d.onOpen.addAll(_fill(d, here, fields, (f) => _val('intentGetString', [f])));
+    if (!fields.containsKey('link')) return;
+    // player do YouTube: toca o vídeo do item tocado (o link traz o id)
+    final yt = '${fields['link']}'.contains('youtu') ? d.all.where((c) => c.type == CompType.youtube && !c.isIncluded).firstOrNull : null;
+    if (yt != null) {
+      yt.text = '';
+      d.onOpen
+        ..removeWhere((a) => AiWiring.playOps.contains(a.block?.op) && '${a.block!.params.firstOrNull}' == yt.id)
+        ..add(_do('YTPVSetListenerAutoplay', [yt.id, _val('intentGetString', ['link'])]));
+    }
+    for (final c in d.all.where((c) => !c.isIncluded && const {CompType.button, CompType.materialButton}.contains(c.type))) {
+      final now = c.events[EventType.click] ?? const <AppAction>[];
+      // só se a IA deixou vazio ou com uma mensagem de faz de conta ("Instalando…")
+      if (!now.every((a) => a.type == ActionType.toast || a.block?.op == 'doToast')) continue;
+      if (!_linkButton.hasMatch('${c.text} ${c.id.replaceAll('_', ' ')}'.toLowerCase())) continue;
+      final web = _free(p, d, 'abrir_link');
+      d.vars.add(ScreenVar(kind: VarKind.intent, name: web));
+      c.events[EventType.click] = [_openLink(web, () => _val('intentGetString', ['link']))];
+      return;
+    }
   }
 
   /// Blocos que põem os campos nos widgets de [v]: primeiro o que a IA indicou, depois pelo nome do id
@@ -518,7 +567,12 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
       final c = comps.where((c) => !done.contains(c.id) && fits(c, e.key) && e.value.any((w) => c.id == w || c.id.startsWith('${w}_') || c.id.endsWith('_$w'))).firstOrNull;
       if (c != null) put(c, e.key);
     }
-    if (out.isEmpty) {
+    // a capa não achou a imagem pelo nome (ex.: "app_icon"): vai na primeira que está vazia
+    if (fields.containsKey('capa') && !used.contains('capa')) {
+      final c = comps.where((c) => _pics.contains(c.type) && !done.contains(c.id) && c.text.isEmpty).firstOrNull;
+      if (c != null) put(c, 'capa');
+    }
+    if (out.where((a) => a.block!.op == 'setText').isEmpty) {
       for (final f in alike.keys.where(fields.containsKey)) {
         final c = comps.where((c) => !done.contains(c.id) && fits(c, f)).firstOrNull;
         if (c != null) put(c, f);

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:criador_apps_ia/models/app_project.dart';
 import 'package:criador_apps_ia/models/blocks.dart';
 import 'package:criador_apps_ia/screens/ai_create_screen.dart';
+import 'package:criador_apps_ia/services/ai_assistant.dart';
 import 'package:criador_apps_ia/services/ai_project_check.dart';
 import 'package:criador_apps_ia/services/ai_service.dart';
 import 'package:criador_apps_ia/services/api_apps.dart';
@@ -72,6 +73,69 @@ void _dump(AppProject p, String name) {
 }
 
 void main() {
+  test('tela de detalhe da IA: ícone, descrição e o botão "Instalar" abrem o item de verdade', () {
+    final app = _app([
+      _screen('main', [_c('campo', 'input'), _c('btn', 'button', text: 'Buscar'), _c('apps', 'recycler', itemLayout: 'item_app')]),
+      _screen('detail', [
+        _c('btn_voltar', 'button', text: 'Voltar'),
+        _c('app_icon', 'circleImage'),
+        _c('app_title_text', 'text'),
+        _c('app_desc_text', 'text'),
+        _c('btn_install', 'materialButton', text: 'Instalar'),
+      ], logic: [
+        {'target': 'btn_voltar', 'event': 'click', 'blocks': [for (var i = 0; i < 2; i++) {'op': 'finishActivity', 'args': []}]},
+        {'target': 'btn_install', 'event': 'click', 'blocks': [{'op': 'doToast', 'args': ['Instalando…']}]},
+      ]),
+    ], [
+      {'screen': 'main', 'api': 'apps', 'input': 'campo', 'button': 'btn', 'list': 'apps', 'first': 'games', 'detail': 'detail', 'url': '', 'listPath': '',
+        'fields': [{'target': 'app_title_text', 'value': 'titulo'}, {'target': 'app_desc_text', 'value': 'subtitulo'}]},
+    ], views: [
+      {'name': 'item_app', 'components': [_c('card', 'card', children: [_c('icone', 'image'), _c('app_title_text', 'text'), _c('app_desc_text', 'text')])]},
+    ]);
+    final p = AiService.projectFrom(app);
+    expect(CodeGen.problems(p), isEmpty);
+    final d = p.screen('detail')!;
+    final java = CodeGen.activity(p, d);
+    expect(java, contains(RegExp(r'app_icon.*"capa"')));
+    expect(java, contains(RegExp(r'app_desc_text\.setText\(.*"detalhe"')));
+    expect(java, contains('Intent.ACTION_VIEW'));
+    expect(java, isNot(contains('Instalando')));
+    expect(d.all.firstWhere((c) => c.id == 'btn_voltar').events[EventType.click], hasLength(1));
+    expect(CodeGen.activity(p, p.screen('main')!), contains(RegExp(r'app_desc_text\S*setText\(.*"subtitulo"')));
+    _dump(p, 'instalar');
+  });
+
+  test('Assistente: põe a busca num app que já existe, uma vez só, e respeita as permissões', () {
+    final p = AppProject(id: 'x', name: 'Livros', packageName: 'com.teste.livros');
+    p.screens.first.components.addAll([
+      AppComponent(id: 'campo', type: CompType.input),
+      AppComponent(id: 'btn', type: CompType.button, text: 'Buscar'),
+      AppComponent(id: 'lista', type: CompType.recycler),
+    ]);
+    final answer = {
+      'summary': 'Busca de livros.',
+      'projectJson': '{}',
+      'apis': [
+        {'screen': 'main', 'api': 'livros', 'input': 'campo', 'button': 'btn', 'list': 'lista', 'first': '', 'detail': '', 'fields': [], 'url': '', 'listPath': ''},
+      ],
+    };
+    final r = AiAssistant.parse(answer, p, AiPermissions());
+    expect(r.problems, isEmpty);
+    expect(r.diff.first, contains('ligado à API'));
+    expect(p.screens.first.funcs, isEmpty, reason: 'nada muda no projeto antes de aplicar');
+    final java = CodeGen.activity(r.project, r.project.screens.first);
+    expect(java, contains('_buscar_livros('));
+    _dump(r.project, 'assistente');
+
+    final again = AiAssistant.parse(answer, r.project, AiPermissions());
+    expect(again.project.screens.first.funcs, hasLength(1));
+    expect(again.diff.single, contains('já estava ligada'));
+
+    final no = AiAssistant.parse(answer, p, AiPermissions()..newBlocks = false);
+    expect(no.project.screens.first.funcs, isEmpty);
+    expect(no.blocked.single, contains('Busca em API'));
+  });
+
   test('app de filmes: lista, busca, detalhe e chave ligados pela API', () {
     final notes = <String>[];
     final p = AiService.projectFrom(_filmes(), notes: notes);

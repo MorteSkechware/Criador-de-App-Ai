@@ -24,7 +24,6 @@ import 'prompt_sanitizer.dart';
 
 enum AiTask {
   createApp('Criar um app completo'),
-  editScreen('Melhorar uma tela'),
   javaCode('Escrever código Java para uma ação'),
   explainError('Explicar e corrigir erro de compilação'),
   newBlock('Criar um bloco novo'),
@@ -780,6 +779,17 @@ Modelo do app:
   elevation 0 a 24, gradient (segunda cor; a primeira é background), scaleOnPress 0.8 a 1. Prefira isto a drawable.
   drawPad (desenhar com o dedo, assinatura): color = cor do traço, hint = "espessura=8; grade; simetria" (só o que quiser);
   blocos drawPad… limpam, desfazem, salvam em PNG e dizem se está vazio.
+  youtube (YouTubePlayerView, toca vídeo do YouTube DENTRO do app): use sempre que o pedido falar em assistir vídeos do YouTube;
+  não use web nem abra o navegador no lugar dele. text = link ou id de um vídeo fixo ("" quando o vídeo vem de fora); width match, height 0.
+  O player só funciona se alguém disser o vídeo:
+  · Lista -> tela do player: cada linha da lista guarda "id_video"; o toque faz intentPutExtra(intent, id_video, valor da linha),
+    intentSetScreen e startActivity; na tela do player, ao abrir: YTPVLifecycle(player) e YTPVSetListenerAutoplay(player, intentGetString(id_video)).
+  · Lista e player na mesma tela: o toque no item faz YTPVSetListenerAutoplay(player, id da linha), que troca o vídeo.
+  · Link digitado: o botão faz YTPVSetListenerAutoplay(player, getText(campo)). Link ou id, os dois valem.
+  Botões: ytPlay, ytPause, ytSeek (segundos), ytMute. ytOnEnd = quando acabar (tocar o próximo). ytOnError = avisar que não dá para tocar.
+  Título e canal vão no mesmo intent e aparecem na tela. Capa do vídeo: setImageUrl(imagem, ytThumb(link ou id)). Nunca invente
+  id de vídeo: sem vídeos do criador, deixe-o cadastrar o link (salve ytVideoId(getText(campo))) ou use a API "videos".
+  Diga no summary que o app com YouTube é gerado em "Compilar na nuvem".
   Layouts linearH (lado a lado), linearV (um embaixo do outro) e scrollV (rolagem) guardam componentes em children;
   padding = espaço interno (dp); weight (dentro de linearH) divide a largura, ex.: 1. Sem layout: children [].
 - Eventos: button/text -> "click"; checkbox/toggle -> "change"; list -> "itemClick".
@@ -802,9 +812,6 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
 
   String _rules(AiTask t) => switch (t) {
         AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules\n${ApiApps.forPrompt}\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
-        AiTask.editScreen => '$_model\n${AiBlueprint.forPrompt}\n'
-            'Devolva a tela inteira já melhorada conforme o pedido (mesmo name), mantendo o que já funciona. '
-            'summary: o que mudou.',
         AiTask.javaCode => 'Escreva Java 8 para colar numa ação "Código Java" de uma Activity Android '
             '(android.app.Activity, sem AppCompat). Sem imports: use nomes completos fora de android.widget/view/os/content/app. '
             'Componentes da tela estão no contexto e podem ser usados pelo id. code: só o código; explanation: curto.',
@@ -816,7 +823,10 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
             'Monte os blocos (em ordem) que fazem o pedido no evento indicado no contexto. Prefira os blocos existentes; '
             'se faltar algum, crie em newBlocks (mesmas regras de bloco novo) e use pelo name. '
             'Variáveis/componentes não visuais que precisar e não existirem: crie em newVars. summary: o que os blocos fazem.',
-        AiTask.assistant => '$_assistantRules\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
+        AiTask.assistant => '$_assistantRules\n${ApiApps.forPrompt}\n'
+            'No Assistente: apis só quando o pedido precisa buscar dados na internet; senão []. Vale para telas que já existem (use os '
+            'ids delas em input, button e list) e para telas novas de "parts". Tela que já tem a busca ligada (variável api_… e More '
+            'Block buscar_…) não entra em apis: mude os blocos dela em "parts".\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
         AiTask.translate => 'Traduza cada texto para o idioma pedido, natural e curto como num app de celular. '
             'Mantenha iguais: {marcações}, %s, %d, números, emojis, nomes próprios e quebras \\n. '
             'Responda os textos no idioma pedido (não em português, a menos que seja o pedido). '
@@ -952,6 +962,9 @@ $_model
   guardam outros componentes em "children". Campos deles: padding (dp), align, background, height (0 = automático).
   Dentro de linearH use "weight" (ex.: 1) para dividir a largura. Ids continuam únicos na tela toda.
 - Ações podem ser blocos: {"type":"block","block":{"op":...,"p":[valores ou blocos],"s1":[ações dentro],"s2":[senão]}}.
+  Um valor encaixado também é um objeto: {"op":"doToast","p":[{"op":"getText","p":["nome"]}]}; variável {"op":"getVar","spec":"nome","type":"s"};
+  argumento do evento {"op":"getArg","spec":"position"}. Os exemplos mais abaixo usam args, inside e "=op(...)": aqui escreva p, s1 e objetos.
+$_wiringRules
   Blocos existentes (op | texto | tipo):
 ${blockDefs.map((d) => '${d.op} | ${d.spec} | "${d.type}"').join('\n')}
 - Blocos novos do projeto ficam em "customBlocks": {name, spec, type, java, color}. Regras:
@@ -978,22 +991,26 @@ $_newBlockRules
   "manifestTop": XML acrescentado dentro de <manifest> (uses-feature, queries…).
   Fontes e assets aparecem só pelo nome: use-as (fonte no bloco setTypeface; assets em getAssets().open("nome")).
 
-Você é o assistente do projeto e tem liberdade para arrumar e ajustar: corrigir erros (o contexto pode ter o log do build),
-ajustar tamanhos, alinhamentos e cores, reorganizar com layouts, criar blocos novos, criar variáveis, trocar ações e código Java.
+Você é o assistente do projeto: corrige erros (o contexto pode ter o log do build), ajusta o visual, cria blocos, variáveis,
+telas e código Java, conforme o pedido.
+REGRA PRINCIPAL: o app do contexto já existe e funciona. Uma melhoria SOMA ao que existe; ela não refaz o app. Copie a tela do
+contexto e mude só o que o pedido precisa. Todo componente, evento, bloco, variável, More Block, cor, texto e tamanho que o pedido
+não cita volta igual, com o mesmo id. Não troque o estilo da tela se não foi pedido. Ao mexer num evento que já tem blocos,
+mantenha os blocos dele e encaixe os novos no lugar certo.
 Siga as permissões do pedido: o que não foi permitido, não mude.
 Quando o pedido for um app ou uma parte nova (ex.: "crie um dashboard"), faça tudo: as telas que os botões abrem (em screens,
 com conteúdo) e a lógica de cada evento em blocos (navegação: variável kind "intent" + intentSetScreen + startActivity;
-voltar: finishActivity). Nenhum botão novo fica sem lógica. Mantenha o que já funciona e os mesmos ids sempre que possível.
+voltar: finishActivity). Nenhum botão novo fica sem lógica.
 Nada é aplicado sem o criador revisar e aprovar.
 Blocos "javaOff" são blocos com erro que o Criador DESATIVOU sem apagar: o original está dentro deles ("s1").
 Troque cada um por blocos certos com base no original (mesma intenção: componente/tela/variável que existe),
 sem apagar o resto do projeto; se não der, deixe como está. Trabalhe por cima do projeto, sem quebrar o que funciona.
 ANTES DE MUDAR (sempre): faça um diagnóstico do projeto inteiro: leia TODAS as telas, Custom Views, variáveis, More Blocks
-e os blocos de cada evento (e os "Problemas encontrados" do contexto). Depois de fazer o pedido, reestruture os blocos
-afetados para nada ficar faltando: cada botão/item com a lógica dele, variáveis e listas que os blocos usam criadas,
-Custom Views ligadas às listas (itemLayout) com o bindItem preenchendo cada widget, navegação com Intent funcionando,
-nenhum bloco órfão ou com campo vazio. Arrume o layout: centralize e alinhe (align/layoutGravity), espaçamentos 8/16,
-cartões bonitos. Mantenha TODAS as funções que o app já tinha e as que o criador pediu antes na conversa.
+e os blocos de cada evento (e os "Problemas encontrados" do contexto). No que VOCÊ criar ou mudar, nada fica faltando: cada
+botão/item com a lógica dele, variáveis e listas que os blocos usam criadas, Custom Views ligadas às listas (itemLayout) com o
+bindItem preenchendo cada widget, navegação com Intent funcionando, nenhum bloco órfão ou com campo vazio; layout centralizado
+e alinhado (align/layoutGravity), espaçamentos 8/16. Problemas no que já existia: conserte os de "Problemas encontrados"; os
+outros só conte em diagnosis. Mantenha TODAS as funções que o app já tinha e as que o criador pediu antes na conversa.
 Fotos de exemplo para cards (capas, produtos, banners, avatares): declare em "images" {name, label, width, height}
 (o Criador cria cada uma nas Imagens do projeto) e use o name no "text" de image/circleImage ou numa chave do listMap
 com setImageIdentifier no bindItem. Carrossel: recycler com itemLayout de card de largura fixa + recyclerSetLayoutManagerHorizontal
@@ -1007,6 +1024,9 @@ Resposta:
 - projectJson: texto JSON só com os campos GERAIS do projeto que mudaram (customBlocks, javaFiles, resFiles, permissions,
   useAndroidx, manifestApp…), sem "screens" nem "customViews"; "" se nenhum mudou. O que não vier fica como estava.
   Não mude id, packageName, versionName, versionCode nem icon. Nunca coloque chaves, senhas ou tokens.
+- removed: só o que o PEDIDO mandou tirar ou trocar: "tela.id" (componente), "tela.id.evento" (blocos de um evento, ex.:
+  "main.botao.click"), "tela.onOpen", "tela.nome" (variável ou More Block), "tela", "tela.*" (o criador pediu para refazer a tela
+  do zero) ou o nome do arquivo. [] se nada. O que sumir sem estar aqui o Criador põe de volta.
 - materials: lista (pode ser vazia) de materiais do aparelho para trazer ao projeto: {"ref": exatamente a ref da lista
   "Materiais achados no aparelho", "as": nome no projeto (imagem/fonte: nome_minusculo; XML: "drawable/nome.xml"; Java: "Nome.java")}.
   Quando faltar uma imagem, fonte, drawable ou classe e houver material que sirva, prefira trazê-lo em vez de criar do zero;
@@ -1024,7 +1044,18 @@ use nomes completos fora de android.widget/view/os/content/app/java.util):
   Os valores chegam como expressões Java já prontas (texto entre aspas, número double, componente pelo id).
   Comandos terminam com ";". Blocos de valor são UMA expressão (sem ";"). Para contexto use NomeDaTela.this ou getApplicationContext().''';
 
+  static const _wiringRules = '''
+BLOCOS LIGADOS (obrigatório):
+- Todo campo %m de todo bloco vem preenchido com um nome que existe na tela. Campo %m vazio é erro.
+- Antes de usar uma variável, lista ou componente (sharedPreferences, intent, timer, requestNetwork…), declare em "vars" da MESMA tela.
+- strToListMap: 1º o texto JSON, 2º a lista. listMapToStr: a lista. addListMap: chave, valor, lista. setListMap: chave, valor, posição, lista.
+- Lista vazia se confere com "==" entre lengthList(lista) e 0, nunca com isEmpty(listMapToStr(lista)).
+- requestNetwork só funciona completo: startRequestNetwork + evento onResponse (lê a resposta e mostra) + onErrorResponse (avisa).
+- timer, filePicker, camera, login e outros componentes com evento: escreva também o evento que usa o resultado.
+- Dados salvos: quem salva numa chave precisa de quem leia a mesma chave ao abrir a tela.''';
+
   static String get _blocksRules => '''
+$_wiringRules
 Blocos disponíveis (op | texto | tipo: " " comando, c/e com encaixe, f final, s texto, d número, b condição):
 ${blockDefs.map((d) => '${d.op} | ${d.spec} | "${d.type}"').join('\n')}
 ${customBlockDefs.isEmpty ? '' : 'Blocos do projeto ("Meus blocos"):\n${customBlockDefs.values.map((d) => '${d.op} | ${d.spec} | "${d.type}"').join('\n')}'}
@@ -1047,6 +1078,20 @@ $_newBlockRules''';
   static const _s = {'type': 'string'};
   static const _n = {'type': 'number'};
   static const _b = {'type': 'boolean'};
+
+  /// Buscas em APIs que a IA pede e o Criador monta (ApiApps.connect).
+  static Map<String, dynamic> _apis() => _arr(_obj({
+        'screen': _s,
+        'api': {'type': 'string', 'enum': [for (final e in ApiApps.catalog) e.id, 'outra']},
+        'input': _s,
+        'button': _s,
+        'list': _s,
+        'first': _s,
+        'detail': _s,
+        'fields': _arr(_obj({'target': _s, 'value': _s})),
+        'url': _s,
+        'listPath': _s,
+      }));
 
   static Map<String, dynamic> _action({required bool withBranches}) => _obj({
         'type': {'type': 'string', 'enum': ActionType.values.where((t) => t != ActionType.block).map((t) => t.name).toList()},
@@ -1161,21 +1206,9 @@ $_newBlockRules''';
             'permissions': _arr(_s),
             'manifestApp': _s,
             'useAndroidx': _b,
-            'apis': _arr(_obj({
-              'screen': _s,
-              'api': {'type': 'string', 'enum': [for (final e in ApiApps.catalog) e.id, 'outra']},
-              'input': _s,
-              'button': _s,
-              'list': _s,
-              'first': _s,
-              'detail': _s,
-              'fields': _arr(_obj({'target': _s, 'value': _s})),
-              'url': _s,
-              'listPath': _s,
-            })),
+            'apis': _apis(),
             'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
           }),
-        AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
         AiTask.javaCode => _obj({'code': _s, 'explanation': _s}),
         AiTask.newBlock => _obj({..._blockProps, 'explanation': _s}),
         AiTask.blocks => _obj({
@@ -1194,6 +1227,8 @@ $_newBlockRules''';
             'changes': _arr(_s),
             'parts': _arr(_obj({'name': _s, 'json': _s})),
             'projectJson': _s,
+            'removed': _arr(_s),
+            'apis': _apis(),
             'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
             'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),
           }),

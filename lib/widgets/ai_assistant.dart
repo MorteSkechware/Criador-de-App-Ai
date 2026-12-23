@@ -4,7 +4,10 @@ import '../models/app_project.dart';
 import '../screens/ai_settings_screen.dart';
 import '../services/ai_app_builder.dart';
 import '../services/ai_memory.dart';
+import '../screens/ai_create_screen.dart' show ApiKeyField;
 import '../services/ai_assistant.dart';
+import '../services/ai_keep.dart';
+import '../services/api_apps.dart';
 import '../services/ai_service.dart';
 import '../services/apk_builder.dart';
 import '../services/codegen.dart';
@@ -40,17 +43,20 @@ Future<List<LocalMaterial>?> scanDeviceMaterials(void Function(String) status) a
 enum AiAssistantResult { applied, appliedAndTest }
 
 /// Abre o assistente de IA do projeto. Nada muda sem o criador aprovar.
-Future<AiAssistantResult?> openAiAssistant(BuildContext context, AppProject p, {String? buildLog, String? request, bool autoAsk = false}) =>
+Future<AiAssistantResult?> openAiAssistant(BuildContext context, AppProject p, {String? buildLog, String? request, bool autoAsk = false, String only = ''}) =>
     Navigator.push<AiAssistantResult>(
       context,
       MaterialPageRoute(
-        builder: (_) => AiAssistantPage(project: p, buildLog: buildLog, request: request, autoAsk: autoAsk),
+        builder: (_) => AiAssistantPage(project: p, buildLog: buildLog, request: request, autoAsk: autoAsk, only: only),
       ),
     );
 
 class AiAssistantPage extends StatefulWidget {
-  const AiAssistantPage({super.key, required this.project, this.buildLog, this.request, this.autoAsk = false});
+  const AiAssistantPage({super.key, required this.project, this.buildLog, this.request, this.autoAsk = false, this.only = ''});
   final AppProject project;
+
+  /// Única tela que pode mudar ('' = o projeto todo).
+  final String only;
 
   /// Já manda o pedido ao abrir (pedido vindo da IA flutuante ou do comando de voz).
   final bool autoAsk;
@@ -144,6 +150,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         _perm,
         buildLog: _history.isEmpty ? widget.buildLog : null,
         materials: mats,
+        only: widget.only,
         onStatus: (t) {
           if (mounted) setState(() => _status = t);
         },
@@ -247,7 +254,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         if (!did) Navigator.pop(context, AiAssistantResult.applied);
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Assistente IA do projeto')),
+        appBar: AppBar(title: Text(widget.only.isEmpty ? 'Assistente IA do projeto' : 'Melhorar a tela ${widget.only}')),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -440,6 +447,15 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         r.diff.isEmpty ? 'A IA não mudou nada' : 'O que vai mudar (${r.diff.length})',
         r.diff.isEmpty ? ['Nenhuma mudança encontrada.'] : r.diff,
       ),
+      if (r.kept.isNotEmpty)
+        section('A IA tinha tirado, e o Criador manteve (${r.kept.length})', r.kept, color: Colors.green.shade700, icon: Icons.shield_outlined),
+      if (r.lost.isNotEmpty)
+        section(
+          'Confira: blocos trocados pela IA',
+          [for (final (where, blocks) in r.lost) '$where: ${AiKeep.names(blocks)}'],
+          color: Colors.orange.shade800,
+          icon: Icons.swap_horiz,
+        ),
       if (r.suggested.isNotEmpty) ..._suggestions(r),
       if (r.offered.isNotEmpty && r.suggested.isEmpty)
         section(
@@ -448,7 +464,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
           icon: Icons.folder_open,
         ),
       if (r.blocked.isNotEmpty)
-        section('Fora das permissões (não será aplicado)', r.blocked, color: Colors.orange.shade800, icon: Icons.block),
+        section('Não será aplicado', r.blocked, color: Colors.orange.shade800, icon: Icons.block),
       if (r.problems.isNotEmpty)
         section('Ainda tem problema', r.problems, color: cs.error, icon: Icons.error_outline)
       else
@@ -458,6 +474,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
           title: const Text('O que a IA disse que fez', style: TextStyle(fontSize: 14)),
           children: [for (final c in r.changes) ListTile(dense: true, title: Text(c))],
         ),
+      for (final k in ApiApps.keysOf(r.project)) ApiKeyField(key: ValueKey('apiKey:${k.name}'), slot: k),
       const SizedBox(height: 12),
       Wrap(
         spacing: 8,
