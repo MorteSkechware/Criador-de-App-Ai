@@ -62,7 +62,13 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
   Future<void> _test() => _run(() async {
         await _save(quiet: true);
         final ok = await ai.test();
-        if (mounted) _msg(ok ? 'Conexão com a IA ok ✓' : 'A IA respondeu, mas vazio.');
+        if (mounted) {
+          _msg(!ok
+              ? 'A IA respondeu, mas vazio.'
+              : ai.searchSkipped
+                  ? 'Conexão com a IA ok ✓\nSem a pesquisa na web: sua conta não tem cota para ela agora.'
+                  : 'Conexão com a IA ok ✓');
+        }
       });
 
   Future<void> _fetchModels() => _run(() async {
@@ -205,7 +211,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             secondary: const Icon(Icons.travel_explore),
             title: const Text('Pesquisar na web (Google)'),
             subtitle: const Text('O Gemini pesquisa no Google antes de responder: bom para bibliotecas, APIs e versões novas. '
-                'Fica um pouco mais lento e pode gastar mais da cota. Só no endereço oficial do Google.'),
+                'O plano grátis do Google não inclui a pesquisa: sem cota, a IA responde sem ela. Só no endereço oficial do Google.'),
             value: ai.webSearch,
             onChanged: (v) async {
               await ai.saveSettings(webSearch: v);

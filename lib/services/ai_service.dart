@@ -92,6 +92,13 @@ class AiService extends ChangeNotifier {
   /// Usa a API "interactions" do Google com a ferramenta google_search.
   bool webSearch = false;
 
+  /// A última resposta saiu sem a pesquisa na web porque a conta não tem cota para ela
+  /// (o plano grátis do Google não inclui a pesquisa).
+  bool searchSkipped = false;
+
+  /// Endereço + modelo em que a pesquisa na web já deu limite: não repete o pedido que vai falhar.
+  final _noSearch = <String>{};
+
   /// Chave de cada empresa guardada separada (a do Claude mantém o nome antigo).
   String _keyName(AiProvider p) => p == AiProvider.claude ? 'claude_api_key' : 'ai_key_${p.name}';
   String get _kKey => _keyName(provider);
@@ -151,6 +158,7 @@ class AiService extends ChangeNotifier {
   Future<void> saveSettings({String? baseUrl, String? model, String? effort, bool? autoFill, bool? webSearch}) async {
     final sp = await SharedPreferences.getInstance();
     if (autoFill != null) await sp.setBool('ai_auto_fill', this.autoFill = autoFill);
+    if (webSearch != null) _noSearch.clear();
     if (webSearch != null) await sp.setBool('ai_web_search', this.webSearch = webSearch);
     if (baseUrl != null) {
       await sp.setString('ai_base_${provider.name}', this.baseUrl = baseUrl.trim().replaceFirst(RegExp(r'/+$'), ''));
@@ -185,9 +193,17 @@ class AiService extends ChangeNotifier {
       for (final m in (data as List? ?? const []))
         if (m is Map) '${m['id'] ?? m['name'] ?? ''}'.replaceFirst('models/', '') else '$m',
     ]..removeWhere((e) => e.isEmpty);
+    if (provider == AiProvider.gemini) out.removeWhere((m) => !geminiWritesText(m));
     out.sort();
     return out;
   }
+
+  /// A lista do Google mistura modelos de imagem, voz, vídeo, música e busca, que não criam apps
+  /// (dão erro 400 ou 404). Um modelo fora da lista ainda pode ser digitado no campo.
+  @visibleForTesting
+  static bool geminiWritesText(String model) => !RegExp(
+          r'embedding|image|imagen|banana|veo|lyria|tts|audio|speech|live|transcribe|translate|aqa|robotics|computer-use|deep-research')
+      .hasMatch(model.toLowerCase());
 
   Map<String, String> _headers(String key) => isClaude
       ? {
@@ -230,6 +246,19 @@ class AiService extends ChangeNotifier {
     return 'rate';
   }
 
+  /// Limite do Gemini: cada modelo tem a sua cota, e a do plano grátis pode ser zero.
+  String _geminiQuota(http.Response res) {
+    final body = utf8.decode(res.bodyBytes, allowMalformed: true);
+    final wait = RegExp(r'retry in ([0-9.]+)s|"retryDelay":\s*"([0-9.]+)s"').firstMatch(body);
+    final secs = double.tryParse(wait?.group(1) ?? wait?.group(2) ?? '')?.ceil();
+    if (RegExp(r'limit: 0\b').hasMatch(body)) {
+      return 'O plano da sua chave não tem cota para o modelo $model. Escolha outro modelo em Configurar IA.';
+    }
+    return 'O Google recusou por limite de uso do modelo $model. No plano grátis, cada modelo tem um limite por minuto e por dia. '
+        '${secs == null ? 'Espere alguns minutos' : 'Espere $secs segundos'} e tente de novo, ou escolha outro modelo em Configurar IA. '
+        'Veja seus limites em ${provider.site}.';
+  }
+
   String _httpError(http.Response res) {
     final msg = _apiMessage(res);
     final extra = msg == null ? '' : '\n\nMensagem de ${provider.label}: $msg';
@@ -237,9 +266,12 @@ class AiService extends ChangeNotifier {
       401 => 'Chave de API inválida.$extra',
       402 => 'Sua conta da API de ${provider.label} está sem crédito.$extra',
       403 => 'Sem permissão para este modelo.$extra',
+      404 when provider == AiProvider.gemini => 'O modelo $model não existe ou não está liberado para a sua chave. '
+          'Escolha outro em Configurar IA.$extra',
       404 => 'Endereço ou modelo não encontrado.$extra',
       413 => 'O pedido ficou grande demais para o plano deste modelo. Escolha outro modelo ou faça um pedido menor.$extra',
       429 => switch (_limitKind(msg)) {
+          'quota' when provider == AiProvider.gemini => '${_geminiQuota(res)}$extra',
           'quota' => 'Sua conta da API de ${provider.label} está sem crédito ou sem cota. '
               'A assinatura do site/app (ex.: Claude Pro, ChatGPT Plus, Gemini) é cobrada à parte e não vale para a API: '
               'veja créditos e limites em ${provider.site}.$extra',
@@ -255,6 +287,7 @@ class AiService extends ChangeNotifier {
 
   Future<void> saveKey(String key) async {
     await _secure.write(key: _kKey, value: key.trim());
+    _noSearch.clear();
     hasKey = key.trim().isNotEmpty;
     notifyListeners();
   }
@@ -292,6 +325,7 @@ class AiService extends ChangeNotifier {
         'Responda só com o JSON pedido, em português do Brasil.';
     // as chaves de API que o criador pôs no projeto não vão para a IA: vira uma marca e volta na resposta
     final (text, marks) = ApiApps.hideKeys(user.toString());
+    searchSkipped = false;
     final answer = isClaude
         ? await _runClaude(task, key, system, text)
         : isGoogleGemini && webSearch
@@ -433,6 +467,11 @@ class AiService extends ChangeNotifier {
   /// Gemini com pesquisa no Google (API "interactions", ferramenta google_search).
   /// O esquema vai no texto: alguns modelos não aceitam ferramenta junto com saída JSON forçada.
   Future<Map<String, dynamic>> _runGeminiSearch(AiTask task, String key, String system, String user) async {
+    final memo = '$baseUrl|$model';
+    if (_noSearch.contains(memo)) {
+      searchSkipped = true;
+      return _runOpenAi(task, key, system, user);
+    }
     final schema = _schema(task);
     final url = '${baseUrl.replaceFirst(RegExp(r'/openai/?$'), '')}/interactions';
     final body = jsonEncode({
@@ -450,6 +489,12 @@ class AiService extends ChangeNotifier {
       'store': false,
     });
     final res = await _post(url, key, body, google: true);
+    if (res.statusCode == 429) {
+      // a pesquisa tem cota separada (nenhuma no plano grátis): responde sem ela
+      if (_limitKind(_apiMessage(res)) == 'quota') _noSearch.add(memo);
+      searchSkipped = true;
+      return _runOpenAi(task, key, system, user);
+    }
     if (res.statusCode != 200) throw AiException(_httpError(res));
     final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     final text = geminiInteractionText(j);

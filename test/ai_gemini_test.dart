@@ -103,6 +103,70 @@ void main() {
     await server.close(force: true);
   });
 
+  test('Gemini sem cota para a pesquisa: responde sem ela e não repete o pedido que falha', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final paths = <String>[];
+    var chatStatus = 200;
+    var error = '';
+    server.listen((req) async {
+      await utf8.decoder.bind(req).join();
+      paths.add(req.uri.path);
+      req.response.headers.contentType = ContentType.json;
+      if (req.uri.path.endsWith('/models')) {
+        req.response.write(jsonEncode({
+          'data': [
+            for (final m in ['gemini-embedding-2', 'gemini-3.8-flash', 'gemini-3.5-flash-tts', 'gemini-3.5-flash-lite']) {'id': 'models/$m'},
+          ]
+        }));
+      } else if (req.uri.path.endsWith('/interactions')) {
+        req.response.statusCode = 429;
+        req.response.write(jsonEncode({'error': {'message': 'You exceeded your current quota, please check your plan and billing details.'}}));
+      } else if (chatStatus != 200) {
+        req.response.statusCode = chatStatus;
+        req.response.write(jsonEncode([{'error': {'message': error}}]));
+      } else {
+        req.response.write(jsonEncode({
+          'choices': [
+            {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': '{"code": "ok();"}'}},
+          ]
+        }));
+      }
+      await req.response.close();
+    });
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    AiService.testAnyGeminiHost = true;
+    final ai = AiService.instance;
+    await ai.load();
+    await ai.setProvider(AiProvider.gemini);
+    await ai.saveKey('chave-teste');
+    await ai.saveSettings(baseUrl: 'http://127.0.0.1:${server.port}/v1beta/openai', model: 'gemini-3.8-flash', webSearch: true);
+
+    expect((await ai.run(AiTask.assistant, 'x'))['code'], 'ok();');
+    expect(ai.searchSkipped, isTrue);
+    expect(paths, ['/v1beta/interactions', '/v1beta/openai/chat/completions']);
+    await ai.run(AiTask.assistant, 'x');
+    expect(ai.searchSkipped, isTrue);
+    expect(paths.where((p) => p.endsWith('/interactions')).length, 1);
+
+    // a lista só traz os modelos de texto
+    expect(await ai.listModels(), ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+
+    Future<void> fails(int status, String message, String expected) async {
+      chatStatus = status;
+      error = message;
+      await expectLater(ai.run(AiTask.assistant, 'x'), throwsA(isA<AiException>().having((e) => e.message, 'mensagem', contains(expected))));
+    }
+
+    await fails(429, 'You exceeded your current quota. Please retry in 34.2s.', 'Espere 35 segundos');
+    await fails(429, 'You exceeded your current quota. Quota exceeded, limit: 0, model: x', 'não tem cota para o modelo gemini-3.8-flash');
+    await fails(404, 'model not found', 'não está liberado para a sua chave');
+
+    AiService.testAnyGeminiHost = false;
+    await ai.saveSettings(webSearch: false);
+    await server.close(force: true);
+  });
+
   test('Texto da resposta interactions: formato antigo (outputs) e vazio', () {
     expect(
         AiService.geminiInteractionText({
