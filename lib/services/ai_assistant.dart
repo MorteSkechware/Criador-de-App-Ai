@@ -7,6 +7,7 @@ import '../models/blocks.dart';
 import 'ai_app_builder.dart';
 import 'ai_blocks.dart';
 import 'ai_blueprint.dart';
+import 'ai_keep.dart';
 import 'ai_service.dart';
 import 'ai_wiring.dart';
 import 'api_apps.dart';
@@ -32,6 +33,9 @@ class AiPermissions {
         'Devolva SÓ o que mudou: em "parts", cada tela ou Custom View que você mudou ou criou, inteira '
             '(name + json da tela); em "projectJson", só os campos gerais do projeto que mudaram (customBlocks, javaFiles, '
             'resFiles, permissions, useAndroidx…), ou "" se nenhum. O que você não devolver o Criador mantém como estava.',
+        'Isto é uma mudança num app que JÁ FUNCIONA: faça só o que foi pedido. Componentes, eventos, blocos, variáveis e '
+            'More Blocks que o pedido não cita voltam iguais, com os mesmos ids. Se o pedido mandar tirar algo, escreva em "removed" '
+            '("tela.id", "tela.id.evento", "tela.onOpen", "tela.variavel"); o que sumir sem estar lá o Criador põe de volta.',
       ].join('\n');
 }
 
@@ -46,6 +50,12 @@ class AiProposal {
   final List<String> diff; // o que mudou de verdade (calculado aqui)
   final List<String> problems; // problemas que ainda sobram
   final List<String> blocked; // mudanças fora das permissões (desfeitas)
+  /// O que a IA tinha tirado sem o pedido mandar, e o Criador pôs de volta.
+  List<String> kept = const [];
+
+  /// Blocos que a IA trocou por outros sem avisar que tirava: (evento, blocos de antes em JSON).
+  List<(String, String)> lost = const [];
+
   /// Materiais do aparelho oferecidos à IA e os que ela trouxe para o projeto.
   List<LocalMaterial> offered = const [];
   List<String> brought = const [];
@@ -98,6 +108,7 @@ class AiAssistant {
 
   /// [materials] = arquivos do aparelho já achados (Download, Documentos, Sketchware): os que combinam
   /// com o que falta vão para a IA, que pode trazê-los para o projeto (o criador revisa antes).
+  /// [only] = nome da única tela que pode mudar ("Melhorar esta tela com IA"); telas novas e Custom Views podem.
   static Future<AiProposal> ask(
     AppProject p,
     String request,
@@ -105,6 +116,7 @@ class AiAssistant {
     String? buildLog,
     List<LocalMaterial>? materials,
     void Function(String?)? onStatus,
+    String only = '',
   }) async {
     final offered = materials == null
         ? const <LocalMaterial>[]
@@ -115,15 +127,26 @@ class AiAssistant {
     final auto = _fixAlone(fixed);
     final base = fixed.toJson();
     final autoNotes = [for (final x in auto) 'Sem IA: $x'];
-    Future<Map<String, dynamic>> call(AppProject cur, String focus) => AiService.instance.run(
-          AiTask.assistant,
-          '${request.trim()}\n\n${perm.describe()}$focus',
-          context: context(cur, buildLog: buildLog, materials: mats),
-        );
+    final asked = AiKeep.askedToRemove(request, fixed);
+    final onlyThis = only.isEmpty ? '' : '\n\nMude só a tela "$only". As outras telas que já existem ficam como estão: não as devolva.';
+    Future<Map<String, dynamic>> call(AppProject cur, String focus) async {
+      final r = await AiService.instance.run(
+        AiTask.assistant,
+        '${request.trim()}\n\n${perm.describe()}$onlyThis$focus',
+        context: context(cur, buildLog: buildLog, materials: mats),
+      );
+      return {
+        ...r,
+        'removed': [...(r['removed'] as List? ?? const []), ...asked],
+        if (only.isNotEmpty && r['parts'] is List)
+          'parts': [for (final x in r['parts'] as List) if (x is! Map || '${x['name']}'.trim() == only || p.screen('${x['name']}'.trim()) == null) x],
+      };
+    }
+
     Map<String, dynamic> r;
     AiProposal prop;
     try {
-      final groups = plan(fixed);
+      final groups = only.isEmpty ? plan(fixed) : [<String>[]];
       if (groups.length == 1) {
         try {
           r = await call(fixed, '');
@@ -132,7 +155,7 @@ class AiAssistant {
         } on AiException catch (e) {
           // resposta grande demais ou quebrada: tenta de novo em partes, uma tela de cada vez
           final each = plan(fixed, limit: 1);
-          if (each.length < 2 || !badShape(e)) rethrow;
+          if (only.isNotEmpty || each.length < 2 || !badShape(e)) rethrow;
           (r, prop) = await _inParts(p, perm, each, call, onStatus, base: base, before: autoNotes);
         }
       } else {
@@ -166,19 +189,24 @@ class AiAssistant {
     void Function(String?)? onStatus,
     List<String> before,
   ) async {
-    if (!perm.logic || prop.problems.isEmpty) return prop;
-    onStatus?.call('A IA está terminando ${prop.problems.length} ponto(s) que ficaram incompletos…');
+    int left(AiProposal x) => x.problems.length + x.lost.length;
+    if (!perm.logic || left(prop) == 0) return prop;
+    onStatus?.call('A IA está terminando ${left(prop)} ponto(s) que ficaram incompletos…');
     try {
       final r = await call(
           prop.project,
           '\n\nO pedido acima JÁ FOI FEITO no projeto do contexto. Agora só termine o que ficou incompleto, sem mudar o resto:\n'
-          '${prop.problems.take(20).map((x) => '- $x').join('\n')}');
+          '${prop.problems.take(20).map((x) => '- $x').join('\n')}'
+          '${prop.lost.isEmpty ? '' : '\nEstes blocos funcionavam antes e sumiram do evento. Ponha de volta no lugar certo, junto com os novos. '
+              'Só deixe de fora o que os blocos novos já fazem, e então escreva o evento em "removed":\n'
+              '${prop.lost.take(10).map((x) => '- ${x.$1}: ${x.$2}').join('\n')}'}');
       final next = parse(
         {
           ...r,
           'apis': const [], // já ligadas na primeira resposta
           'summary': '${first['summary'] ?? ''}',
           'diagnosis': first['diagnosis'],
+          'removed': [...(first['removed'] as List? ?? const []), ...(r['removed'] as List? ?? const [])],
           'changes': [...(first['changes'] as List? ?? const []), ...(r['changes'] as List? ?? const [])],
           'images': [...(first['images'] as List? ?? const []), ...(r['images'] as List? ?? const [])],
         },
@@ -187,7 +215,9 @@ class AiAssistant {
         base: prop.project.toJson(),
         before: before,
       );
-      return next.problems.length < prop.problems.length ? next : prop;
+      // a segunda resposta parte da primeira: o que já tinha voltado continua valendo
+      next.kept = {...prop.kept, ...next.kept}.toList();
+      return next.problems.length <= prop.problems.length && left(next) < left(prop) ? next : prop;
     } on AiException {
       return prop; // sem cota, cancelado ou resposta quebrada: vale a primeira
     }
@@ -212,6 +242,8 @@ class AiAssistant {
       problems: problems,
       blocked: prop.blocked,
     )
+      ..kept = prop.kept
+      ..lost = prop.lost
       ..offered = prop.offered
       ..suggested = prop.suggested
       ..brought = brought;
@@ -225,9 +257,9 @@ class AiAssistant {
 
   /// Lê a resposta. Lança [AiException] se o JSON do projeto não servir.
   static AiProposal parse(Map<String, dynamic> r, AppProject p, AiPermissions perm, {Map<String, dynamic>? base, List<String> before = const []}) {
-    final skipped = <String>[];
-    final j = mergeAnswer(r, base ?? p.toJson(), skipped);
-    return _finish(j, r, p, perm, skipped, before: before);
+    final skipped = <String>[], kept = <String>[];
+    final j = mergeAnswer(r, base ?? p.toJson(), skipped, kept: kept);
+    return _finish(j, r, p, perm, skipped, before: before)..kept = kept;
   }
 
   /// Só o conserto sem IA (botão "Consertar sem IA"): nada é apagado, o criador revisa antes de aplicar.
@@ -281,8 +313,8 @@ class AiAssistant {
     List<String> before = const [],
   }) async {
     var merged = base ?? p.toJson();
-    final skipped = <String>[];
-    final agg = <String, dynamic>{'summary': <String>[], 'diagnosis': [], 'changes': [], 'images': [], 'materials': [], 'apis': []};
+    final skipped = <String>[], kept = <String>[];
+    final agg = <String, dynamic>{'summary': <String>[], 'removed': [], 'diagnosis': [], 'changes': [], 'images': [], 'materials': [], 'apis': []};
     AiException? last;
     var ok = 0;
     for (var i = 0; i < groups.length; i++) {
@@ -300,11 +332,11 @@ class AiAssistant {
       }
       try {
         final r = await call(cur, focus);
-        merged = mergeAnswer(r, merged, skipped);
+        merged = mergeAnswer(r, merged, skipped, kept: kept);
         ok++;
         final s = '${r['summary'] ?? ''}'.trim();
         if (s.isNotEmpty) (agg['summary'] as List).add(s);
-        for (final k in ['diagnosis', 'changes', 'images', 'materials', 'apis']) {
+        for (final k in ['diagnosis', 'changes', 'images', 'materials', 'apis', 'removed']) {
           (agg[k] as List).addAll(r[k] as List? ?? const []);
         }
       } on AiException catch (e) {
@@ -315,7 +347,7 @@ class AiAssistant {
     }
     if (ok == 0) throw last ?? AiException('A IA não respondeu.');
     final r = {...agg, 'summary': (agg['summary'] as List).join(' ')};
-    return (r, _finish(merged, r, p, perm, skipped, before: before));
+    return (r, _finish(merged, r, p, perm, skipped, before: before)..kept = kept);
   }
 
   /// Erro de resposta grande/quebrada (vale tentar em partes), não de chave, rede ou limite.
@@ -341,10 +373,18 @@ class AiAssistant {
 
   /// Junta a resposta da IA ao projeto [base] (JSON): "parts" trocam ou criam telas/Custom Views pelo nome e
   /// "projectJson" traz só os campos gerais que mudaram (o formato antigo, com o projeto inteiro, também serve).
+  /// O que a resposta esqueceu de uma tela volta ([AiKeep]) e vai para [kept]; "removed" diz o que é para tirar mesmo.
   /// Uma parte quebrada fica como estava e vai para [skipped]; sem nada aproveitável lança [AiException].
-  static Map<String, dynamic> mergeAnswer(Map<String, dynamic> r, Map<String, dynamic> base, List<String> skipped) {
+  static Map<String, dynamic> mergeAnswer(Map<String, dynamic> r, Map<String, dynamic> base, List<String> skipped, {List<String>? kept}) {
     final j = Map<String, dynamic>.from(jsonDecode(jsonEncode(base)) as Map);
     final parts = r['parts'] is List ? r['parts'] as List : const [];
+    final removed = [for (final x in (r['removed'] as List? ?? const [])) '$x'.trim()];
+    final back = kept ?? <String>[];
+    Map<String, dynamic> withOld(String key, Map<String, dynamic> now) {
+      final old = (base[key] as List? ?? const []).whereType<Map>().where((x) => x['name'] == now['name']).firstOrNull;
+      return old == null ? now : AiKeep('${now['name']}', removed, back).merge(_copy(old), now);
+    }
+
     var used = false;
     final rawProject = '${r['projectJson'] ?? ''}'.trim();
     if (rawProject.isNotEmpty || r['projectJson'] is Map) {
@@ -353,7 +393,12 @@ class AiAssistant {
         if (parts.isEmpty) throw AiException('A IA não devolveu o projeto num formato válido. Tente de novo ou peça algo menor.');
         skipped.add('Os campos gerais do projeto vieram com erro e ficaram como estavam.');
       } else {
-        j.addAll(AiBlocks.fixJson(d) as Map<String, dynamic>);
+        final now = AiBlocks.fixJson(d) as Map<String, dynamic>;
+        _keepGeneral(base, now, removed, back);
+        for (final key in ['screens', 'customViews']) {
+          if (now[key] is List) now[key] = [for (final x in (now[key] as List).whereType<Map>()) withOld(key, Map<String, dynamic>.from(x))];
+        }
+        j.addAll(now);
         used = true;
       }
     }
@@ -374,17 +419,60 @@ class AiAssistant {
       final list = List<Object?>.from(j[key] as List? ?? const []);
       final i = list.indexWhere((x) => x is Map && x['name'] == name);
       if (i >= 0) {
-        list[i] = s;
+        list[i] = withOld(key, s);
       } else {
         list.add(s);
       }
       j[key] = list;
       used = true;
     }
+    // telas que o pedido mandou apagar (sem a permissão "Remover telas", elas voltam em _enforce)
+    for (final key in ['screens', 'customViews']) {
+      if (j[key] is List && removed.isNotEmpty) j[key] = [for (final x in j[key] as List) if (x is! Map || x['name'] == 'main' || !removed.contains('${x['name']}')) x];
+    }
     if (!used && rawProject.isEmpty && parts.isEmpty) {
       throw AiException('A IA não devolveu nenhuma mudança. Tente de novo ou peça algo mais direto.');
     }
     return j;
+  }
+
+  static Map<String, dynamic> _copy(Map m) => Map<String, dynamic>.from(jsonDecode(jsonEncode(m)) as Map);
+
+  /// Campos gerais: a IA devolve só o arquivo, a permissão ou o bloco novo, e os outros não podem sumir por isso.
+  static void _keepGeneral(Map<String, dynamic> old, Map<String, dynamic> now, List<String> removed, List<String> back) {
+    for (final k in ['javaFiles', 'resFiles']) {
+      if (now[k] == null || old[k] is! Map) continue;
+      final files = {...(now[k] is Map ? now[k] as Map : const {})};
+      for (final e in (old[k] as Map).entries) {
+        if (files.containsKey(e.key) && '${files[e.key] ?? ''}'.trim().isNotEmpty || removed.contains('${e.key}')) continue;
+        files[e.key] = e.value;
+      }
+      now[k] = files;
+    }
+    if (now['permissions'] is List) {
+      now['permissions'] = {...(old['permissions'] as List? ?? const []).where((x) => !removed.contains('$x')), ...now['permissions'] as List}.toList();
+    }
+    for (final (k, what) in [('customBlocks', ''), ('customViews', 'Custom View')]) {
+      if (now[k] is! List) continue;
+      final list = [...now[k] as List];
+      for (final o in (old[k] as List? ?? const []).whereType<Map>()) {
+        if (list.any((x) => x is Map && x['name'] == o['name']) || removed.contains('${o['name']}')) continue;
+        list.add(o);
+        if (what.isNotEmpty) back.add('$what "${o['name']}"');
+      }
+      now[k] = list;
+    }
+    // trechos do manifesto: se o novo não repete nada do antigo, é um acréscimo
+    for (final k in ['manifestApp', 'manifestTop']) {
+      final a = '${old[k] ?? ''}'.trim(), b = '${now[k] ?? ''}'.trim();
+      if (now[k] == null || a.isEmpty || removed.contains(k)) continue;
+      final names = RegExp(r'android:name="([^"]+)"').allMatches(a).map((m) => m[1]!);
+      if (b.isEmpty) {
+        now[k] = a;
+      } else if (!b.contains(a) && !names.any(b.contains)) {
+        now[k] = '$a\n$b';
+      }
+    }
   }
 
   static AiProposal _finish(Map<String, dynamic> j, Map<String, dynamic> r, AppProject p, AiPermissions perm, List<String> skipped, {List<String> before = const []}) {
@@ -410,6 +498,7 @@ class AiAssistant {
 
     final blocked = <String>[...skipped];
     _enforce(p, q, perm, blocked);
+    q.link();
     for (final s in q.screens) {
       _fixIds(s);
     }
@@ -422,10 +511,15 @@ class AiAssistant {
         blocked.add('Busca em API não foi criada: precisa de "Componentes", "Ações" e "Criar blocos novos" ligados.');
       }
     }
+    // antes dos consertos automáticos: só o que a IA mexeu no visual
+    final restyled = {
+      for (final s in [...q.screens, ...q.customViews])
+        if ((p.screen(s.name) ?? p.customView(s.name)) case final old when old == null || _shape(old) != _shape(s)) s.name,
+    };
     // telas que os botões abrem e variáveis Intent que faltaram
     final added = perm.screens ? AiAppBuilder.complete(q, reportIdle: false, known: p) : const <String>[];
     // conserta enganos comuns nos blocos (e a IA aprende com eles)
-    final repaired = [...AiAppBuilder.repairBlocks(q), ...AiWiring.complete(q), ...AiBlueprint.apply(q)];
+    final repaired = [...AiAppBuilder.repairBlocks(q), ...AiWiring.complete(q), ..._blueprint(p, q, restyled)];
     unawaited(AiMemory.instance.learnFromNotes(repaired));
     // fotos fictícias dos cards (o desenho entra já; a foto de exemplo vem depois, em ask)
     final pics = SampleImage.listFrom(r['images']).where((x) => !p.images.containsKey(x.name)).toList();
@@ -444,7 +538,19 @@ class AiAssistant {
       diff: [...apiNotes, ...diff(p, q), if (picsAdded) 'Imagens de exemplo: ${pics.map((x) => x.name).join(', ')}'],
       problems: problems,
       blocked: blocked,
-    );
+    )..lost = perm.logic ? AiKeep.lost(p, q, [for (final x in (r['removed'] as List? ?? const [])) '$x']) : const [];
+  }
+
+  /// Gabarito só nas telas novas e nas que a IA mexeu no visual ([restyled]): as outras não mudam de aparência.
+  static List<String> _blueprint(AppProject p, AppProject q, Set<String> restyled) {
+    q.link();
+    return [
+      for (final s in [...q.screens, ...q.customViews])
+        if (restyled.contains(s.name) || (p.screen(s.name) ?? p.customView(s.name)) == null)
+          for (final i in AiBlueprint.validateScreen(s,
+              isItem: q.customViews.contains(s), ai: (p.screen(s.name) ?? p.customView(s.name)) == null && !q.freeLayout))
+            i.note,
+    ];
   }
 
   /// Desfaz o que a IA mudou sem permissão.
@@ -574,12 +680,13 @@ class AiAssistant {
         return strip(c.toJson());
       }).toList());
 
-  /// Ids de componentes repetidos ou inválidos ganham um novo nome.
+  /// Ids de componentes repetidos ou inválidos ganham um novo nome. Um id válido fica como está, mesmo com letra
+  /// maiúscula (comum nos .swb importados): os blocos da tela usam ele assim.
   static void _fixIds(AppScreen s) {
     final seen = <String>{};
     for (final c in s.all) {
-      var id = c.id.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
-      if (!RegExp(r'^[a-z]').hasMatch(id)) id = 'c_$id';
+      var id = AppComponent.validId.hasMatch(c.id) ? c.id : c.id.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+      if (!RegExp(r'^[A-Za-z]').hasMatch(id)) id = 'c_$id';
       if (id == 'raiz') id = 'raiz_1';
       final base = id;
       var n = 2;

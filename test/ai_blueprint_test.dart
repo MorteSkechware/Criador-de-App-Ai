@@ -33,7 +33,7 @@ void main() {
     expect(r, contains('GABARITO'));
     expect(r, contains('linearH | sim'));
     expect(r, contains('só para entender o padrão'));
-    expect(AiService.debugRules(AiTask.editScreen), contains('GABARITO'));
+    expect(AiService.debugRules(AiTask.assistant), contains('GABARITO'));
     expect(AiService.debugRules(AiTask.assistant), contains('GABARITO'));
   });
 

@@ -13,7 +13,6 @@ import '../models/pro_view_props.dart';
 import '../models/widget_collection.dart';
 import 'collection_manager_page.dart';
 import '../services/project_translator.dart';
-import '../services/ai_blueprint.dart';
 import '../services/ai_service.dart';
 import '../services/codegen.dart';
 import '../services/storage.dart';
@@ -128,7 +127,6 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
 
   @visibleForTesting
   String? get selectedForTest => _selected;
-  bool _aiBusy = false;
 
   @override
   void initState() {
@@ -2144,9 +2142,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Future<void> _assistant({String? request}) async {
+  Future<void> _assistant({String? request, String only = ''}) async {
     final nav = Navigator.of(context);
-    final r = await openAiAssistant(context, p, request: request, autoAsk: request != null);
+    final r = await openAiAssistant(context, p, request: request, only: only, autoAsk: request != null);
     if (!mounted || r == null) return;
     // as telas agora são a versão aprovada: reabre o editor nesta tela
     final target = p.screen(s.name) ?? p.screens.first;
@@ -2184,81 +2182,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       ),
     );
     if (req == null || req.trim().isEmpty) return;
-    setState(() => _aiBusy = true);
-    try {
-      final others = p.screens.map((x) => x.name).join(', ');
-      final r = await AiService.instance.run(
-        AiTask.editScreen,
-        req,
-        context: 'App "${p.name}". Telas existentes: $others.\nTela atual (JSON):\n${jsonEncode(s.toJson())}',
-      );
-      final draft = AiService.screenFrom(r['screen'] as Map)..name = s.name;
-      // gabarito: confere (e corrige, se ligado em Configurações) a tela que a IA devolveu
-      final checked = AiBlueprint.applyScreen(draft);
-      if (!mounted) return;
-      final ok = await _review(draft, [
-        '${r['summary'] ?? ''}',
-        if (checked.isNotEmpty) '${AiBlueprint.autoFix ? 'Corrigido pelo gabarito' : 'Fora do gabarito'}:\n${checked.map((x) => '• $x').join('\n')}',
-      ].where((x) => x.trim().isNotEmpty).join('\n\n'));
-      if (ok == true) {
-        s
-          ..title = draft.title.isEmpty ? s.title : draft.title
-          ..components = draft.components
-          ..onOpen = draft.onOpen;
-        _selected = null;
-        await _save();
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => _aiBusy = false);
-    }
-  }
-
-  Future<bool?> _review(AppScreen draft, String summary) {
-    final probs = CodeGen.problems(
-      AppProject(
-        id: 'x',
-        name: p.name,
-        packageName: p.packageName,
-        color: p.color,
-        darkTheme: p.darkTheme,
-        screens: [for (final x in p.screens) x.name == s.name ? draft : x],
-      ),
-    );
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Proposta da IA'),
-        content: SizedBox(
-          width: 360,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (summary.isNotEmpty) Text(summary),
-                const SizedBox(height: 12),
-                Center(
-                  child: SizedBox(
-                    width: 220,
-                    child: PhonePreview(project: p, screen: draft),
-                  ),
-                ),
-                if (probs.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text('Avisos:\n${probs.join('\n')}', style: const TextStyle(color: Colors.orange, fontSize: 12)),
-                ],
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Descartar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aplicar')),
-        ],
-      ),
-    );
+    await _assistant(request: req.trim(), only: s.name);
   }
 
   Widget _preview() => PhonePreview(
@@ -3057,7 +2981,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                 () => _push(CollectionManagerPage(project: p, screen: s)), key: const ValueKey('drawerCollection')),
             header('Criador de Apps IA Prime'),
             item(Icons.auto_fix_high, 'Assistente IA do projeto', 'Arrumar, ajustar, criar blocos, testar', () async => _assistant()),
-            item(Icons.auto_awesome, 'Melhorar esta tela com IA', 'A IA refaz só esta tela', () async => _ai()),
+            item(Icons.auto_awesome, 'Melhorar esta tela com IA', 'A IA muda só esta tela e mantém o que já funciona', () async => _ai()),
             item(Icons.translate, 'Traduzir projeto', 'Textos do app no idioma do seu celular (com IA)', () async => _translate()),
             item(Icons.title, 'Título da tela', 'Nome que aparece na barra do app', () async => _rename()),
             item(Icons.apps_outlined, 'Logo, exportar e backup', 'Ícone do app, exportar para o Sketchware Pro', () async {
@@ -3123,11 +3047,6 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
           ],
         ),
         actions: [
-          if (_aiBusy)
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-            ),
           SaveAction(project: p),
           IconButton(
             key: const ValueKey('openDesignDrawer'),

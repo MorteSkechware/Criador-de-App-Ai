@@ -173,7 +173,9 @@ class AiAppBuilder {
         final b = a.block;
         if (b == null) continue;
         _walk(b, (x) {
-          if (x.op == 'intentSetScreen' && x.params.length >= 2 && x.params[1] is String && '${x.params[1]}'.trim().isNotEmpty) {
+          if (x.op == 'intentSetScreen' && x.params.length >= 2 && x.params[1] is String && '${x.params[1]}'.trim().isNotEmpty &&
+              // o nome da classe (HomeActivity, como no .swb) já abre a tela certa: fica como está
+              !p.screens.any((t) => t.activity == x.params[1])) {
             x.params[1] = _ensure(p, '${x.params[1]}', s, notes).name;
           }
           if (const {'intentSetScreen', 'intentPutExtra', 'startActivity', 'intentSetFlags', 'intentSetAction', 'intentSetData'}.contains(x.op) &&

@@ -24,7 +24,6 @@ import 'prompt_sanitizer.dart';
 
 enum AiTask {
   createApp('Criar um app completo'),
-  editScreen('Melhorar uma tela'),
   javaCode('Escrever código Java para uma ação'),
   explainError('Explicar e corrigir erro de compilação'),
   newBlock('Criar um bloco novo'),
@@ -813,9 +812,6 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
 
   String _rules(AiTask t) => switch (t) {
         AiTask.createApp => '$_model\n$_blocksRules\n$_fullAppRules\n${ApiApps.forPrompt}\n${AiBlueprint.forPrompt}\n${AiExamples.forPrompt}\n${AiMemory.instance.forPrompt}',
-        AiTask.editScreen => '$_model\n${AiBlueprint.forPrompt}\n'
-            'Devolva a tela inteira já melhorada conforme o pedido (mesmo name), mantendo o que já funciona. '
-            'summary: o que mudou.',
         AiTask.javaCode => 'Escreva Java 8 para colar numa ação "Código Java" de uma Activity Android '
             '(android.app.Activity, sem AppCompat). Sem imports: use nomes completos fora de android.widget/view/os/content/app. '
             'Componentes da tela estão no contexto e podem ser usados pelo id. code: só o código; explanation: curto.',
@@ -995,22 +991,26 @@ $_newBlockRules
   "manifestTop": XML acrescentado dentro de <manifest> (uses-feature, queries…).
   Fontes e assets aparecem só pelo nome: use-as (fonte no bloco setTypeface; assets em getAssets().open("nome")).
 
-Você é o assistente do projeto e tem liberdade para arrumar e ajustar: corrigir erros (o contexto pode ter o log do build),
-ajustar tamanhos, alinhamentos e cores, reorganizar com layouts, criar blocos novos, criar variáveis, trocar ações e código Java.
+Você é o assistente do projeto: corrige erros (o contexto pode ter o log do build), ajusta o visual, cria blocos, variáveis,
+telas e código Java, conforme o pedido.
+REGRA PRINCIPAL: o app do contexto já existe e funciona. Uma melhoria SOMA ao que existe; ela não refaz o app. Copie a tela do
+contexto e mude só o que o pedido precisa. Todo componente, evento, bloco, variável, More Block, cor, texto e tamanho que o pedido
+não cita volta igual, com o mesmo id. Não troque o estilo da tela se não foi pedido. Ao mexer num evento que já tem blocos,
+mantenha os blocos dele e encaixe os novos no lugar certo.
 Siga as permissões do pedido: o que não foi permitido, não mude.
 Quando o pedido for um app ou uma parte nova (ex.: "crie um dashboard"), faça tudo: as telas que os botões abrem (em screens,
 com conteúdo) e a lógica de cada evento em blocos (navegação: variável kind "intent" + intentSetScreen + startActivity;
-voltar: finishActivity). Nenhum botão novo fica sem lógica. Mantenha o que já funciona e os mesmos ids sempre que possível.
+voltar: finishActivity). Nenhum botão novo fica sem lógica.
 Nada é aplicado sem o criador revisar e aprovar.
 Blocos "javaOff" são blocos com erro que o Criador DESATIVOU sem apagar: o original está dentro deles ("s1").
 Troque cada um por blocos certos com base no original (mesma intenção: componente/tela/variável que existe),
 sem apagar o resto do projeto; se não der, deixe como está. Trabalhe por cima do projeto, sem quebrar o que funciona.
 ANTES DE MUDAR (sempre): faça um diagnóstico do projeto inteiro: leia TODAS as telas, Custom Views, variáveis, More Blocks
-e os blocos de cada evento (e os "Problemas encontrados" do contexto). Depois de fazer o pedido, reestruture os blocos
-afetados para nada ficar faltando: cada botão/item com a lógica dele, variáveis e listas que os blocos usam criadas,
-Custom Views ligadas às listas (itemLayout) com o bindItem preenchendo cada widget, navegação com Intent funcionando,
-nenhum bloco órfão ou com campo vazio. Arrume o layout: centralize e alinhe (align/layoutGravity), espaçamentos 8/16,
-cartões bonitos. Mantenha TODAS as funções que o app já tinha e as que o criador pediu antes na conversa.
+e os blocos de cada evento (e os "Problemas encontrados" do contexto). No que VOCÊ criar ou mudar, nada fica faltando: cada
+botão/item com a lógica dele, variáveis e listas que os blocos usam criadas, Custom Views ligadas às listas (itemLayout) com o
+bindItem preenchendo cada widget, navegação com Intent funcionando, nenhum bloco órfão ou com campo vazio; layout centralizado
+e alinhado (align/layoutGravity), espaçamentos 8/16. Problemas no que já existia: conserte os de "Problemas encontrados"; os
+outros só conte em diagnosis. Mantenha TODAS as funções que o app já tinha e as que o criador pediu antes na conversa.
 Fotos de exemplo para cards (capas, produtos, banners, avatares): declare em "images" {name, label, width, height}
 (o Criador cria cada uma nas Imagens do projeto) e use o name no "text" de image/circleImage ou numa chave do listMap
 com setImageIdentifier no bindItem. Carrossel: recycler com itemLayout de card de largura fixa + recyclerSetLayoutManagerHorizontal
@@ -1024,6 +1024,9 @@ Resposta:
 - projectJson: texto JSON só com os campos GERAIS do projeto que mudaram (customBlocks, javaFiles, resFiles, permissions,
   useAndroidx, manifestApp…), sem "screens" nem "customViews"; "" se nenhum mudou. O que não vier fica como estava.
   Não mude id, packageName, versionName, versionCode nem icon. Nunca coloque chaves, senhas ou tokens.
+- removed: só o que o PEDIDO mandou tirar ou trocar: "tela.id" (componente), "tela.id.evento" (blocos de um evento, ex.:
+  "main.botao.click"), "tela.onOpen", "tela.nome" (variável ou More Block), "tela", "tela.*" (o criador pediu para refazer a tela
+  do zero) ou o nome do arquivo. [] se nada. O que sumir sem estar aqui o Criador põe de volta.
 - materials: lista (pode ser vazia) de materiais do aparelho para trazer ao projeto: {"ref": exatamente a ref da lista
   "Materiais achados no aparelho", "as": nome no projeto (imagem/fonte: nome_minusculo; XML: "drawable/nome.xml"; Java: "Nome.java")}.
   Quando faltar uma imagem, fonte, drawable ou classe e houver material que sirva, prefira trazê-lo em vez de criar do zero;
@@ -1206,7 +1209,6 @@ $_newBlockRules''';
             'apis': _apis(),
             'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
           }),
-        AiTask.editScreen => _obj({'summary': _s, 'screen': _screen()}),
         AiTask.javaCode => _obj({'code': _s, 'explanation': _s}),
         AiTask.newBlock => _obj({..._blockProps, 'explanation': _s}),
         AiTask.blocks => _obj({
@@ -1225,6 +1227,7 @@ $_newBlockRules''';
             'changes': _arr(_s),
             'parts': _arr(_obj({'name': _s, 'json': _s})),
             'projectJson': _s,
+            'removed': _arr(_s),
             'apis': _apis(),
             'materials': _arr(_obj({'ref': _s, 'as': _s, 'why': _s})),
             'images': _arr(_obj({'name': _s, 'label': _s, 'width': _n, 'height': _n})),

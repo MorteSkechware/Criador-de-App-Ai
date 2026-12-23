@@ -124,7 +124,7 @@ class AiWiring {
             walk(b.sub1);
             walk(b.sub2);
             if (b.op != 'intentSetScreen' || b.params.length < 2) continue;
-            final to = p.screen('${b.params[1]}');
+            final to = BlockJava.screenOf(p, '${b.params[1]}');
             if (to == null || to == s) continue;
             final sent = {for (final x in e.blocks) if (x.op == 'intentPutExtra' && x.params.length > 1) '${x.params[1]}'};
             for (final x in _blocksOf(to).where((x) => x.op == 'intentGetString').toList()) {
@@ -172,7 +172,7 @@ class AiWiring {
     // 1º: outra tela já manda o vídeo para esta
     for (final other in p.screens.where((o) => o != s)) {
       for (final e in [_Event(other, other.onOpen), ..._tapEvents(p, other), for (final f in other.funcs) _Event(other, f.actions)]) {
-        if (!e.blocks.any((b) => b.op == 'intentSetScreen' && b.params.length > 1 && '${b.params[1]}' == s.name)) continue;
+        if (!e.blocks.any((b) => b.op == 'intentSetScreen' && b.params.length > 1 && BlockJava.screenOf(p, '${b.params[1]}') == s)) continue;
         for (final b in e.blocks.where((b) => b.op == 'intentPutExtra' && b.params.length > 1)) {
           final k = '${b.params[1]}';
           if (!_isVideoKey(k)) continue;
@@ -271,7 +271,8 @@ class AiWiring {
   /// A IA escreveu a lista no lugar da posição ou do texto (ex.: strToListMap(lista, json)).
   static void _swapped(AppScreen s, _Event e, Block b, int i, List<String> toks, bool Function(Object?) fits, List<String> notes) {
     final now = b.params[i];
-    if (fits(now) || now is Block && now.op == 'getVar') return;
+    // lista que vem do evento (ex.: "data" do Ao montar o item) também está certa
+    if (fits(now) || now is Block && const {'getVar', 'getArg'}.contains(now.op)) return;
     for (var k = 0; k < toks.length; k++) {
       if (k == i || !fits(b.params[k])) continue;
       // num campo de texto, o nome da lista pode ser só um texto: exige o valor trocado do outro lado
@@ -330,6 +331,8 @@ class AiWiring {
   static void _reads(AppScreen s, _Event e, List<String> notes) {
     for (final b in e.blocks) {
       if (b.op != 'getVar' || s.vars.any((v) => v.name == b.spec)) continue;
+      // só leitura de valor: tipo "v" (.swb) é o próprio componente, passado para o bloco
+      if (!const {'', 's', 'd', 'b'}.contains(b.type)) continue;
       final n = b.spec.trim();
       if (e.args.contains(n)) {
         b.op = 'getArg';

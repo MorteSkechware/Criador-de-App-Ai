@@ -62,6 +62,9 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
     'Contador de copos de água por dia com vibração',
   ];
 
+  /// Descrição que gerou o app na tela.
+  String _created = '';
+
   @override
   void dispose() {
     _desc.dispose();
@@ -113,6 +116,7 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
       final check = AiProjectCheck.run(draft);
       setState(() {
         _draft = draft;
+        _created = _desc.text.trim();
         _check = check;
         _summary = '${r['summary'] ?? ''}';
         _notes = notes;
@@ -130,6 +134,29 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Mudança no app que já foi criado: vai para o assistente, que mexe só no pedido. Criar de novo faria outro app
+  /// e perderia o que já estava pronto.
+  Future<void> _change(AppProject d, String request) async {
+    await _bringChosen(d);
+    await Storage.instance.save(d);
+    if (!mounted) return;
+    final r = await openAiAssistant(context, d, request: request.isEmpty ? null : request, autoAsk: request.isNotEmpty);
+    if (!mounted) return;
+    setState(() {
+      if (r != null) {
+        _created = _desc.text.trim();
+        _check = AiProjectCheck.run(d);
+      }
+    });
+  }
+
+  /// O que foi escrito depois que o app ficou pronto ('' = nada novo).
+  String get _newRequest {
+    final now = _desc.text.trim();
+    if (now == _created) return '';
+    return (_created.isNotEmpty && now.startsWith(_created) ? now.substring(_created.length) : now).replaceFirst(RegExp(r'^[\s.,;:]+'), '');
   }
 
   /// Põe no app os arquivos que o criador confirmou.
@@ -154,8 +181,8 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
           controller: _desc,
           minLines: 3,
           maxLines: 8,
-          decoration: const InputDecoration(
-            labelText: 'Descreva o app',
+          decoration: InputDecoration(
+            labelText: d == null ? 'Descreva o app' : 'O que mudar neste app?',
             hintText: 'Ex.: um app de receitas com uma tela de lista e outra de detalhes…',
           ),
         ),
@@ -218,12 +245,15 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
         if (_status != null) Text(_status!, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 12),
         FilledButton.icon(
-          onPressed: _busy ? null : _create,
+          key: const ValueKey('createOrChange'),
+          onPressed: _busy ? null : (d == null ? _create : () => _change(d, _newRequest)),
           icon: _busy
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.auto_awesome),
-          label: Text(_busy ? 'A IA está criando…' : (d == null ? 'Criar' : 'Criar de novo')),
+          label: Text(_busy ? 'A IA está criando…' : (d == null ? 'Criar' : 'Mudar este app (mantém o resto)')),
         ),
+        if (d != null && !_busy)
+          TextButton(key: const ValueKey('createAgain'), onPressed: _create, child: const Text('Criar outro app do zero')),
         if (_asking)
           Row(children: [
             Expanded(
@@ -317,13 +347,7 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
           // continuar conversando com a IA sobre este mesmo app (ela faz o diagnóstico antes de cada mudança)
           OutlinedButton.icon(
             key: const ValueKey('talkToAi'),
-            onPressed: () async {
-              await _bringChosen(d);
-              await Storage.instance.save(d);
-              if (!context.mounted) return;
-              await openAiAssistant(context, d);
-              if (mounted) setState(() {});
-            },
+            onPressed: () => _change(d, ''),
             icon: const Icon(Icons.forum_outlined),
             label: const Text('Pedir mais mudanças à IA'),
           ),
