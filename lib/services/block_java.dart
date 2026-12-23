@@ -373,6 +373,9 @@ class BlockJava {
   String? _code;
 
   /// O código Java escrito à mão nesta tela (código direto, ações Java, declarações) declara [name]?
+  /// O código Java da tela [s] já declara essa variável?
+  static bool declaredInCode(AppProject p, AppScreen s, String name) => BlockJava(p, s, (_, _, _) {})._declaredInCode(name);
+
   bool _declaredInCode(String name) {
     if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name)) return false;
     _code ??= [
@@ -459,7 +462,10 @@ class BlockJava {
   }
 
   String _menu(String kind, String v) {
-    if (v.isEmpty) throw _Bad('falta escolher "$kind"');
+    if (v.isEmpty) {
+      final label = kind == 'list' ? 'Lista' : VarKind.values.where((k) => k.menu == kind).firstOrNull?.label;
+      throw _Bad('falta escolher "${label ?? kind}"');
+    }
     final ck = _compKinds[kind];
     if (ck != null) {
       final c = s.all.where((c) => c.id == v).firstOrNull;

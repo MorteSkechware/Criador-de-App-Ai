@@ -952,6 +952,9 @@ $_model
   guardam outros componentes em "children". Campos deles: padding (dp), align, background, height (0 = automático).
   Dentro de linearH use "weight" (ex.: 1) para dividir a largura. Ids continuam únicos na tela toda.
 - Ações podem ser blocos: {"type":"block","block":{"op":...,"p":[valores ou blocos],"s1":[ações dentro],"s2":[senão]}}.
+  Um valor encaixado também é um objeto: {"op":"doToast","p":[{"op":"getText","p":["nome"]}]}; variável {"op":"getVar","spec":"nome","type":"s"};
+  argumento do evento {"op":"getArg","spec":"position"}. Os exemplos mais abaixo usam args, inside e "=op(...)": aqui escreva p, s1 e objetos.
+$_wiringRules
   Blocos existentes (op | texto | tipo):
 ${blockDefs.map((d) => '${d.op} | ${d.spec} | "${d.type}"').join('\n')}
 - Blocos novos do projeto ficam em "customBlocks": {name, spec, type, java, color}. Regras:
@@ -1024,7 +1027,18 @@ use nomes completos fora de android.widget/view/os/content/app/java.util):
   Os valores chegam como expressões Java já prontas (texto entre aspas, número double, componente pelo id).
   Comandos terminam com ";". Blocos de valor são UMA expressão (sem ";"). Para contexto use NomeDaTela.this ou getApplicationContext().''';
 
+  static const _wiringRules = '''
+BLOCOS LIGADOS (obrigatório):
+- Todo campo %m de todo bloco vem preenchido com um nome que existe na tela. Campo %m vazio é erro.
+- Antes de usar uma variável, lista ou componente (sharedPreferences, intent, timer, requestNetwork…), declare em "vars" da MESMA tela.
+- strToListMap: 1º o texto JSON, 2º a lista. listMapToStr: a lista. addListMap: chave, valor, lista. setListMap: chave, valor, posição, lista.
+- Lista vazia se confere com "==" entre lengthList(lista) e 0, nunca com isEmpty(listMapToStr(lista)).
+- requestNetwork só funciona completo: startRequestNetwork + evento onResponse (lê a resposta e mostra) + onErrorResponse (avisa).
+- timer, filePicker, camera, login e outros componentes com evento: escreva também o evento que usa o resultado.
+- Dados salvos: quem salva numa chave precisa de quem leia a mesma chave ao abrir a tela.''';
+
   static String get _blocksRules => '''
+$_wiringRules
 Blocos disponíveis (op | texto | tipo: " " comando, c/e com encaixe, f final, s texto, d número, b condição):
 ${blockDefs.map((d) => '${d.op} | ${d.spec} | "${d.type}"').join('\n')}
 ${customBlockDefs.isEmpty ? '' : 'Blocos do projeto ("Meus blocos"):\n${customBlockDefs.values.map((d) => '${d.op} | ${d.spec} | "${d.type}"').join('\n')}'}

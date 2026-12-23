@@ -273,6 +273,9 @@ class CodeGen {
   }
 
   /// Argumentos de um More Block: nome -> variável Java, e tipos.
+  /// Nomes dos parâmetros de um evento de componente (position, charSeq…).
+  static Set<String> eventArgs(EventType e) => {for (final n in _JavaScreen.argsOf(e).keys) if (!n.startsWith('@')) n};
+
   static (Map<String, String>, Map<String, String>) funcArgs(ScreenFunc f) => (
         {for (final (_, n) in f.params) n: '_$n'},
         {for (final (k, n) in f.params) n: ScreenFunc.argType(k)},

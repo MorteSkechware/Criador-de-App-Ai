@@ -137,4 +137,27 @@ void main() {
     expect(r.project.screen('main'), isNotNull);
     await server.close(force: true);
   });
+
+  test('sobrou problema: a IA recebe a lista e termina, uma vez só', () async {
+    final p = AppProject(id: 't', name: 'Termina', packageName: 'com.teste.termina');
+    Map<String, Object> answer(List<Object> onOpen) => {
+          'summary': 'Fiz a lista.',
+          'diagnosis': [],
+          'changes': [],
+          'parts': [
+            {'name': 'main', 'json': jsonEncode({'name': 'main', 'title': 'Main', 'components': [], 'onOpen': onOpen})},
+          ],
+          'projectJson': '',
+        };
+    var n = 0;
+    final (server, prompts) = await _server((_) => answer([
+          {'type': 'block', 'block': {'op': 'strToListMap', 'p': ['[]', if (n++ > 0) 'filmes']}},
+        ]));
+    final r = await AiAssistant.ask(p, 'crie a lista', AiPermissions());
+    expect(prompts, hasLength(2));
+    expect(prompts[1], contains('falta escolher'));
+    expect(r.problems, isEmpty);
+    expect(r.summary, 'Fiz a lista.');
+    await server.close(force: true);
+  });
 }

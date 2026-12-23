@@ -1,5 +1,6 @@
 import '../models/app_project.dart';
 import '../models/blocks.dart';
+import 'ai_wiring.dart';
 import '../models/motion.dart';
 import 'block_java.dart';
 import 'codegen.dart';
@@ -501,6 +502,7 @@ class AiAppBuilder {
     }
     p.link();
     notes.addAll(repairBlocks(p));
+    notes.addAll(AiWiring.complete(p));
     return notes;
   }
 

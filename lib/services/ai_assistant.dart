@@ -5,8 +5,10 @@ import 'dart:convert';
 import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
+import 'ai_blocks.dart';
 import 'ai_blueprint.dart';
 import 'ai_service.dart';
+import 'ai_wiring.dart';
 import 'codegen.dart';
 import 'local_materials.dart';
 import 'sample_images.dart';
@@ -109,7 +111,7 @@ class AiAssistant {
     final mats = await LocalMaterials.describe(offered);
     // 1º o Criador conserta sozinho o que tem conserto certo (sem apagar nada); a IA trabalha por cima disso
     final fixed = AppProject.fromJson(p.toJson());
-    final auto = CodeGen.autoFix(fixed);
+    final auto = _fixAlone(fixed);
     final base = fixed.toJson();
     final autoNotes = [for (final x in auto) 'Sem IA: $x'];
     Future<Map<String, dynamic>> call(AppProject cur, String focus) => AiService.instance.run(
@@ -125,6 +127,7 @@ class AiAssistant {
         try {
           r = await call(fixed, '');
           prop = parse(r, p, perm, base: base, before: autoNotes);
+          prop = await _again(r, prop, p, perm, call, onStatus, autoNotes);
         } on AiException catch (e) {
           // resposta grande demais ou quebrada: tenta de novo em partes, uma tela de cada vez
           final each = plan(fixed, limit: 1);
@@ -151,6 +154,43 @@ class AiAssistant {
       ..suggested = LocalMaterials.suggestions(offered, r['materials']);
   }
 
+  /// Sobrou problema que o Criador não resolve sozinho: a IA vê a lista e termina o que deixou pela metade.
+  /// Uma vez só (gasta um pedido), e fica a melhor das duas respostas.
+  static Future<AiProposal> _again(
+    Map<String, dynamic> first,
+    AiProposal prop,
+    AppProject p,
+    AiPermissions perm,
+    Future<Map<String, dynamic>> Function(AppProject, String) call,
+    void Function(String?)? onStatus,
+    List<String> before,
+  ) async {
+    if (!perm.logic || prop.problems.isEmpty) return prop;
+    onStatus?.call('A IA está terminando ${prop.problems.length} ponto(s) que ficaram incompletos…');
+    try {
+      final r = await call(
+          prop.project,
+          '\n\nO pedido acima JÁ FOI FEITO no projeto do contexto. Agora só termine o que ficou incompleto, sem mudar o resto:\n'
+          '${prop.problems.take(20).map((x) => '- $x').join('\n')}');
+      final next = parse(
+        {
+          ...r,
+          'summary': '${first['summary'] ?? ''}',
+          'diagnosis': first['diagnosis'],
+          'changes': [...(first['changes'] as List? ?? const []), ...(r['changes'] as List? ?? const [])],
+          'images': [...(first['images'] as List? ?? const []), ...(r['images'] as List? ?? const [])],
+        },
+        p,
+        perm,
+        base: prop.project.toJson(),
+        before: before,
+      );
+      return next.problems.length < prop.problems.length ? next : prop;
+    } on AiException {
+      return prop; // sem cota, cancelado ou resposta quebrada: vale a primeira
+    }
+  }
+
   /// Traz para a proposta os materiais que o criador confirmou e refaz a verificação.
   static Future<AiProposal> useMaterials(AppProject p, AiProposal prop, List<MaterialSuggestion> chosen) async {
     if (chosen.isEmpty) return prop;
@@ -175,6 +215,12 @@ class AiAssistant {
       ..brought = brought;
   }
 
+  /// Conserto sem IA: 1º liga o que está solto (senão o bloco seria desativado), depois o resto.
+  static List<String> _fixAlone(AppProject p) {
+    useProjectBlocks(p.customBlocks);
+    return [...AiAppBuilder.repairBlocks(p), ...AiWiring.complete(p), ...CodeGen.autoFix(p)];
+  }
+
   /// Lê a resposta. Lança [AiException] se o JSON do projeto não servir.
   static AiProposal parse(Map<String, dynamic> r, AppProject p, AiPermissions perm, {Map<String, dynamic>? base, List<String> before = const []}) {
     final skipped = <String>[];
@@ -185,7 +231,7 @@ class AiAssistant {
   /// Só o conserto sem IA (botão "Consertar sem IA"): nada é apagado, o criador revisa antes de aplicar.
   static AiProposal autoFixOnly(AppProject p, AiPermissions perm) {
     final fixed = AppProject.fromJson(p.toJson());
-    final auto = CodeGen.autoFix(fixed);
+    final auto = _fixAlone(fixed);
     return _finish(
       fixed.toJson(),
       {'summary': auto.isEmpty ? 'Nada com conserto certo sem IA. Peça à IA.' : 'O Criador consertou ${auto.length} coisa(s) sem IA. O que tinha erro ficou desativado, com o original guardado.'},
@@ -305,14 +351,15 @@ class AiAssistant {
         if (parts.isEmpty) throw AiException('A IA não devolveu o projeto num formato válido. Tente de novo ou peça algo menor.');
         skipped.add('Os campos gerais do projeto vieram com erro e ficaram como estavam.');
       } else {
-        j.addAll(d);
+        j.addAll(AiBlocks.fixJson(d) as Map<String, dynamic>);
         used = true;
       }
     }
     for (final part in parts) {
       if (part is! Map) continue;
       var name = '${part['name'] ?? ''}'.trim();
-      final s = _decodeLoose(part['json']);
+      final loose = _decodeLoose(part['json']);
+      final s = loose == null ? null : AiBlocks.fixJson(loose) as Map<String, dynamic>;
       if (s == null) {
         skipped.add('A parte "$name" veio com erro e ficou como estava.');
         continue;
@@ -367,7 +414,7 @@ class AiAssistant {
     // telas que os botões abrem e variáveis Intent que faltaram
     final added = perm.screens ? AiAppBuilder.complete(q, reportIdle: false, known: p) : const <String>[];
     // conserta enganos comuns nos blocos (e a IA aprende com eles)
-    final repaired = [...AiAppBuilder.repairBlocks(q), ...AiBlueprint.apply(q)];
+    final repaired = [...AiAppBuilder.repairBlocks(q), ...AiWiring.complete(q), ...AiBlueprint.apply(q)];
     unawaited(AiMemory.instance.learnFromNotes(repaired));
     // fotos fictícias dos cards (o desenho entra já; a foto de exemplo vem depois, em ask)
     final pics = SampleImage.listFrom(r['images']).where((x) => !p.images.containsKey(x.name)).toList();
