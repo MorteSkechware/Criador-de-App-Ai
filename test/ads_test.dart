@@ -53,6 +53,13 @@ void main() {
     }
   });
 
+  // 24/12: a build do main falhou porque um teste baixou o anúncio já ligado e chamou o AdMob, que não existe no computador
+  test('fora do Android não baixa nada nem chama o AdMob', () async {
+    final s = AdsService(client: MockClient((_) async => fail('não pode usar a internet')));
+    await s.load();
+    expect(s.ready.value, isNull);
+  });
+
   test('em teste usa o bloco do Google; valendo usa o do Criador', () {
     expect(AdConfig.of(_json(test: true))!.banner, AdConfig.testBanner);
     expect(AdConfig.of(_json())!.banner, _unit);
