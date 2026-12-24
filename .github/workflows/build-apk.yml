@@ -76,6 +76,15 @@ jobs:
             unzip -l build/app/outputs/flutter-apk/app-release.apk "$f" > /dev/null || { echo "Falta $f no APK"; exit 1; }
           done
 
+      # O R8 já tirou este construtor uma vez e o app fechava ao abrir, sem nenhum teste acusar
+      - name: Conferir se o app consegue abrir (banco do WorkManager, usado pelo AdMob)
+        run: |
+          mkdir -p "$RUNNER_TEMP/dex" && unzip -qo build/app/outputs/flutter-apk/app-release.apk 'classes*.dex' -d "$RUNNER_TEMP/dex"
+          DEXDUMP=$(ls "$ANDROID_HOME"/build-tools/*/dexdump | sort -V | tail -1)
+          for d in "$RUNNER_TEMP"/dex/*.dex; do "$DEXDUMP" "$d"; done > "$RUNNER_TEMP/dex.txt"
+          awk '/Class descriptor/{c=$0} /name  *: .<init>/ && c ~ /androidx\/work\/impl\/WorkDatabase_Impl;/{ok=1} END{exit !ok}' "$RUNNER_TEMP/dex.txt" \
+            || { echo "WorkDatabase_Impl sem construtor: o app fecharia ao abrir"; exit 1; }
+
       - uses: actions/upload-artifact@v4
         with:
           name: criador-apps-ia-apk
