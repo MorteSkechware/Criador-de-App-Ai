@@ -71,12 +71,14 @@ void main() {
     expect(await off.config(), isNull);
   });
 
-  test('o arquivo do repositório começa desligado e o manifesto tem o App ID (sem ele o app fecha ao abrir)', () {
+  test('o arquivo do repositório é válido e o manifesto tem o App ID (sem ele o app fecha ao abrir)', () {
     final j = jsonDecode(File('docs/anuncio.json').readAsStringSync()) as Map;
     expect((j['admob'] as Map).keys, containsAll(['ativo', 'teste', 'banner']));
-    expect(AdConfig.of(j), isNull);
+    // o bloco e o App ID são da mesma conta
+    final conta = RegExp(r'ca-app-pub-\d{16}').stringMatch('${(j['admob'] as Map)['banner']}')!;
+    expect(AdConfig.of({'admob': {...j['admob'] as Map, 'ativo': true, 'teste': false}}), isNotNull);
     expect(File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
-        matches(RegExp(r'com\.google\.android\.gms\.ads\.APPLICATION_ID"\s+android:value="ca-app-pub-\d{16}~\d+"')));
+        matches(RegExp('com\\.google\\.android\\.gms\\.ads\\.APPLICATION_ID"\\s+android:value="$conta~\\d+"')));
   });
 
   testWidgets('a faixa só ocupa espaço quando o anúncio carrega', (t) async {
