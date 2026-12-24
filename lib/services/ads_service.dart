@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
@@ -33,12 +34,15 @@ class AdConfig {
 class AdsService {
   AdsService({http.Client? client, Future<bool> Function()? start})
       : _client = client ?? http.Client(),
+        // Platform (e não defaultTargetPlatform, que nos testes diz Android): fora do aparelho não há AdMob
+        _on = start != null || Platform.isAndroid,
         _start = start ?? _startAdMob;
 
   static AdsService instance = AdsService();
 
   final http.Client _client;
   final Future<bool> Function() _start;
+  final bool _on;
 
   static const url = 'https://raw.githubusercontent.com/$githubRepo/main/docs/anuncio.json';
   static const _body = 'anuncio:body', _at = 'anuncio:at';
@@ -51,6 +55,7 @@ class AdsService {
   Future<void> load() => _loading ??= _load();
 
   Future<void> _load() async {
+    if (!_on) return;
     final c = await config();
     if (c == null) return;
     try {
@@ -86,7 +91,6 @@ class AdsService {
   }
 
   static Future<bool> _startAdMob() async {
-    if (defaultTargetPlatform != TargetPlatform.android) return false;
     await MobileAds.instance.initialize().timeout(const Duration(seconds: 30));
     return true;
   }
