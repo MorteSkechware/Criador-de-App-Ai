@@ -21,7 +21,7 @@ import 'signing_screen.dart';
 import 'sketchware_screen.dart';
 import '../widgets/ai_assistant.dart';
 import 'settings_screen.dart';
-import '../services/unity_ads_service.dart';
+import '../services/ads_service.dart';
 import '../widgets/ad_banner.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -39,27 +39,14 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     Storage.instance.revision.addListener(_load);
     _load();
-    UnityAdsService.instance.ready.addListener(_adsChanged);
-    UnityAdsService.instance.load();
+    AdsService.instance.load();
   }
 
   @override
   void dispose() {
     Storage.instance.revision.removeListener(_load);
-    UnityAdsService.instance.ready.removeListener(_adsChanged);
     _search.dispose();
     super.dispose();
-  }
-
-  void _adsChanged() {
-    if (mounted) setState(() {});
-  }
-
-  /// Vídeo da Unity que a pessoa escolhe ver para ajudar o projeto.
-  Future<void> _support() async {
-    _msg('Carregando o anúncio…');
-    final seen = await UnityAdsService.instance.watch();
-    if (mounted) _msg(seen ? 'Obrigado! Você ajudou o Criador.' : 'O anúncio não abriu ou foi fechado antes do fim.');
   }
 
   Future<void> _load() async {
@@ -309,7 +296,6 @@ class _HomeScreenState extends State<HomeScreen> {
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ApkWorkbenchPage())),
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PackageSplitterPage())),
       () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ApiLabPage())),
-      _support,
     ];
     Widget section(String t) => Padding(
       padding: const EdgeInsets.fromLTRB(28, 16, 16, 10),
@@ -378,7 +364,6 @@ class _HomeScreenState extends State<HomeScreen> {
             d(Icons.handyman_outlined, 'Oficina de APK'),
             d(Icons.call_split, 'Dividir e juntar arquivos'),
             d(Icons.api, 'Laboratório de API'),
-            if (UnityAdsService.instance.ready.value?.video.isNotEmpty ?? false) d(Icons.favorite_border, 'Apoiar: ver um anúncio'),
             const SizedBox(height: 16),
           ],
         ),

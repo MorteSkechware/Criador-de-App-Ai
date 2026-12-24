@@ -1,9 +1,7 @@
 {
-  "unity": {
+  "admob": {
     "ativo": false,
     "teste": true,
-    "gameId": "",
-    "banner": "Banner_Android",
-    "video": "Rewarded_Android"
+    "banner": ""
   }
 }
