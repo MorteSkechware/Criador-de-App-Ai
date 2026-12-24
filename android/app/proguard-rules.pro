@@ -6,3 +6,8 @@
 -dontwarn **
 -dontoptimize
 -keep class javax.lang.model.** { *; }
+# AdMob traz o WorkManager, que abre o banco dele junto com o app e cria a classe pelo nome (reflexão).
+# Sem isto o R8 tira o construtor de WorkDatabase_Impl e o app fecha antes de abrir (24/12).
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.ListenableWorker { <init>(...); }
+-keep class * extends androidx.work.InputMerger { <init>(); }
