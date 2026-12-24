@@ -411,6 +411,9 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
 
   bool _dragging = false;
 
+  /// Peça nova vindo da paleta: a bolinha da IA sai da frente (sem lixeira, ela ainda não está na tela).
+  bool _fromPalette = false;
+
   /// Tamanhos de quando o widget sai da paleta, iguais aos Icon*.getBean() do Sketchware Pro:
   /// o padrão é wrap_content; estes vêm com largura match_parent...
   static const _proMatchWidth = proMatchWidth;
@@ -755,7 +758,8 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     );
   }
 
-  /// Lixeira (aparece embaixo enquanto arrasta um componente da tela).
+  /// Lixeira: faixa só dela embaixo da área de trabalho, como no Sketchware. O espaço fica sempre reservado
+  /// (a tela não pula ao começar a arrastar) e nunca tampa o rodapé, onde também se solta peça.
   Widget _trash() {
     final cs = Theme.of(context).colorScheme;
     return DragTarget<Object>(
@@ -765,30 +769,36 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
         Storage.instance.tick();
         _delete(d.data as AppComponent);
       },
-      builder: (_, cand, _) => AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        height: 64,
-        decoration: BoxDecoration(
-          color: cand.isNotEmpty ? cs.error : cs.errorContainer,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))],
-        ),
-        alignment: Alignment.center,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.delete, color: cand.isNotEmpty ? cs.onError : cs.onErrorContainer),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                'Solte aqui para excluir',
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: cand.isNotEmpty ? cs.onError : cs.onErrorContainer, fontWeight: FontWeight.w500),
-              ),
+      builder: (_, cand, _) {
+        final over = cand.isNotEmpty;
+        final fg = over ? cs.onError : (_dragging ? cs.onErrorContainer : cs.outline);
+        // a faixa inteira recebe a peça; só o desenho é pequeno
+        return Container(
+          key: const ValueKey('trash'),
+          height: 36,
+          color: Colors.transparent,
+          alignment: Alignment.center,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: over ? cs.error : (_dragging ? cs.errorContainer : Colors.transparent),
+              borderRadius: BorderRadius.circular(14),
             ),
-          ],
-        ),
-      ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(_dragging ? Icons.delete : Icons.delete_outline, size: 18, color: fg),
+                if (_dragging) ...[
+                  const SizedBox(width: 6),
+                  Text('Excluir', style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w500)),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -2213,18 +2223,10 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
               children: [
                 _palette(),
                 Expanded(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: Container(
-                          color: Color.lerp(cs.surfaceContainerHighest, Colors.grey, 0.15),
-                          padding: const EdgeInsets.fromLTRB(0, 4, 4, 0),
-                          child: _preview(),
-                        ),
-                      ),
-                      // lixeira por cima, como o delete_view do Sketchware Pro (não empurra o celular)
-                      if (_dragging) Positioned(left: 16, right: 16, bottom: 12, child: _trash()),
-                    ],
+                  child: Container(
+                    color: Color.lerp(cs.surfaceContainerHighest, Colors.grey, 0.15),
+                    padding: const EdgeInsets.fromLTRB(0, 4, 4, 0),
+                    child: Column(children: [Expanded(child: _preview()), _trash()]),
                   ),
                 ),
               ],
@@ -2244,7 +2246,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         setState(() {
-          _dragging = false;
+          _dragging = _fromPalette = false;
           _dragGen++;
         });
       }
@@ -2255,7 +2257,10 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
 
   void _grabFromPalette() {
     Storage.instance.grab();
-    if (_selected != null) setState(() => _selected = null);
+    setState(() {
+      _selected = null;
+      _fromPalette = true;
+    });
   }
 
   Future<void> _openEvent(
@@ -3174,6 +3179,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
       // na paleta, arrastar para o lado pega o widget.
       // IA flutuante (mod menu): arrasta para qualquer canto, escreve ou fala o pedido
       body: AiFloating(
+        hidden: _dragging || _fromPalette,
         onRequest: (t) => _assistant(request: t),
         onOpenFull: () => _assistant(),
         child: TabBarView(

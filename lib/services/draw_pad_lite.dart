@@ -23,23 +23,38 @@ class DrawPadOptions {
 /// Área de desenhar com o dedo (assinatura, rabisco, pintura). Uma classe só, sem biblioteca, no pacote do app.
 /// As opções vêm do android:tag. No Sketchware Pro o componente é um LinearLayout e [of] põe a área dentro dele,
 /// então os mesmos blocos funcionam nos dois.
-const drawPadJava = r"""
+///
+/// Java que desenha direto na imagem (id.canvas.drawText…) precisa dela pronta assim que a tela tem tamanho;
+/// sem esse uso ela não é criada, porque ocupa memória.
+String drawPadSource(String package, Iterable<String> code) {
+  final java = _drawPadJava.replaceFirst('package PKG;', 'package $package;');
+  final direct = RegExp(r'\.(bitmap|canvas)\b(?!\s*\()');
+  return code.any(direct.hasMatch) ? java.replaceFirst('TELA = false', 'TELA = true') : java;
+}
+
+const _drawPadJava = r"""
 package PKG;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.RectF;
+import android.net.Uri;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 
 public class DesenhoView extends View {
@@ -49,6 +64,15 @@ public class DesenhoView extends View {
         float largura;
         boolean borracha, simetria;
     }
+
+    private static final boolean TELA = false;
+
+    /** Imagem embaixo dos tracos (inteira, centralizada). Pode ser trocada direto: area.bitmap = foto; */
+    public Bitmap bitmap;
+    /** Desenha na imagem por codigo: area.canvas.drawText(...); */
+    public Canvas canvas = new Canvas();
+    private Bitmap propria;
+    private final Paint foto = new Paint(Paint.FILTER_BITMAP_FLAG);
 
     private final ArrayList<Traco> tracos = new ArrayList<Traco>();
     private final ArrayList<Traco> desfeitos = new ArrayList<Traco>();
@@ -111,7 +135,84 @@ public class DesenhoView extends View {
     public void setBorracha(boolean b) { borracha = b; }
     public void setSimetria(boolean b) { simetria = b; invalidate(); }
     public void setGrade(boolean b) { grade = b; invalidate(); }
-    public boolean vazio() { return tracos.isEmpty(); }
+    public boolean vazio() { return tracos.isEmpty() && (bitmap == null || bitmap == propria); }
+
+    /** Poe uma imagem embaixo do desenho (null tira). */
+    public void setImageBitmap(Bitmap b) {
+        // o canvas so escreve em imagem que pode ser mudada
+        if (b != null && !b.isMutable()) b = b.copy(Bitmap.Config.ARGB_8888, true);
+        bitmap = b;
+        canvas = b == null ? new Canvas() : new Canvas(b);
+        if (b == null) telaPropria();
+        invalidate();
+    }
+
+    public void setBitmap(Bitmap b) { setImageBitmap(b); }
+    public Bitmap getBitmap() { return imagem(); }
+
+    /** Abre a imagem de um arquivo, de um content:// (galeria) ou da pasta do app. "" tira a imagem. */
+    public boolean abrirImagem(String caminho) {
+        if (caminho == null || caminho.trim().isEmpty()) {
+            setImageBitmap(null);
+            return true;
+        }
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            ler(caminho.trim(), o);
+            // foto grande entra reduzida, senao falta memoria
+            int max = Math.max(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels);
+            int n = 1;
+            while (Math.max(o.outWidth, o.outHeight) / (n * 2) >= max) n *= 2;
+            o = new BitmapFactory.Options();
+            o.inSampleSize = n;
+            o.inMutable = true;
+            Bitmap b = ler(caminho.trim(), o);
+            if (b == null) return false;
+            setImageBitmap(b);
+            return true;
+        } catch (IOException e) {
+            return false;
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
+
+    private Bitmap ler(String caminho, BitmapFactory.Options o) throws IOException {
+        InputStream in;
+        if (caminho.startsWith("content:")) {
+            in = getContext().getContentResolver().openInputStream(Uri.parse(caminho));
+        } else {
+            File f = new File(caminho.startsWith("file:") ? Uri.parse(caminho).getPath() : caminho);
+            in = new FileInputStream(f.isAbsolute() ? f : new File(getContext().getFilesDir(), caminho));
+        }
+        if (in == null) return null;
+        try {
+            return BitmapFactory.decodeStream(in, null, o);
+        } finally {
+            in.close();
+        }
+    }
+
+    private void telaPropria() {
+        if (!TELA || bitmap != null || getWidth() <= 0 || getHeight() <= 0) return;
+        bitmap = propria = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
+        canvas = new Canvas(bitmap);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        telaPropria();
+    }
+
+    private void desenharFoto(Canvas c) {
+        if (bitmap == null || bitmap.isRecycled()) return;
+        float k = Math.min(getWidth() / (float) bitmap.getWidth(), getHeight() / (float) bitmap.getHeight());
+        float w = bitmap.getWidth() * k, h = bitmap.getHeight() * k;
+        float x = (getWidth() - w) / 2, y = (getHeight() - h) / 2;
+        c.drawBitmap(bitmap, null, new RectF(x, y, x + w, y + h), foto);
+    }
 
     public void desfazer() {
         if (tracos.isEmpty()) return;
@@ -125,7 +226,9 @@ public class DesenhoView extends View {
         invalidate();
     }
 
+    /** Apaga os tracos; a imagem aberta continua. */
     public void limpar() {
+        if (bitmap != null && bitmap == propria) bitmap.eraseColor(Color.TRANSPARENT);
         tracos.clear();
         desfeitos.clear();
         atual = null;
@@ -139,6 +242,7 @@ public class DesenhoView extends View {
         Canvas c = new Canvas(b);
         if (getBackground() != null) getBackground().draw(c);
         else if (getParent() instanceof View && ((View) getParent()).getBackground() != null) ((View) getParent()).getBackground().draw(c);
+        desenharFoto(c);
         desenharTracos(c);
         return b;
     }
@@ -215,6 +319,7 @@ public class DesenhoView extends View {
     @Override
     protected void onDraw(Canvas c) {
         super.onDraw(c);
+        desenharFoto(c);
         if (grade) {
             float passo = dp(24);
             for (float x = passo; x < getWidth(); x += passo) c.drawLine(x, 0, x, getHeight(), guia);

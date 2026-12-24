@@ -21,6 +21,8 @@ import 'signing_screen.dart';
 import 'sketchware_screen.dart';
 import '../widgets/ai_assistant.dart';
 import 'settings_screen.dart';
+import '../services/ads_service.dart';
+import '../widgets/ad_banner.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -37,6 +39,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     Storage.instance.revision.addListener(_load);
     _load();
+    AdsService.instance.load();
   }
 
   @override
@@ -381,6 +384,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       key: _scaffold,
       drawer: _drawer(),
+      bottomNavigationBar: const AdBanner(),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _newApp,
         icon: const Icon(Icons.add),

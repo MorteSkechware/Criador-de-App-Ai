@@ -374,6 +374,52 @@ void main() {
     expect(b, const Size(50, 30));
   });
 
+  // Daniel (23/12): a lixeira ficava por cima do rodapé da tela e não dava para soltar o botão na linha da mensagem
+  testWidgets('arrastar para o rodapé: a lixeira e a IA não tampam, e a sombra não cresce', (t) async {
+    await big(t);
+    final p = AppProject(id: 'r', name: 'Chat', packageName: 'com.a.chat', freeLayout: true);
+    final sc = p.screens.first;
+    final row = AppComponent(id: 'linha', type: CompType.linearH, width: 'match', children: [AppComponent(id: 'msg', type: CompType.input, hint: 'Digite', width: '120')]);
+    final send = AppComponent(id: 'btn_enviar', type: CompType.button, text: 'Enviar');
+    sc.components
+      ..clear()
+      ..addAll([AppComponent(id: 'corpo', type: CompType.linearV, width: 'match', height: -1), send, row]);
+    await t.pumpWidget(MaterialApp(home: ScreenEditor(project: p, screen: sc)));
+    await settle(t);
+    final area = t.getRect(find.byType(PhonePreview));
+    Rect of(AppComponent c) => t.getRect(find.byWidgetPredicate((w) => w is Draggable<Object> && w.data == c).first);
+    final button = of(send), line = of(row);
+    expect(find.byKey(const ValueKey('aiFloatingButton')), findsOneWidget);
+    final g = await t.startGesture(button.centerLeft + const Offset(20, 0));
+    await t.pump(const Duration(milliseconds: 700));
+    await g.moveBy(const Offset(0, 6));
+    await t.pump();
+    // passando várias vezes por cima da própria peça a sombra continua do tamanho dela
+    for (var i = 0; i < 12; i++) {
+      await g.moveTo(button.centerLeft + Offset(20, i.isEven ? 8 : -8));
+      await t.pump();
+    }
+    final shadow = t.getSize(find.byKey(const ValueKey('dropShadow')));
+    expect(shadow.height, lessThan(70));
+    expect(shadow.width, lessThan(160));
+    final trash = t.getRect(find.byKey(const ValueKey('trash')));
+    expect(trash.height, lessThan(40));
+    expect(t.getRect(find.byType(PhonePreview)), area, reason: 'a tela não pula ao arrastar');
+    expect(trash.overlaps(area.deflate(1)), isFalse, reason: 'lixeira $trash, tela $area');
+    expect(find.byKey(const ValueKey('aiFloatingButton')), findsNothing);
+    final to = Offset(line.right - 40, area.bottom - line.height / 2);
+    await g.moveTo(to);
+    await t.pump();
+    await g.moveTo(to + const Offset(1, 0));
+    await t.pump();
+    await g.up();
+    await settle(t);
+    expect(row.children.map((c) => c.id), ['msg', 'btn_enviar']);
+    expect(find.text('Excluir'), findsNothing);
+    expect(find.byKey(const ValueKey('aiFloatingButton')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('arrastar na tela: mover, trazer novo e excluir', (t) async {
     await big(t);
     final p = appTemplates.firstWhere((x) => x.id == 'contador').build('Arrastar');
@@ -430,7 +476,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 700));
     await g.moveBy(const Offset(0, 5));
     await t.pump();
-    final trash = t.getCenter(find.text('Solte aqui para excluir'));
+    final trash = t.getCenter(find.byKey(const ValueKey('trash')));
     await g.moveTo(trash);
     await t.pump();
     await g.moveTo(trash + const Offset(1, 0));
@@ -472,7 +518,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 700));
     await g.moveBy(const Offset(0, 5));
     await t.pump();
-    final trash = t.getCenter(find.text('Solte aqui para excluir'));
+    final trash = t.getCenter(find.byKey(const ValueKey('trash')));
     await g.moveTo(trash);
     await t.pump();
     await g.moveTo(trash + const Offset(1, 0));

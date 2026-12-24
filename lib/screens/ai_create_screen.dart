@@ -9,7 +9,9 @@ import '../services/codegen.dart';
 import '../services/storage.dart';
 import '../services/local_materials.dart';
 import '../services/ai_app_builder.dart';
+import '../services/ai_assistant.dart';
 import '../services/ai_project_check.dart';
+import '../services/java_draft.dart';
 import '../widgets/ai_assistant.dart';
 import '../widgets/phone_preview.dart';
 import 'ai_settings_screen.dart';
@@ -110,10 +112,26 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
       final notes = <String>[];
       final suggested = LocalMaterials.suggestions(offered, r['materials']);
       // o que a IA já usou dos materiais sugeridos fica até você decidir
-      final draft = AiService.projectFrom(r, notes: notes, keep: {for (final x in suggested) ...x.names})
+      var draft = AiService.projectFrom(r, notes: notes, keep: {for (final x in suggested) ...x.names})
         ..target = _target
         ..setMaterial3(_material3);
-      final check = AiProjectCheck.run(draft);
+      var check = AiProjectCheck.run(draft);
+      // a IA deixou código pela metade ("..."): um segundo pedido, só para terminar
+      final holes = check.where(JavaDraft.isMissing).toList();
+      if (holes.isNotEmpty) {
+        if (mounted) setState(() => _status = 'A IA está terminando ${holes.length} código(s) que ficaram pela metade…');
+        try {
+          final r = await AiAssistant.ask(draft, 'Termine o código que ficou incompleto, sem mudar o resto:\n${holes.map((x) => '- $x').join('\n')}', AiPermissions());
+          final again = AiProjectCheck.run(r.project);
+          if (again.length < check.length) {
+            draft = r.project;
+            check = again;
+            notes.addAll(r.changes);
+          }
+        } on AiException {
+          // sem cota ou cancelado: o app fica como está, com o aviso
+        }
+      }
       setState(() {
         _draft = draft;
         _created = _desc.text.trim();

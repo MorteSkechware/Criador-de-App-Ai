@@ -79,7 +79,7 @@ class SketchwareExport {
     }
     // Área de desenho: o Pro não tem; vai como LinearLayout e a classe do projeto desenha dentro dele
     if ([...p.screens, ...p.customViews].any((s) => s.all.any((c) => c.type == CompType.drawPad))) {
-      p.javaFiles['DesenhoView.java'] = drawPadJava.replaceFirst('package PKG;', 'package ${p.packageName};');
+      p.javaFiles['DesenhoView.java'] = drawPadSource(p.packageName, CodeGen.javaTexts(p));
     }
     final now = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
