@@ -128,7 +128,7 @@ void main() {
     _dump(r.project, 'assistente');
 
     final again = AiAssistant.parse(answer, r.project, AiPermissions());
-    expect(again.project.screens.first.funcs, hasLength(1));
+    expect(again.project.screens.first.funcs.where((f) => f.name.startsWith('buscar_')), hasLength(1));
     expect(again.diff.single, contains('já estava ligada'));
 
     final no = AiAssistant.parse(answer, p, AiPermissions()..newBlocks = false);
@@ -142,7 +142,7 @@ void main() {
     final m = p.screen('main')!;
     expect(CodeGen.problems(p), isEmpty);
     expect(AiProjectCheck.run(p), isEmpty);
-    expect(p.customBlocks.map((c) => c.name), ['apiEndereco', 'apiLerLista']);
+    expect(p.customBlocks.map((c) => c.name), ['apiEndereco', 'apiLerLista', 'apiGuardarBusca', 'apiLerGuardada', 'apiJuntarPagina']);
     // os dados de exemplo não disputam a lista com a API
     expect(m.onOpen.where((a) => a.block?.op == 'recyclerSetCustomViewData'), isEmpty);
     final java = CodeGen.activity(p, m);
@@ -166,7 +166,7 @@ void main() {
       final p = AiService.projectFrom(_minimo(e.id))..target = AppTarget.sketchware;
       expect(AiProjectCheck.run(p), isEmpty, reason: e.id);
       expect(ApiApps.keysOf(p).length, e.needsKey ? 1 : 0, reason: e.id);
-      expect(e.fields.keys, everyElement(isIn(ApiApps.fieldNames)), reason: e.id);
+      expect(e.fields.keys, everyElement(isIn(ApiApps.api0)), reason: e.id);
       expect(e.fields.values.where((v) => v.contains('|')), isEmpty, reason: e.id);
       expect(p.screen('main')!.all.any((c) => c.type == CompType.input), e.searches, reason: e.id);
       _dump(p, e.id);
@@ -237,6 +237,83 @@ void main() {
     await tester.enterText(find.byType(TextFormField), 'colada456');
     expect(ApiApps.keysOf(p).single.value, 'colada456');
     expect(CodeGen.activity(p, p.screen('main')!), contains('chave_api_filmes = "colada456"'));
+  });
+
+  /// Séries: a busca na tela inicial e os episódios na tela que abre ao tocar.
+  Map<String, dynamic> series() => _app([
+        _screen('main', [_c('campo', 'input'), _c('btn', 'button', text: 'Buscar'), _c('lista', 'recycler')]),
+        _screen('serie', [_c('capa', 'image'), _c('titulo', 'text'), _c('episodios', 'recycler')]),
+      ], [
+        // fora de ordem de propósito: a IA pode mandar a tela de dentro primeiro
+        {'screen': 'serie', 'api': 'episodios', 'input': '', 'button': '', 'list': 'episodios', 'first': '{codigo}', 'detail': '', 'fields': [], 'url': '', 'listPath': ''},
+        {'screen': 'main', 'api': 'series', 'input': 'campo', 'button': 'btn', 'list': 'lista', 'first': 'dark', 'detail': 'serie', 'fields': [], 'url': '', 'listPath': ''},
+      ]);
+
+  test('tela de dentro busca pelo item tocado (série -> episódios)', () {
+    final notes = <String>[];
+    final p = AiService.projectFrom(series(), notes: notes);
+    expect(AiProjectCheck.run(p), isEmpty);
+    expect(notes.join('\n'), isNot(contains('nenhuma tela manda')));
+    expect(CodeGen.activity(p, p.screen('main')!), contains('putExtra("codigo"'));
+    final d = p.screen('serie')!;
+    expect(CodeGen.activity(p, d), contains('_buscar_episodios(_extra("codigo"))'));
+    expect(d.all.any((c) => c.type == CompType.input), isFalse);
+    _dump(p, 'series_episodios');
+
+    // sozinha, a tela de dentro não tem de onde tirar o código: avisa
+    final alone = series();
+    (alone['apis'] as List).removeLast();
+    final n2 = <String>[];
+    AiService.projectFrom(alone, notes: n2);
+    expect(n2.join('\n'), contains('nenhuma tela manda "codigo"'));
+  });
+
+  test('YouTube: em alta, busca, playlist e comentários usam uma chave só', () {
+    Map<String, dynamic> api(String screen, String id, {String first = '', String detail = '', String list = ''}) =>
+        {'screen': screen, 'api': id, 'input': '', 'button': '', 'list': list, 'first': first, 'detail': detail, 'fields': [], 'url': '', 'listPath': ''};
+    final p = AiService.projectFrom(_app([
+      _screen('main', [_c('lista', 'recycler')]),
+      _screen('busca', [_c('campo', 'input'), _c('achados', 'list')]),
+      _screen('curso', [_c('aulas', 'grid')]),
+      _screen('video', [_c('player', 'youtube'), _c('titulo', 'text')]),
+    ], [
+      api('main', 'videos_em_alta', detail: 'video', list: 'lista'),
+      api('busca', 'videos', detail: 'video', list: 'achados'),
+      api('curso', 'videos_playlist', first: 'PL123', detail: 'video', list: 'aulas'),
+      api('video', 'comentarios', first: '{codigo}'),
+    ]));
+    expect(AiProjectCheck.run(p), isEmpty);
+    final k = ApiApps.keysOf(p).single;
+    expect(k.name, 'YouTube');
+    expect(k.blocks, hasLength(4));
+    expect(CodeGen.activity(p, p.screen('curso')!), contains('_buscar_videos_playlist("PL123")'));
+    expect(p.screen('curso')!.all.any((c) => c.type == CompType.input), isFalse);
+    _dump(p, 'youtube');
+  });
+
+  test('carregar mais: no fim da lista que rola, ou com botão quando a tela toda rola', () {
+    for (final scrolls in [false, true]) {
+      final p = AiService.projectFrom(_filmes());
+      final had = p.screen('main')!;
+      if (CodeGen.rootScrolls(had)) expect(had.all.any((c) => c.id == 'btn_mais_filmes'), isTrue);
+      final q = AppProject(id: 'x', name: 'L', packageName: 'com.teste.l');
+      q.screens.first
+        ..rootScroll = scrolls
+        ..components.add(AppComponent(id: 'lista', type: CompType.recycler, height: -1));
+      ApiApps.connect(q, [{'screen': 'main', 'api': 'livros', 'list': 'lista', 'first': 'dom'}], []);
+      final s = q.screens.first;
+      expect(s.all.any((c) => c.id == 'btn_mais_livros'), scrolls);
+      final bind = jsonEncode([for (final a in s.all.firstWhere((c) => c.id == 'lista').events[EventType.bindItem]!) a.toJson()]);
+      expect(bind.contains('mais_livros'), !scrolls);
+      expect(CodeGen.problems(q), isEmpty);
+      _dump(q, 'mais_$scrolls');
+    }
+  });
+
+  test('API sem páginas não ganha "carregar mais"', () {
+    final p = AiService.projectFrom(_minimo('receitas'));
+    expect(p.customBlocks.map((c) => c.name), isNot(contains('apiJuntarPagina')));
+    expect(CodeGen.activity(p, p.screen('main')!), contains('api_guardadas'));
   });
 
   test('a IA recebe a lista de APIs e o esquema pede "apis"', () {

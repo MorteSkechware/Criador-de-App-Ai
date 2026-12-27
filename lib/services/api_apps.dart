@@ -6,11 +6,13 @@ import '../models/app_project.dart';
 import '../models/blocks.dart';
 import 'ai_app_builder.dart';
 import 'ai_wiring.dart';
+import 'codegen.dart';
 
 /// Uma API de busca que o Criador sabe ligar num app: endereço, onde está a lista na resposta
 /// e de onde vem cada campo (`{caminho.no.json}`).
 class ApiEntry {
-  const ApiEntry(this.id, this.name, this.about, this.url, this.list, this.fields, {this.keySite = '', this.note = ''});
+  const ApiEntry(this.id, this.name, this.about, this.url, this.list, this.fields,
+      {this.keySite = '', this.note = '', this.keyId = '', this.first = '', this.next = '', this.needsCode = ''});
   final String id;
   final String name;
 
@@ -32,7 +34,19 @@ class ApiEntry {
   /// Aviso honesto sobre a API (dados de exemplo, idioma…).
   final String note;
 
-  bool get searches => url.contains('{q}');
+  /// APIs do mesmo site dividem a chave ("" = o próprio id).
+  final String keyId;
+
+  /// Listas em páginas: `{pag}` no endereço começa em [first]; [next] diz a próxima:
+  /// "+1" soma na atual, ou o caminho do código da próxima página na resposta.
+  final String first;
+  final String next;
+
+  /// O que vai em `{q}` não é um termo digitado, e sim um código que outra tela manda ("" = busca normal).
+  final String needsCode;
+
+  bool get paged => next.isNotEmpty && url.contains('{pag}');
+  bool get searches => url.contains('{q}') && needsCode.isEmpty;
   bool get needsKey => url.contains('{key}');
 }
 
@@ -59,13 +73,17 @@ class ApiApps {
 
   static const catalog = <ApiEntry>[
     ApiEntry('filmes', 'TMDB (filmes)', 'filmes, cinema, catálogo tipo streaming: título, capa, sinopse em português, nota',
-        'https://api.themoviedb.org/3/search/movie?api_key={key}&language=pt-BR&query={q}', 'results',
+        'https://api.themoviedb.org/3/search/movie?api_key={key}&language=pt-BR&query={q}&page={pag}', 'results',
         {'titulo': '{title}', 'subtitulo': 'Nota {vote_average}', 'detalhe': '{overview}', 'capa': 'https://image.tmdb.org/t/p/w342{poster_path}', 'link': 'https://www.themoviedb.org/movie/{id}'},
-        keySite: 'https://www.themoviedb.org/settings/api', note: 'Mostra dados e capas; não traz o filme para assistir.'),
+        keySite: 'https://www.themoviedb.org/settings/api', first: '1', next: '+1', note: 'Mostra dados e capas; não traz o filme para assistir.'),
     ApiEntry('series', 'TVMaze (séries)', 'séries e programas de TV, sem chave',
         'https://api.tvmaze.com/search/shows?q={q}', '',
-        {'titulo': '{show.name}', 'subtitulo': '{show.premiered}', 'detalhe': '{show.summary}', 'capa': '{show.image.medium}', 'link': '{show.url}'},
+        {'titulo': '{show.name}', 'subtitulo': '{show.premiered}', 'detalhe': '{show.summary}', 'capa': '{show.image.medium}', 'link': '{show.url}', 'codigo': '{show.id}'},
         note: 'Textos em inglês.'),
+    ApiEntry('episodios', 'TVMaze (episódios)', 'temporadas e episódios de UMA série, na tela que abre ao tocar numa série da API "series"; sem chave',
+        'https://api.tvmaze.com/shows/{q}/episodes', '',
+        {'titulo': '{name}', 'subtitulo': 'Temporada {season}, episódio {number}', 'detalhe': '{summary}', 'capa': '{image.medium}', 'link': '{url}'},
+        needsCode: 'o código da série', note: 'Textos em inglês.'),
     ApiEntry('apps', 'App Store da Apple (aplicativos)', 'loja de aplicativos tipo Play Store: nome, ícone, empresa, descrição',
         'https://itunes.apple.com/search?media=software&country=BR&limit=30&term={q}', 'results',
         {'titulo': '{trackName}', 'subtitulo': '{artistName}', 'detalhe': '{description}', 'capa': '{artworkUrl100}', 'link': '{trackViewUrl}'},
@@ -77,28 +95,42 @@ class ApiApps {
         'https://itunes.apple.com/search?media=podcast&country=BR&limit=30&term={q}', 'results',
         {'titulo': '{collectionName}', 'subtitulo': '{artistName}', 'detalhe': '{primaryGenreName}', 'capa': '{artworkUrl100}', 'link': '{collectionViewUrl}'}),
     ApiEntry('videos', 'YouTube', 'vídeos do YouTube, canais, aulas, clipes',
-        'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&regionCode=BR&q={q}&key={key}', 'items',
-        {'titulo': '{snippet.title}', 'subtitulo': '{snippet.channelTitle}', 'detalhe': '{snippet.description}', 'capa': '{snippet.thumbnails.medium.url}', 'link': 'https://www.youtube.com/watch?v={id.videoId}'},
-        keySite: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', note: 'A cota grátis do YouTube limita as buscas por dia.'),
+        'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&regionCode=BR&q={q}&pageToken={pag}&key={key}', 'items',
+        {'titulo': '{snippet.title}', 'subtitulo': '{snippet.channelTitle}', 'detalhe': '{snippet.description}', 'capa': '{snippet.thumbnails.medium.url}', 'link': 'https://www.youtube.com/watch?v={id.videoId}', 'codigo': '{id.videoId}'},
+        keySite: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', next: 'nextPageToken',
+        note: 'A cota grátis do YouTube é de 100 buscas por dia para o app todo (cada página conta uma).'),
+    ApiEntry('videos_em_alta', 'YouTube (populares)', 'vídeos populares no Brasil, para a tela inicial de um app de vídeos (lista fixa, sem busca)',
+        'https://www.googleapis.com/youtube/v3/videos?part=snippet&chart=mostPopular&maxResults=25&regionCode=BR&pageToken={pag}&key={key}', 'items',
+        {'titulo': '{snippet.title}', 'subtitulo': '{snippet.channelTitle}', 'detalhe': '{snippet.description}', 'capa': '{snippet.thumbnails.medium.url}', 'link': 'https://www.youtube.com/watch?v={id}', 'codigo': '{id}'},
+        keySite: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', keyId: 'videos', next: 'nextPageToken'),
+    ApiEntry('videos_playlist', 'YouTube (playlist)', 'vídeos de uma playlist ou de um canal só (app de um canal, curso, aulas); gasta muito menos cota que "videos"',
+        'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId={q}&pageToken={pag}&key={key}', 'items',
+        {'titulo': '{snippet.title}', 'subtitulo': '{snippet.videoOwnerChannelTitle}', 'detalhe': '{snippet.description}', 'capa': '{snippet.thumbnails.medium.url}', 'link': 'https://www.youtube.com/watch?v={snippet.resourceId.videoId}', 'codigo': '{snippet.resourceId.videoId}'},
+        keySite: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', keyId: 'videos', next: 'nextPageToken', needsCode: 'o código da playlist'),
+    ApiEntry('comentarios', 'YouTube (comentários)', 'comentários de UM vídeo, na tela que abre ao tocar num vídeo das APIs do YouTube',
+        'https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&textFormat=plainText&order=relevance&maxResults=50&videoId={q}&pageToken={pag}&key={key}', 'items',
+        {'titulo': '{snippet.topLevelComment.snippet.authorDisplayName}', 'subtitulo': '{snippet.topLevelComment.snippet.likeCount} curtidas', 'detalhe': '{snippet.topLevelComment.snippet.textDisplay}', 'capa': '{snippet.topLevelComment.snippet.authorProfileImageUrl}'},
+        keySite: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', keyId: 'videos', next: 'nextPageToken', needsCode: 'o código do vídeo', note: 'Só mostra; não envia comentário.'),
     ApiEntry('jogos', 'RAWG (jogos)', 'games de computador, console e celular: nome, capa, nota, lançamento',
-        'https://api.rawg.io/api/games?key={key}&page_size=30&search={q}', 'results',
+        'https://api.rawg.io/api/games?key={key}&page_size=30&page={pag}&search={q}', 'results',
         {'titulo': '{name}', 'subtitulo': 'Nota {rating}', 'detalhe': 'Lançamento: {released}', 'capa': '{background_image}', 'link': 'https://rawg.io/games/{slug}'},
-        keySite: 'https://rawg.io/apidocs', note: 'O plano grátis pede um link para rawg.io no app.'),
+        keySite: 'https://rawg.io/apidocs', first: '1', next: '+1', note: 'O plano grátis pede um link para rawg.io no app.'),
     ApiEntry('produtos', 'DummyJSON (produtos de exemplo)', 'loja, mercado, catálogo de produtos quando o criador ainda não tem uma API dele',
-        'https://dummyjson.com/products/search?limit=30&q={q}', 'products',
+        'https://dummyjson.com/products/search?limit=30&skip={pag}&q={q}', 'products',
         {'titulo': '{title}', 'subtitulo': r'US$ {price}', 'detalhe': '{description}', 'capa': '{thumbnail}'},
-        note: 'Produtos de exemplo, em inglês; troque o endereço pela API da sua loja.'),
+        first: '0', next: '+30', note: 'Produtos de exemplo, em inglês; troque o endereço pela API da sua loja.'),
     ApiEntry('livros', 'Open Library (livros)', 'livros, biblioteca, autores, sem chave',
-        'https://openlibrary.org/search.json?limit=30&fields=key,title,author_name,first_publish_year,cover_i&q={q}', 'docs',
-        {'titulo': '{title}', 'subtitulo': '{author_name.0}', 'detalhe': 'Publicado em {first_publish_year}', 'capa': 'https://covers.openlibrary.org/b/id/{cover_i}-M.jpg', 'link': 'https://openlibrary.org{key}'}),
+        'https://openlibrary.org/search.json?limit=30&fields=key,title,author_name,first_publish_year,cover_i&page={pag}&q={q}', 'docs',
+        {'titulo': '{title}', 'subtitulo': '{author_name.0}', 'detalhe': 'Publicado em {first_publish_year}', 'capa': 'https://covers.openlibrary.org/b/id/{cover_i}-M.jpg', 'link': 'https://openlibrary.org{key}'},
+        first: '1', next: '+1'),
     ApiEntry('receitas', 'TheMealDB (receitas)', 'receitas e comida, com foto e modo de preparo',
         'https://www.themealdb.com/api/json/v1/1/search.php?s={q}', 'meals',
         {'titulo': '{strMeal}', 'subtitulo': '{strCategory}', 'detalhe': '{strInstructions}', 'capa': '{strMealThumb}', 'link': '{strSource}'},
         note: 'Receitas em inglês; usa a chave de teste, e para publicar o app o site pede uma chave de apoiador.'),
     ApiEntry('animes', 'Jikan (animes)', 'animes, sem chave',
-        'https://api.jikan.moe/v4/anime?limit=25&q={q}', 'data',
+        'https://api.jikan.moe/v4/anime?limit=25&page={pag}&q={q}', 'data',
         {'titulo': '{title}', 'subtitulo': 'Nota {score}', 'detalhe': '{synopsis}', 'capa': '{images.jpg.image_url}', 'link': '{url}'},
-        note: 'Textos em inglês.'),
+        first: '1', next: '+1', note: 'Textos em inglês.'),
     ApiEntry('noticias', 'GNews (notícias)', 'notícias em português por assunto',
         'https://gnews.io/api/v4/search?lang=pt&country=br&max=10&q={q}&apikey={key}', 'articles',
         {'titulo': '{title}', 'subtitulo': '{source.name}', 'detalhe': '{description}', 'capa': '{image}', 'link': '{url}'},
@@ -121,12 +153,13 @@ class ApiApps {
         'https://pt.wikipedia.org/w/rest.php/v1/search/page?limit=30&q={q}', 'pages',
         {'titulo': '{title}', 'subtitulo': '{description}', 'detalhe': '{excerpt}', 'capa': 'https:{thumbnail.url}', 'link': 'https://pt.wikipedia.org/wiki/{key}'}),
     ApiEntry('imagens', 'Openverse (imagens livres)', 'galeria, fotos, papéis de parede, casas, decoração',
-        'https://api.openverse.org/v1/images/?format=json&page_size=20&q={q}', 'results',
+        'https://api.openverse.org/v1/images/?format=json&page_size=20&page={pag}&q={q}', 'results',
         {'titulo': '{title}', 'subtitulo': '{creator}', 'detalhe': 'Licença {license}', 'capa': '{thumbnail}', 'link': '{foreign_landing_url}'},
-        note: 'Busca melhor em inglês.'),
+        first: '1', next: '+1', note: 'Busca melhor em inglês.'),
     ApiEntry('github', 'GitHub (projetos)', 'repositórios e projetos de código',
-        'https://api.github.com/search/repositories?per_page=30&q={q}', 'items',
-        {'titulo': '{full_name}', 'subtitulo': '{language}', 'detalhe': '{description}', 'capa': '{owner.avatar_url}', 'link': '{html_url}'}),
+        'https://api.github.com/search/repositories?per_page=30&page={pag}&q={q}', 'items',
+        {'titulo': '{full_name}', 'subtitulo': '{language}', 'detalhe': '{description}', 'capa': '{owner.avatar_url}', 'link': '{html_url}'},
+        first: '1', next: '+1'),
   ];
 
   static ApiEntry? byId(String id) => catalog.where((e) => e.id == id.trim()).firstOrNull;
@@ -148,14 +181,23 @@ APP LIGADO À INTERNET ("apis"):
   detail = tela que abre ao tocar no item ("" = abre o link do item);
   fields = [{target: id do widget na Custom View do item (ou na tela detail), value: campo}].
 - Campos que toda API da lista entrega: ${fieldNames.join(', ')} ("capa" vai em image). Também pode ser um texto com {caminho.do.json}.
+- Tela que depende do item tocado: APIs marcadas "precisa do código" não têm campo de busca. Ligue uma delas na tela detail com
+  first = "{codigo}" (o código do item tocado chega sozinho) e input/button "". Exemplos: series -> tela da série com "episodios";
+  videos -> tela do vídeo com o player youtube e "comentarios" embaixo. Use isso para o app ficar completo, não só uma lista.
+- "videos_playlist" numa tela normal: first = o código que o criador passou no pedido (PL…; para um canal com código UC…, troque o
+  começo UC por UU). Se ele não passou, deixe first "" e avise no summary; NUNCA invente um código.
+- App de vídeos: tela inicial com "videos_em_alta" ou "videos_playlist" e a busca "videos" em outra tela, porque a busca tem cota pequena.
+- O Criador também põe sozinho: carregar mais itens no fim da lista e mostrar a última busca guardada quando falta internet.
+  Não faça botão "Carregar mais", paginação nem cache.
 - api "outra": só para uma API pública que você conhece bem ou a API do próprio criador. Preencha url com {q} no lugar do termo e
   {key} no lugar da chave, listPath = caminho da lista no JSON ("" = resposta inteira) e fields com {caminho}. Só GET.
+  Se a API divide a lista em páginas numeradas (1, 2, 3…), ponha {pag} no lugar do número.
   Em API da lista deixe url e listPath "".
 - NUNCA escreva uma chave de API: use {key}. O Criador pede a chave ao criador e mostra onde pegar.
 - API "videos" + componente youtube na tela detail: o Criador já toca o vídeo do item tocado. Não ponha blocos de tocar nela.
 - No summary diga qual API usou, se precisa de chave e o aviso dela, se houver.
 APIs prontas (id | para quê | chave | aviso):
-${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa de chave grátis' : 'sem chave'}${e.note.isEmpty ? '' : ' | ${e.note}'}').join('\n')}''';
+${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa de chave grátis' : 'sem chave'}${e.needsCode.isEmpty ? '' : ' | precisa do código'}${e.note.isEmpty ? '' : ' | ${e.note}'}').join('\n')}''';
 
   // ---------------------------------------------------------------------------
   // Blocos personalizados (vão para "Meus blocos" e para o .swb)
@@ -240,6 +282,73 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
             .trim(),
       );
 
+  static const _nothing = 'Nada encontrado.';
+
+  /// Junta a página que chegou na lista da tela e descobre a próxima ("" = acabou).
+  static CustomBlock pageBlock() => CustomBlock(
+        name: 'apiJuntarPagina',
+        spec: 'juntar página %m.listMap em %m.listMap próxima em %m.varStr regra %s resposta %s página %s primeira %s aviso em %m.varStr',
+        java: r'''
+{
+    boolean _primeira = {5}.equals({6});
+    if (_primeira) {1}.clear();
+    {1}.addAll({0});
+    String _proxima = "";
+    if (!{0}.isEmpty()) {
+        try {
+            if ({3}.startsWith("+")) {
+                _proxima = String.valueOf(Integer.parseInt({5}) + Integer.parseInt({3}.substring(1)));
+            } else {
+                Object _no = new org.json.JSONObject({4});
+                for (String _k : {3}.split("[.]")) _no = _no instanceof org.json.JSONObject ? ((org.json.JSONObject) _no).opt(_k) : null;
+                if (_no != null && _no != org.json.JSONObject.NULL) _proxima = String.valueOf(_no);
+            }
+        } catch (Exception _erroPagina) {
+            _proxima = "";
+        }
+    } else if (!_primeira && {7}.equals("'''
+            .trim() +
+            _nothing +
+            r'''")) {
+        {7} = "";
+    }
+    {2} = _proxima;
+}''',
+      );
+
+  /// Guarda a resposta no celular (até 20 buscas) para mostrar quando faltar internet.
+  static CustomBlock saveBlock() => CustomBlock(
+        name: 'apiGuardarBusca',
+        spec: 'guardar resposta da API %s da busca %s',
+        java: r'''
+{
+    String _guardar = {0};
+    if (_guardar.length() < 300000) {
+        SharedPreferences _guardadas = getSharedPreferences("api_guardadas", 0);
+        SharedPreferences.Editor _editor = _guardadas.edit();
+        if (_guardadas.getAll().size() >= 20 && !_guardadas.contains({1})) _editor.clear();
+        _editor.putString({1}, System.currentTimeMillis() + "\n" + _guardar).apply();
+    }
+}'''
+            .trim(),
+      );
+
+  /// Lê o que [saveBlock] guardou; depois de 7 dias não vale mais.
+  static CustomBlock loadBlock() => CustomBlock(
+        name: 'apiLerGuardada',
+        spec: 'ler a busca guardada %s em %m.varStr',
+        java: r'''
+{
+    {1} = "";
+    String _guardada = getSharedPreferences("api_guardadas", 0).getString({0}, "");
+    int _fim = _guardada.indexOf("\n");
+    if (_fim > 0 && System.currentTimeMillis() - Long.parseLong(_guardada.substring(0, _fim)) < 7L * 24 * 60 * 60 * 1000) {
+        {1} = _guardada.substring(_fim + 1);
+    }
+}'''
+            .trim(),
+      );
+
   // ---------------------------------------------------------------------------
   // Montagem
   // ---------------------------------------------------------------------------
@@ -297,7 +406,10 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
   /// Liga ao projeto as APIs que a IA pediu ("apis" da resposta). [known]: o projeto antes do pedido, no Assistente.
   static void connect(AppProject p, Object? raw, List<String> notes, {AppProject? known}) {
     final seen = <String>{}; // projeto em partes: duas respostas podem pedir a mesma busca
-    for (final m in (raw as List? ?? const []).whereType<Map>()) {
+    final all = (raw as List? ?? const []).whereType<Map>().toList();
+    // as que dependem do item tocado vão por último: a tela delas já existe e já recebe os dados
+    bool late(Map m) => byId('${m['api'] ?? ''}')?.needsCode.isNotEmpty ?? false;
+    for (final m in [...all.where((m) => !late(m)), ...all.where(late)]) {
       if (known != null && !seen.add(jsonEncode(m))) continue;
       final api = byId('${m['api'] ?? ''}') ?? _custom(m, notes);
       if (api != null) _connect(p, api, m, notes, known);
@@ -325,11 +437,21 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
     final parts = uri.host.split('.').where((x) => !const {'www', 'api'}.contains(x)).toList();
     var id = _id(parts.isEmpty ? 'api' : parts.first);
     if (!RegExp(r'^[a-z]').hasMatch(id)) id = 'api_$id';
-    return ApiEntry(id, uri.host, '', url, '${m['listPath'] ?? ''}'.trim(), fields);
+    return ApiEntry(id, uri.host, '', url, '${m['listPath'] ?? ''}'.trim(), fields, first: '1', next: url.contains('{pag}') ? '+1' : '');
   }
 
   static void _connect(AppProject p, ApiEntry api, Map m, List<String> notes, AppProject? known) {
-    final s = p.screen(AiAppBuilder.screenNameOf('${m['screen'] ?? ''}')) ?? p.screen('main') ?? p.screens.first;
+    final wantedScreen = p.screen(AiAppBuilder.screenNameOf('${m['screen'] ?? ''}'));
+    // "{codigo}": a busca usa o que a tela anterior mandou do item tocado
+    final fromItem = RegExp(r'^\{(\w+)\}$').firstMatch('${m['first'] ?? ''}'.trim())?.group(1);
+    if (fromItem != null && wantedScreen == null) {
+      notes.add('API ${api.name} ignorada: a tela "${m['screen'] ?? ''}" não existe.');
+      return;
+    }
+    final s = wantedScreen ?? p.screen('main') ?? p.screens.first;
+    if (fromItem != null && !_sends(p, fromItem)) {
+      notes.add('${s.name}: nenhuma tela manda "$fromItem" para a API ${api.name}. Ligue essa tela no toque de uma lista com API.');
+    }
 
     // projeto que já existe: a mesma busca não entra duas vezes na mesma lista
     final had = known?.screen(s.name)?.vars.where((v) => v.kind == VarKind.requestNetwork && RegExp('^api_${api.id}\\d*\$').hasMatch(v.name)) ?? const <ScreenVar>[];
@@ -375,7 +497,7 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
 
     // campo e botão de busca
     AppComponent? input, button;
-    if (api.searches) {
+    if (api.searches && fromItem == null) {
       input = s.all.where((c) => c.id == _id('${m['input'] ?? ''}') && _inputs.contains(c.type)).firstOrNull;
       button = s.all.where((c) => c.id == _id('${m['button'] ?? ''}') && !c.isIncluded && c != input).firstOrNull;
       final at = _siblings(s.components, list) ?? s.components;
@@ -394,7 +516,7 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
     around.insert(around.indexOf(list), state);
 
     // blocos personalizados
-    for (final c in [urlBlock(), readBlock()]) {
+    for (final c in [urlBlock(), readBlock(), saveBlock(), loadBlock(), if (api.paged) pageBlock()]) {
       p.customBlocks.removeWhere((x) => x.name == c.name);
       p.customBlocks.add(c);
     }
@@ -410,38 +532,132 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
     final rows = add(VarKind.listMap, 'resultados_${api.id}');
     final msg = add(VarKind.string, 'texto_${api.id}');
     final last = add(VarKind.string, 'termo_${api.id}');
-    final key = api.needsKey ? add(VarKind.string, '$keyPrefix${api.id}') : null;
+    final key = api.needsKey ? add(VarKind.string, '$keyPrefix${api.keyId.isEmpty ? api.id : api.keyId}') : null;
+    final saved = add(VarKind.string, 'guardada_${api.id}');
+    // páginas: a que chegou agora, o código da próxima ("" = não tem) e o da que foi pedida
+    final page = api.paged ? add(VarKind.listMap, 'pagina_${api.id}') : rows;
+    final next = api.paged ? add(VarKind.string, 'proxima_${api.id}') : '';
+    final asked = api.paged ? add(VarKind.string, 'pedida_${api.id}') : '';
 
     // More Block "buscar"
     final fn = _free(p, s, 'buscar_${api.id}');
     AppAction say(Object text) => _do('setText', [state.id, text]);
     AppAction show(bool on) => _do('setVisible', [state.id, on ? 'VISIBLE' : 'GONE']);
+    // cada pedido leva a busca e a página: resposta atrasada de outra busca não entra na lista
+    Block tag() => !api.paged ? _var(last) : _val('stringJoin', [_val('stringJoin', [_var(last), '#']), _var(asked)]);
+    Block saveAs() => _val('stringJoin', ['${api.id}:', _var(last)]);
+    AppAction ask() => _do('requestnetworkStartRequestNetwork', [
+          net,
+          'GET',
+          _val('apiEndereco', [api.paged ? _val('stringReplace', [api.url, '{pag}', _var(asked)]) : api.url, _var(last), key == null ? '' : _var(key)]),
+          tag(),
+        ]);
     final search = [
       _do('setVarString', [last, _arg('termo', 's')]),
+      if (api.paged) ...[
+        _do('setVarString', [asked, api.first]),
+        _do('setVarString', [next, '']),
+      ],
       say(api.searches ? 'Buscando…' : 'Carregando…'),
-      _do('requestnetworkStartRequestNetwork', [net, 'GET', _val('apiEndereco', [api.url, _arg('termo', 's'), key == null ? '' : _var(key)]), _arg('termo', 's')]),
+      ask(),
     ];
-    s.funcs.add(ScreenFunc(name: fn, spec: '$fn %s.termo', actions: [
-      show(true),
-      if (key == null)
-        ...search
-      else
+    var start = search;
+    if (key != null) {
+      start = [
         _do('ifElse', [_val('stringEquals', [_var(key), ''])],
-            then: [say('Falta a chave da API ${api.name}. Coloque no bloco "definir $key" ao abrir a tela.')], other: search),
-    ]));
+            then: [say('Falta a chave da API ${api.name}. Coloque no bloco "definir $key" ao abrir a tela.')], other: start),
+      ];
+    }
+    if (api.needsCode.isNotEmpty || fromItem != null) {
+      final what = api.needsCode.isEmpty ? 'o termo da busca' : api.needsCode;
+      start = [
+        _do('ifElse', [_val('stringEquals', [_arg('termo', 's'), ''])],
+            then: [say(fromItem == null ? 'Falta $what. Coloque no bloco "$fn" ao abrir a tela.' : 'Falta $what: abra esta tela tocando num item da lista.')], other: start),
+      ];
+    }
+    s.funcs.add(ScreenFunc(name: fn, spec: '$fn %s.termo', actions: [show(true), ...start]));
     AppAction call(Object term) => AppAction.ofBlock(Block(op: 'definedFunc', spec: '$fn %s.termo', type: ' ', params: [term]));
 
+    // carregar mais: lista que rola sozinha pede ao chegar no fim; dentro de uma tela que rola ela já mostra tudo, então vai um botão
+    AppAction? callMore;
+    AppComponent? moreButton;
+    if (api.paged) {
+      final more = _free(p, s, 'mais_${api.id}');
+      s.funcs.add(ScreenFunc(name: more, spec: more, actions: [
+        _do('if', [_val('not', [_val('stringEquals', [_var(next), ''])])], then: [
+          _do('setVarString', [asked, _var(next)]),
+          _do('setVarString', [next, '']),
+          ask(),
+        ]),
+      ]));
+      callMore = AppAction.ofBlock(Block(op: 'definedFunc', spec: more, type: ' ', params: []));
+      if (_scrolls(s, list)) {
+        moreButton = AppComponent(id: _free(p, s, 'btn_mais_${api.id}'), type: CompType.button, text: 'Carregar mais', color: 0xFFFFFFFF, width: 'match');
+        around.insert(around.indexOf(list) + 1, moreButton);
+        moreButton.events[EventType.click] = [_do('setVisible', [moreButton.id, 'GONE']), callMore];
+        s.funcs.firstWhere((f) => f.name == fn).actions.insert(0, _do('setVisible', [moreButton.id, 'GONE']));
+        s.onOpen.add(_do('setVisible', [moreButton.id, 'GONE']));
+      }
+    }
+    final refresh = switch (list.type) {
+      CompType.recycler => _do('recyclerRefresh', [list.id]),
+      CompType.list => _do('listRefresh', [list.id]),
+      _ => _do('addSourceDirectly', ['((BaseAdapter) ${list.id}.getAdapter()).notifyDataSetChanged();']),
+    };
+    final showMore = [
+      if (moreButton != null)
+        _do('if', [_val('not', [_val('stringEquals', [_var(next), ''])])], then: [_do('setVisible', [moreButton.id, 'VISIBLE'])]),
+    ];
+
     // resposta: só a da última busca vale (uma busca antiga pode chegar depois)
+    final paths = fields.entries.map((e) => '${e.key}=${e.value}').join('|');
+    AppAction read(Object from) => _do('apiLerLista', [from, api.list, paths, page, msg]);
+    AppAction draw() => _do(data, [list!.id, rows]);
+    Block isFirst() => _val('stringEquals', [_var(asked), api.first]);
+    final save = _do('if', [_val('stringEquals', [_var(msg), ''])], then: [_do('apiGuardarBusca', [_arg('response', 's'), saveAs()])]);
+    final offline = [
+      _do('apiLerGuardada', [saveAs(), saved]),
+      _do('ifElse', [_val('stringEquals', [_var(saved), ''])], then: [
+        say('Não deu para buscar. Confira a internet e tente de novo.'),
+      ], other: [
+        read(_var(saved)),
+        if (api.paged) ...[
+          _do('apiJuntarPagina', [page, rows, next, api.next, _var(saved), _var(asked), api.first, msg]),
+          _do('setVarString', [next, '']),
+        ],
+        say('Sem internet. Esta é a última busca guardada.'),
+        draw(),
+      ]),
+      show(true),
+    ];
     s.vars.firstWhere((v) => v.name == net).events
       ..['onResponse'] = [
-        _do('if', [_val('stringEquals', [_arg('tag', 's'), _var(last)])], then: [
-          _do('apiLerLista', [_arg('response', 's'), api.list, fields.entries.map((e) => '${e.key}=${e.value}').join('|'), rows, msg]),
+        _do('if', [_val('stringEquals', [_arg('tag', 's'), tag()])], then: [
+          read(_arg('response', 's')),
+          if (api.paged) ...[
+            _do('if', [isFirst()], then: [save]),
+            _do('apiJuntarPagina', [page, rows, next, api.next, _arg('response', 's'), _var(asked), api.first, msg]),
+          ] else
+            save,
           say(_var(msg)),
-          _do('if', [_val('stringEquals', [_var(msg), ''])], then: [show(false)]),
-          _do(data, [list.id, rows]),
+          _do('ifElse', [_val('stringEquals', [_var(msg), ''])], then: [show(false)], other: [show(true)]),
+          if (api.paged) _do('ifElse', [isFirst()], then: [draw()], other: [refresh]) else draw(),
+          ...showMore,
         ]),
       ]
-      ..['onErrorResponse'] = [say('Não deu para buscar. Confira a internet e tente de novo.'), show(true)];
+      ..['onErrorResponse'] = [
+        _do('if', [_val('stringEquals', [_arg('tag', 's'), tag()])], then: [
+          if (api.paged)
+            _do('ifElse', [isFirst()], then: offline, other: [
+              // a página volta a ficar pendente: dá para tentar de novo
+              _do('setVarString', [next, _var(asked)]),
+              _do('doToast', ['Não deu para carregar mais. Confira a internet.']),
+              ...showMore,
+            ])
+          else
+            ...offline,
+        ]),
+      ];
 
     // botão buscar
     if (input != null && button != null) {
@@ -481,6 +697,10 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
       final root = item.components.first;
       bind.add(_do('viewOnClick', [root.id], then: tap));
     }
+    if (callMore != null && moreButton == null) {
+      final atEnd = _val('=', [_arg('position', 'd'), _val('-', [_val('lengthList', [rows]), '1'])]);
+      bind.add(_do('if', [atEnd], then: [callMore]));
+    }
     list.events[EventType.bindItem] = bind;
 
     // ao abrir a tela
@@ -489,13 +709,27 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
     if (list.type == CompType.recycler && !laid) s.onOpen.add(_do('recyclerSetLayoutManager', [list.id]));
     s.onOpen.add(show(false));
     final first = '${m['first'] ?? ''}'.trim();
-    if (!api.searches) {
+    if (fromItem != null) {
+      s.onOpen.add(call(_val('intentGetString', [fromItem])));
+    } else if (api.needsCode.isNotEmpty) {
+      s.onOpen.add(call(first));
+    } else if (!api.searches) {
       s.onOpen.add(call('todos'));
     } else if (first.isNotEmpty) {
       s.onOpen.add(call(first));
     }
 
     notes.add('${s.name}: ligado à API ${api.name}${key == null ? ' (sem chave)' : ' (precisa de uma chave grátis)'}.${api.note.isEmpty ? '' : ' ${api.note}'}');
+  }
+
+  /// Alguma tela já manda [field] ao abrir outra?
+  static bool _sends(AppProject p, String field) => p.screens.any((s) => jsonEncode(s.toJson()).contains(RegExp('"intentPutExtra".{0,120}"${RegExp.escape(field)}"')));
+
+  /// A lista está dentro de algo que rola (a tela toda ou um ScrollView)?
+  static bool _scrolls(AppScreen s, AppComponent list) {
+    if (CodeGen.rootScrolls(s)) return true;
+    bool inside(List<AppComponent> l, bool scroll) => l.any((c) => c == list ? scroll : inside(c.children, scroll || c.type == CompType.scrollV));
+    return inside(s.components, false);
   }
 
   static AppAction _openLink(String intent, Block Function() link) => _do('ifElse', [_val('stringEquals', [link(), ''])], then: [
@@ -582,7 +816,7 @@ ${catalog.map((e) => '${e.id} | ${e.name}: ${e.about} | ${e.needsKey ? 'precisa 
   }
 
   /// Campos padrão das APIs da lista.
-  static const api0 = {'titulo', 'subtitulo', 'detalhe', 'capa', 'link'};
+  static const api0 = {'titulo', 'subtitulo', 'detalhe', 'capa', 'link', 'codigo'};
 
   static String _freeLayout(AppProject p, String base) {
     var n = base, i = 2;
