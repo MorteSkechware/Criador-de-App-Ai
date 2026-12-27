@@ -31,7 +31,7 @@ Future<HttpServer> _server(List<Object> replies, List<String> prompts) async {
 
 void main() {
   testWidgets('app recém-criado: escrever uma mudança vai para o assistente, sem criar outro app', (t) async {
-    await t.binding.setSurfaceSize(const Size(420, 1600));
+    await t.binding.setSurfaceSize(const Size(420, 2200));
     addTearDown(() => t.binding.setSurfaceSize(null));
     final prompts = <String>[];
     late HttpServer server;
@@ -46,6 +46,7 @@ void main() {
             {'summary': 'Botão novo.', 'diagnosis': [], 'changes': [], 'projectJson': '', 'removed': [], 'parts': [{'name': 'main', 'json': jsonEncode({'name': 'main', 'components': [{'id': 'btn', 'type': 'button', 'text': 'Oi', 'events': {'click': [{'op': 'doToast', 'p': ['Oi']}]}}]})}]},
           ], prompts);
           await Storage.instance.init();
+          Storage.instance.settings['aiPlanFirst'] = false; // o plano tem teste próprio (ai_plan_test)
         });
     Future<void> settle(Finder until) async {
       for (var i = 0; i < 60 && until.evaluate().isEmpty; i++) {

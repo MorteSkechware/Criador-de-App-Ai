@@ -299,11 +299,26 @@ class _ProjectScreenState extends State<ProjectScreen> {
                   if (context.mounted) setState(() {});
                 }
               }
-              if (v == 'undo') {
-                AiAssistant.revert(p);
-                await _save();
+              if (v == 'undo' && context.mounted) {
+                // a cópia pode ser de outro dia: o que foi editado depois dela também volta
+                final yes = await showDialog<bool>(
+                  context: context,
+                  builder: (c) => AlertDialog(
+                    title: const Text('Desfazer mudança da IA?'),
+                    content: const Text('O projeto volta para como estava antes da última mudança da IA. '
+                        'O que você editou depois dela também será desfeito.'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+                      FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Desfazer')),
+                    ],
+                  ),
+                );
+                if (yes != true) return;
+                final ok = await AiAssistant.revert(p);
+                if (ok) await _save();
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mudança da IA desfeita.')));
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(ok ? 'Mudança da IA desfeita.' : 'A cópia de antes não abriu. O projeto ficou como está.')));
                 }
               }
               if (v == 'pack' && context.mounted) {

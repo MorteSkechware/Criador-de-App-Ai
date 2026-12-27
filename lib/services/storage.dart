@@ -13,6 +13,9 @@ import '../models/blocks.dart';
 /// do Android (ViewConfiguration.getLongPressTimeout() / 2 = 200 ms), no ViewEditor e no LogicEditor.
 const proHoldDelay = Duration(milliseconds: 200);
 
+/// O que o Assistente IA guarda de cada projeto.
+enum AiSaved { conversa, desfazer }
+
 /// Projetos salvos no aparelho (um JSON por app).
 class Storage {
   Storage._();
@@ -122,6 +125,7 @@ class Storage {
     _dir = Directory(p.join(docs.path, 'criador_apps', 'projetos'));
     await _dir.create(recursive: true);
     _scanNumbers();
+    _aiDir = Directory(p.join(docs.path, 'criador_apps', 'ia'));
     _collFile = File(p.join(docs.path, 'criador_apps', 'colecao_blocos.json'));
     _labelsFile = File(p.join(docs.path, 'criador_apps', 'traducao_blocos.json'));
     _settingsFile = File(p.join(docs.path, 'criador_apps', 'configuracoes.json'));
@@ -277,7 +281,47 @@ class Storage {
   Future<void> delete(String id) async {
     final f = File(p.join(_dir.path, '$id.json'));
     if (await f.exists()) await f.delete();
+    for (final what in AiSaved.values) {
+      await writeAi(id, what, null);
+    }
     revision.value++;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Assistente IA: a conversa e a cópia de "Desfazer" de cada projeto (fora do projeto: não vão no backup)
+  // ---------------------------------------------------------------------------
+  Directory? _aiDir;
+
+  File? _aiFile(String id, AiSaved what) => _aiDir == null ? null : File(p.join(_aiDir!.path, '$id.${what.name}.json'));
+
+  bool hasAi(String id, AiSaved what) => _aiFile(id, what)?.existsSync() ?? false;
+
+  /// null = não tem ou o arquivo está quebrado.
+  Future<Object?> readAi(String id, AiSaved what) async {
+    final f = _aiFile(id, what);
+    try {
+      return f != null && await f.exists() ? jsonDecode(await f.readAsString()) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [value] null apaga. Sem espaço no aparelho não atrapalha o projeto: só não fica guardado.
+  Future<void> writeAi(String id, AiSaved what, Object? value) async {
+    final f = _aiFile(id, what);
+    if (f == null) return;
+    try {
+      if (value == null) {
+        if (await f.exists()) await f.delete();
+        return;
+      }
+      await f.parent.create(recursive: true);
+      final tmp = File('${f.path}.${DateTime.now().microsecondsSinceEpoch}${_tmpSeq++}.tmp');
+      await tmp.writeAsString(jsonEncode(value));
+      await tmp.rename(f.path);
+    } on FileSystemException {
+      // segue sem guardar
+    }
   }
 
   /// Exporta o projeto (.json) para backup/compartilhar.
