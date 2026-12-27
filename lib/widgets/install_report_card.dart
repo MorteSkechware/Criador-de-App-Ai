@@ -1,19 +1,7 @@
-import 'dart:io';
-import 'dart:isolate';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../services/apk_workbench.dart';
 import '../services/build_doctor.dart';
-
-/// Lê um APK fora da tela e diz se ele vai instalar (nota de 0 a 100).
-Future<(InstallReport, ApkOverview)> checkApkFile(File apk) async {
-  final bytes = await apk.readAsBytes();
-  return Isolate.run(() {
-    final o = ApkOverview.read(bytes);
-    return (InstallDoctor.analyze(bytes, o), o);
-  });
-}
 
 /// Cartão "Vai instalar?": nota, resumo e cada checagem com o motivo e a dica.
 class InstallReportCard extends StatelessWidget {

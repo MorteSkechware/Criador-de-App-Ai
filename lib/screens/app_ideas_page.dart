@@ -20,6 +20,7 @@ class AppIdeasPage extends StatefulWidget {
 
 class _AppIdeasPageState extends State<AppIdeasPage> {
   final _ask = TextEditingController();
+  final _ideaKey = GlobalKey();
   String _category = '';
   AppNiche? _niche;
   AppIdea? _idea;
@@ -42,6 +43,12 @@ class _AppIdeasPageState extends State<AppIdeasPage> {
       _idea = idea;
       _preview = AppIdeas.buildProject(idea);
       _page = 0;
+      _error = null;
+    });
+    // a ideia sai embaixo da lista de nichos: leva a tela até ela
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _ideaKey.currentContext;
+      if (c != null) Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
     });
   }
 
@@ -118,9 +125,71 @@ class _AppIdeasPageState extends State<AppIdeasPage> {
     final idea = _idea;
     return Scaffold(
       appBar: AppBar(title: const Text('Ideias de app')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      body: Column(children: [
+        Expanded(child: _list(niches, idea)),
+        _generateBar(),
+      ]),
+    );
+  }
+
+  /// Fica sempre à vista: escolher o nicho lá em cima e gerar não pede rolar até o fim da lista.
+  Widget _generateBar() {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(_error!, maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.error)),
+              ),
+            if (_niche != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text('Nicho: ${_niche!.name}', key: const ValueKey('ideaNiche'), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            Row(children: [
+              Expanded(
+                child: FilledButton.icon(
+                  key: const ValueKey('ideaAi'),
+                  onPressed: _busy ? null : () => _generate(ai: true),
+                  icon: _busy
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.auto_awesome),
+                  label: Text(_busy ? 'Pensando…' : 'Gerar com IA'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                key: const ValueKey('ideaOffline'),
+                onPressed: _busy ? null : () => _generate(ai: false),
+                child: const Text('Sem internet'),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  // Column (e não ListView): a ideia precisa existir fora da tela para dar para rolar até ela.
+  Widget _list(List<AppNiche> niches, AppIdea? idea) => SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('Escolha um nicho (ou escreva sua ideia) e gere uma ideia com público, telas e cores. '
             'Depois crie o projeto com as telas prontas ou mande para a IA montar o app inteiro.'),
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('ideaAsk'),
+          controller: _ask,
+          minLines: 1,
+          maxLines: 5,
+          decoration: const InputDecoration(labelText: 'Sua ideia (opcional)', hintText: 'Ex.: controle de vacinas do meu cachorro com lembretes'),
+        ),
         const SizedBox(height: 12),
         Wrap(spacing: 6, runSpacing: 6, children: [
           ChoiceChip(label: const Text('Todos'), selected: _category.isEmpty, onSelected: (_) => setState(() => _category = '')),
@@ -140,34 +209,6 @@ class _AppIdeasPageState extends State<AppIdeasPage> {
               onTap: () => setState(() => _niche = _niche == n ? null : n),
             ),
           ),
-        const SizedBox(height: 8),
-        TextField(
-          key: const ValueKey('ideaAsk'),
-          controller: _ask,
-          minLines: 2,
-          maxLines: 5,
-          decoration: const InputDecoration(labelText: 'Sua ideia (opcional)', hintText: 'Ex.: controle de vacinas do meu cachorro com lembretes'),
-        ),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-            child: FilledButton.icon(
-              key: const ValueKey('ideaAi'),
-              onPressed: _busy ? null : () => _generate(ai: true),
-              icon: _busy
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.auto_awesome),
-              label: Text(_busy ? 'Pensando…' : 'Gerar com IA'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton(
-            key: const ValueKey('ideaOffline'),
-            onPressed: _busy ? null : () => _generate(ai: false),
-            child: const Text('Sem internet'),
-          ),
-        ]),
-        if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
         if (idea != null) ..._ideaView(idea),
         if (_saved.isNotEmpty) ...[
           const Divider(height: 32),
@@ -182,9 +223,7 @@ class _AppIdeasPageState extends State<AppIdeasPage> {
               trailing: IconButton(tooltip: 'Apagar', icon: const Icon(Icons.delete_outline), onPressed: () => _remove(s)),
             ),
         ],
-      ]),
-    );
-  }
+      ]));
 
   List<Widget> _ideaView(AppIdea idea) {
     final p = _preview!;
@@ -196,7 +235,7 @@ class _AppIdeasPageState extends State<AppIdeasPage> {
             child: Text.rich(TextSpan(children: [TextSpan(text: '$t: ', style: const TextStyle(fontWeight: FontWeight.w600)), TextSpan(text: v)])),
           );
     return [
-      const Divider(height: 32),
+      Divider(key: _ideaKey, height: 32),
       Text(idea.name, key: const ValueKey('ideaName'), style: tt.titleLarge),
       if (idea.tagline.isNotEmpty) Text(idea.tagline, style: tt.bodyMedium),
       if (idea.offline)

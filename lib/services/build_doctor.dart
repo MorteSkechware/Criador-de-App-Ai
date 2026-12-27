@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -540,4 +542,13 @@ class BuildFingerprint {
     d.doFinal(out, 0);
     return out.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   }
+}
+
+/// Lê um APK fora da tela e diz se ele vai instalar (nota de 0 a 100).
+Future<(InstallReport, ApkOverview)> checkApkFile(File apk) async {
+  final bytes = await apk.readAsBytes();
+  return Isolate.run(() {
+    final o = ApkOverview.read(bytes);
+    return (InstallDoctor.analyze(bytes, o), o);
+  });
 }
