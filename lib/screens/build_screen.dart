@@ -39,6 +39,9 @@ class _BuildScreenState extends State<BuildScreen> {
   String? _aiAnswer;
   bool _aiBusy = false;
 
+  /// O Android abriu a tela da permissão de instalar: o aviso fica no cartão, para ser lido na volta.
+  bool _needsPermission = false;
+
   @override
   void initState() {
     super.initState();
@@ -105,7 +108,10 @@ class _BuildScreenState extends State<BuildScreen> {
       _msg('O app "${other.project.name}" ainda está sendo gerado. Espere terminar para gerar este.');
       return;
     }
-    setState(() => _aiAnswer = null);
+    setState(() {
+      _aiAnswer = null;
+      _needsPermission = false;
+    });
     final ok = await _job.run(force: force, skipCheck: skipCheck);
     if (ok && mounted && Storage.instance.installAfterBuild) unawaited(_install());
   }
@@ -113,7 +119,7 @@ class _BuildScreenState extends State<BuildScreen> {
   Future<void> _install() async {
     try {
       final r = await ApkBuilder.instance.install(_job.apk!);
-      if (mounted && r == ApkBuilder.needsPermission) _msg(ApkBuilder.permissionMessage);
+      if (mounted) setState(() => _needsPermission = r == ApkBuilder.needsPermission);
     } on PlatformException catch (e) {
       _msg(e.message ?? e.code);
     }
@@ -272,6 +278,11 @@ class _BuildScreenState extends State<BuildScreen> {
                   ),
                   OutlinedButton.icon(onPressed: _saveAs, icon: const Icon(Icons.save_alt), label: const Text('Salvar em…')),
                 ]),
+                if (_needsPermission)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(ApkBuilder.permissionMessage, style: TextStyle(fontWeight: FontWeight.w600)),
+                  ),
                 if (_job.reused)
                   const Padding(
                     padding: EdgeInsets.only(top: 6),

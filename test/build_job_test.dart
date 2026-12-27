@@ -112,11 +112,17 @@ void main() {
     await t.tap(find.text('Instalar'));
     await t.pump();
     expect(find.byType(SnackBar), findsNothing);
+    expect(find.text(ApkBuilder.permissionMessage), findsNothing);
     answer = 'permission';
     await t.tap(find.text('Instalar'));
     await t.pump();
+    // continua lá na volta da tela de permissão do Android
+    await t.pump(const Duration(minutes: 1));
     expect(find.text(ApkBuilder.permissionMessage), findsOneWidget);
+    answer = 'ok';
+    await t.tap(find.text('Instalar'));
     await t.pumpAndSettle();
+    expect(find.text(ApkBuilder.permissionMessage), findsNothing);
     await leave(t);
   });
 
