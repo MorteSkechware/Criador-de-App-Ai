@@ -12,9 +12,11 @@ import 'firebase_lite.dart';
 import 'gson_lite.dart';
 import 'java_draft.dart';
 import 'dart:convert';
+import 'dart:math' show max, min, sqrt;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:image/image.dart' as img show arial48;
 import 'package:xml/xml.dart';
 
 import '../models/app_project.dart';
@@ -631,6 +633,8 @@ class CodeGen {
         '        <item name="android:colorPrimary">${hex(color)}</item>\n'
         '        <item name="android:colorPrimaryDark">${hex(darken(color))}</item>\n'
         '        <item name="android:colorAccent">${hex(color)}</item>\n'
+        // botão sem cor de fundo: a cor do app, como na prévia (sem isto o Android põe cinza)
+        '        <item name="android:colorButtonNormal">${hex(color)}</item>\n'
         '    </style>\n</resources>\n';
   }
 
@@ -1031,6 +1035,10 @@ class CodeGen {
           a.add('android:textColor="?attr/colorOnPrimary"');
         } else if (c.color != 0 && !(themed && c.color == 0xFFFFFFFF)) {
           a.add('android:textColor="${hex(c.color)}"');
+        } else if (_proj != null && !usesAndroidx(_proj!) && c.type == CompType.button && c.background == 0 && c.buttonLook == null && c.bgImage.isEmpty &&
+            !c.customAttrs.containsKey('android:background')) {
+          // o botão sai na cor do app: letra branca, como na prévia (o tema puro do Android usaria preto)
+          a.add('android:textColor="#FFFFFFFF"');
         }
         if (c.bold) a.add('android:textStyle="bold"');
         if (c.type.isInput) {
@@ -1718,32 +1726,19 @@ class CodeGen {
     for (var y = 0; y < size; y++) {
       for (var x = 0; x < size; x++) {
         // cantos arredondados
-        final cx = x < rad ? rad - x : (x > size - rad ? x - (size - rad) : 0.0);
-        final cy = y < rad ? rad - y : (y > size - rad ? y - (size - rad) : 0.0);
-        final inside = cx * cx + cy * cy <= rad * rad;
+        final cx = max(0.0, max(rad - x - 0.5, x + 0.5 - (size - rad)));
+        final cy = max(0.0, max(rad - y - 0.5, y + 0.5 - (size - rad)));
+        // a borda da curva fica meio transparente, para não sair em degraus
+        final cover = (rad - sqrt(cx * cx + cy * cy) + 0.5).clamp(0.0, 1.0);
+        if (cover == 0) continue;
         final i = (y * size + x) * 4;
-        if (!inside) continue;
         px[i] = r;
         px[i + 1] = g;
         px[i + 2] = bl;
-        px[i + 3] = 255;
+        px[i + 3] = cx == 0 || cy == 0 ? 255 : (cover * 255).round();
       }
     }
-    final ch = name.trim().isEmpty ? 'A' : name.trim()[0].toUpperCase();
-    final glyph = _font[ch] ?? _font['A']!;
-    const cell = 18;
-    final ox = (size - 5 * cell) ~/ 2, oy = (size - 7 * cell) ~/ 2;
-    for (var gy = 0; gy < 7; gy++) {
-      for (var gx = 0; gx < 5; gx++) {
-        if ((glyph[gy] >> (4 - gx)) & 1 == 0) continue;
-        for (var y = 0; y < cell; y++) {
-          for (var x = 0; x < cell; x++) {
-            final i = ((oy + gy * cell + y) * size + ox + gx * cell + x) * 4;
-            px[i] = px[i + 1] = px[i + 2] = px[i + 3] = 255;
-          }
-        }
-      }
-    }
+    _iconLetter(px, size, name);
     final raw = BytesBuilder();
     for (var y = 0; y < size; y++) {
       raw.addByte(0);
@@ -1769,21 +1764,59 @@ class CodeGen {
     return out.toBytes();
   }
 
-  static const _font = <String, List<int>>{
-    'A': [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11], 'B': [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
-    'C': [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E], 'D': [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
-    'E': [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F], 'F': [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
-    'G': [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F], 'H': [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-    'I': [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E], 'J': [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C],
-    'K': [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11], 'L': [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
-    'M': [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11], 'N': [0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11],
-    'O': [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E], 'P': [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
-    'Q': [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D], 'R': [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
-    'S': [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E], 'T': [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
-    'U': [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E], 'V': [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
-    'W': [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A], 'X': [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
-    'Y': [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04], 'Z': [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
-  };
+  /// Inicial do app no meio do ícone, em branco. A letra vem da fonte de 48 px do pacote image: ampliada e com
+  /// a borda refeita (transição de cerca de 1 px), sai lisa e um pouco mais grossa que a original.
+  static void _iconLetter(Uint8List px, int size, String name) {
+    final t = name.trim();
+    final font = img.arial48.characters;
+    // a fonte só tem letras sem acento: "Éden" usa o E
+    var ch = t.isEmpty ? 'A' : String.fromCharCode(t.runes.first).toUpperCase();
+    const plain = {'A': 'ÀÁÂÃÄÅ', 'C': 'Ç', 'E': 'ÈÉÊË', 'I': 'ÌÍÎÏ', 'N': 'Ñ', 'O': 'ÒÓÔÕÖ', 'U': 'ÙÚÛÜ', 'Y': 'Ý'};
+    ch = plain.entries.where((e) => e.value.contains(ch)).firstOrNull?.key ?? ch;
+    final g = font[ch.runes.first] ?? font[0x41]!;
+    final src = g.image;
+    double at(int x, int y) => x < 0 || y < 0 || x >= src.width || y >= src.height ? 0 : src.getPixel(x, y).a / 255;
+    // desfoque leve: é ele que tira os degraus ao ampliar
+    const k = [1, 2, 1];
+    final soft = [
+      for (var y = -2; y < src.height + 2; y++)
+        [
+          for (var x = -2; x < src.width + 2; x++)
+            [for (var j = 0; j < 3; j++) for (var i = 0; i < 3; i++) at(x + i - 1, y + j - 1) * k[i] * k[j]].reduce((a, b) => a + b) / 16,
+        ],
+    ];
+    double softAt(int x, int y) => y < 0 || y >= soft.length || x < 0 || x >= soft[0].length ? 0 : soft[y][x];
+    // área pintada da letra, para centralizar pelo desenho e não pela caixa da fonte
+    var x0 = src.width, x1 = 0, y0 = src.height, y1 = 0;
+    for (var y = 0; y < src.height; y++) {
+      for (var x = 0; x < src.width; x++) {
+        if (at(x, y) < 0.5) continue;
+        if (x < x0) x0 = x;
+        if (x + 1 > x1) x1 = x + 1;
+        if (y < y0) y0 = y;
+        if (y + 1 > y1) y1 = y + 1;
+      }
+    }
+    if (x1 <= x0 || y1 <= y0) return;
+    final scale = min(size * 0.56 / (y1 - y0), size * 0.66 / (x1 - x0));
+    final mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        // ponto da letra (a grade "soft" tem 2 px de folga em volta)
+        final sx = (x + 0.5 - size / 2) / scale + mx - 0.5 + 2, sy = (y + 0.5 - size / 2) / scale + my - 0.5 + 2;
+        final ix = sx.floor(), iy = sy.floor();
+        final fx = sx - ix, fy = sy - iy;
+        final v = (softAt(ix, iy) * (1 - fx) + softAt(ix + 1, iy) * fx) * (1 - fy) +
+            (softAt(ix, iy + 1) * (1 - fx) + softAt(ix + 1, iy + 1) * fx) * fy;
+        final a = ((v - 0.36) * scale / 0.5 + 0.5).clamp(0.0, 1.0);
+        if (a == 0) continue;
+        final i = (y * size + x) * 4;
+        for (var c = 0; c < 3; c++) {
+          px[i + c] = (px[i + c] + (255 - px[i + c]) * a).round();
+        }
+      }
+    }
+  }
 }
 
 /// Gera a Activity de uma tela.

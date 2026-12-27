@@ -283,7 +283,7 @@ class _ApkWorkbenchPageState extends State<ApkWorkbenchPage> {
             onPressed: () async {
               Navigator.pop(ctx);
               final r = await ApkBuilder.instance.install(apk);
-              if (r == 'permission' && mounted) _msg('Permita "instalar apps" para o Criador e toque em Instalar de novo.');
+              if (r == ApkBuilder.needsPermission && mounted) _msg(ApkBuilder.permissionMessage);
             },
             child: const Text('Instalar'),
           ),

@@ -47,6 +47,19 @@ class ApkBuilder {
   /// (a não ser com [force]).
   Future<File> build(AppProject pr, {Map<String, Object>? files, bool force = false}) async {
     if (!Platform.isAndroid) throw PlatformException(code: 'platform', message: 'Gerar APK funciona no Android.');
+    // antes de mexer nos arquivos: outra build pode estar lendo a mesma pasta
+    if (_building) throw PlatformException(code: 'busy', message: 'Já existe um build em andamento.');
+    _building = true;
+    try {
+      return await _build(pr, files: files, force: force);
+    } finally {
+      _building = false;
+    }
+  }
+
+  bool _building = false;
+
+  Future<File> _build(AppProject pr, {Map<String, Object>? files, bool force = false}) async {
     lastReused = false;
     final need = CodeGen.libModules(pr);
     if (need.isNotEmpty) {
@@ -114,6 +127,10 @@ class ApkBuilder {
       return '';
     }
   }
+
+  /// Resposta de [install] quando o Android ainda não deixa o Criador instalar apps (a tela da permissão já abriu).
+  static const needsPermission = 'permission';
+  static const permissionMessage = 'Permita "instalar apps" para o Criador e toque em Instalar de novo.';
 
   Future<String?> install(File apk) => _ch.invokeMethod<String>('install', {'apk': apk.path});
 
