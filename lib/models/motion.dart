@@ -422,7 +422,31 @@ class MotionLayer {
   /// Movimentos prontos, com quadros-chave de verdade (dá para ajustar depois).
   static const moves = ['Parado', 'Zoom', 'Deslizar', 'Pulsar', 'Girar', 'Flutuar', 'Quicar', 'Aparecer'];
 
+  /// Quando o movimento começa e quanto ele dura (ms).
+  int get start => keys.isEmpty ? 0 : keys.first.t;
+  int get span => keys.isEmpty ? 0 : keys.last.t - keys.first.t;
+
+  /// Leva os quadros para outro começo ou outra duração, sem mudar o desenho do movimento.
+  void retime({int? start, int? span, required int duration}) {
+    if (keys.isEmpty) return;
+    final from = this.start, old = this.span;
+    final len = (span ?? old).clamp(math.min(old, 1), duration).toInt();
+    final at = (start ?? from).clamp(0, duration - len).toInt();
+    for (final k in keys) {
+      k.t = at + (old == 0 ? 0 : ((k.t - from) * len / old).round());
+    }
+  }
+
+  /// Movimento pronto que está em uso ('' = mexido à mão). O tempo não conta.
+  String get moveName {
+    String look(List<MotionKey> l) => [for (final k in l) '${k.x},${k.y},${k.s},${k.r},${k.a},${k.curve.label}'].join('|');
+    final now = look(keys);
+    return moves.where((n) => look((copy()..applyMove(n, 3000)).keys) == now).firstOrNull ?? '';
+  }
+
+  /// Troca o movimento e mantém o atraso que a pessoa escolheu.
   void applyMove(String move, int duration) {
+    final wait = start;
     int at(double f) => (duration * f).round();
     const out = MotionCurve.easeOut, over = MotionCurve.overshoot, soft = MotionCurve.smooth;
     keys = switch (move) {
@@ -435,7 +459,11 @@ class MotionLayer {
       'Aparecer' => [MotionKey(0, a: 0), MotionKey(at(0.4), curve: soft)],
       _ => [],
     };
+    if (wait > 0) retime(start: wait, duration: duration);
   }
+
+  /// Uma cor só, ou um degradê?
+  bool get isGradient => c2 != 0 || c1 != c3;
 }
 
 class Motion {
@@ -498,6 +526,19 @@ class Motion {
     return t;
   }
 
+  /// Degradês prontos: cor inicial e cor final.
+  static const gradients = <String, (int, int)>{
+    'Oceano': (0xFF1976D2, 0xFF00ACC1),
+    'Pôr do sol': (0xFFFF7043, 0xFFFFB74D),
+    'Floresta': (0xFF2E7D32, 0xFF9CCC65),
+    'Uva': (0xFF6A1B9A, 0xFFAB47BC),
+    'Cereja': (0xFFC62828, 0xFFEF5350),
+    'Noite': (0xFF1A237E, 0xFF3949AB),
+    'Café': (0xFF4E342E, 0xFFA1887F),
+    'Grafite': (0xFF37474F, 0xFF90A4AE),
+    'Areia': (0xFFFFE0B2, 0xFFFFF8E1),
+  };
+
   /// Modelos para começar. As cores seguem a cor do app.
   static final templates = <String, Motion Function(String title, int color)>{
     'Letreiro': _sign,
@@ -506,6 +547,15 @@ class Motion {
     'Título simples': _title,
     'Fundo em movimento': _background,
     'Em branco': (_, _) => Motion(layers: [MotionLayer(kind: MotionKind.background, name: 'Fundo', locked: true)]),
+  };
+
+  static const templateHelp = <String, String>{
+    'Letreiro': 'Nome da loja numa placa',
+    'Cartão com destaque': 'Cartão com uma bolinha flutuando',
+    'Promoção': 'Texto que pulsa',
+    'Título simples': 'Só o título, entrando de lado',
+    'Fundo em movimento': 'Para ficar atrás da tela',
+    'Em branco': 'Começar do zero',
   };
 
   static Motion _sign(String title, int color) {

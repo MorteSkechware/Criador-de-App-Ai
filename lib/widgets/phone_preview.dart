@@ -623,15 +623,18 @@ class _PhonePreviewState extends State<PhonePreview> {
       _ => TextAlign.start,
     };
     final shown = c.text.replaceAllMapped(RegExp(r'\{[^}]+\}'), (m) => '«${m.group(0)!.substring(1, m.group(0)!.length - 1)}»');
+    // imagem ou animação de fundo troca a cor de fundo (é o que o Android faz)
+    final covered = widget.project.images.containsKey(c.bgImage) || widget.project.motions.containsKey(c.bgImage);
+    final back = covered ? 0x00FFFFFF : c.background;
     Widget w;
     switch (c.type) {
       case CompType.text:
         w = Container(
-          color: c.background == 0 ? null : Color(c.background),
+          color: back == 0 ? null : Color(back),
           padding: c.background == 0 ? EdgeInsets.zero : const EdgeInsets.all(8),
           child: Text(shown.isEmpty ? ' ' : shown, style: style, textAlign: align),
         );
-      case CompType.button || CompType.materialButton when c.buttonLook != null:
+      case CompType.button || CompType.materialButton when c.buttonLook != null && !covered:
         w = LookButton(project: project, component: c, live: false);
       case CompType.button:
         // medidas do Button do Android (tema Material): 48 dp de altura com 6 dp de folga em cima e embaixo,
@@ -641,9 +644,9 @@ class _PhonePreviewState extends State<PhonePreview> {
           constraints: const BoxConstraints(minHeight: 36, minWidth: 80),
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
           decoration: BoxDecoration(
-            color: c.background == 0 ? primary : Color(c.background),
+            color: back == 0 ? primary : Color(back),
             borderRadius: BorderRadius.circular(4),
-            boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2, offset: Offset(0, 1))],
+            boxShadow: covered ? null : const [BoxShadow(color: Colors.black26, blurRadius: 2, offset: Offset(0, 1))],
           ),
           // só a largura do texto (wrap_content, como no Sketchware Pro); com match_parent estica
           child: Align(
@@ -659,7 +662,7 @@ class _PhonePreviewState extends State<PhonePreview> {
       case CompType.materialButton:
         w = Container(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
-          decoration: BoxDecoration(color: c.background == 0 ? primary : Color(c.background), borderRadius: BorderRadius.circular(20)),
+          decoration: BoxDecoration(color: back == 0 ? primary : Color(back), borderRadius: BorderRadius.circular(20)),
           child: Text(
             shown,
             textAlign: TextAlign.center,
@@ -689,7 +692,7 @@ class _PhonePreviewState extends State<PhonePreview> {
         w = Container(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
           decoration: BoxDecoration(
-            color: c.background == 0 ? fg.withValues(alpha: 0.06) : Color(c.background),
+            color: c.background == 0 ? (covered ? null : fg.withValues(alpha: 0.06)) : Color(back),
             borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
             border: Border(bottom: BorderSide(color: primary, width: 2)),
           ),
@@ -1010,7 +1013,7 @@ class _PhonePreviewState extends State<PhonePreview> {
           constraints: has ? null : const BoxConstraints(minWidth: 90),
           // ImageView largo: a imagem fica no meio (scaleType fitCenter do Android)
           alignment: Alignment.center,
-          color: c.background == 0 ? null : Color(c.background),
+          color: back == 0 ? null : Color(back),
           child: has
               ? projectImage(widget.project, c.text, fit: BoxFit.contain)
               : Align(
@@ -1323,11 +1326,11 @@ class _PhonePreviewState extends State<PhonePreview> {
         w = Container(
           padding: _pads(c),
           decoration: BoxDecoration(
-            color: c.background == 0
+            color: back == 0
                 ? (card ? (dark ? const Color(0xFF2C2C2C) : Colors.white) : (c.type == CompType.collapsingToolbar ? Color(project.color) : null))
-                : Color(c.background),
+                : Color(back),
             borderRadius: card ? BorderRadius.circular(12) : null,
-            boxShadow: card ? const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))] : null,
+            boxShadow: card && !covered ? const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))] : null,
             // como o ItemLinearLayout/ItemScrollView do Pro: Linear com borda cinza, Scroll com borda vermelha
             border: _editable && !card
                 ? (c.type == CompType.scrollV || c.type == CompType.scrollH

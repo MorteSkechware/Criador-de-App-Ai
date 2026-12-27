@@ -1631,7 +1631,7 @@ class AppProject {
     b = b.replaceAll(RegExp(r'_+$'), '');
     if (!Motion.validName.hasMatch(b)) b = 'animacao';
     var n = b;
-    for (var i = 2; motions.containsKey(n) || images.containsKey(n) || resFiles.containsKey('drawable/$n.xml'); i++) {
+    for (var i = 2; motions.keys.any((k) => k.replaceAll('_', '') == n.replaceAll('_', '')) || images.containsKey(n) || resFiles.containsKey('drawable/$n.xml'); i++) {
       n = '${b}_$i';
     }
     motions[n] = m;

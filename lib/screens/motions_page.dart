@@ -7,6 +7,7 @@ import '../models/app_project.dart';
 import '../models/motion.dart';
 import '../services/apk_builder.dart';
 import '../services/motion_folder.dart';
+import '../services/motion_java.dart';
 import '../services/storage.dart';
 import '../widgets/motion_view.dart';
 import '../widgets/prop_dialogs.dart';
@@ -33,7 +34,12 @@ Future<String?> createMotion(BuildContext context, AppProject p) async {
                 child: Row(children: [
                   MotionThumb(project: p, motion: e.value, width: 120, height: 60),
                   const SizedBox(width: 12),
-                  Expanded(child: Text(e.key)),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(e.key),
+                      Text(Motion.templateHelp[e.key] ?? '', style: TextStyle(fontSize: 11, color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
+                    ]),
+                  ),
                 ]),
               ),
             ),
@@ -92,8 +98,11 @@ class _MotionsPageState extends State<MotionsPage> {
   }
 
   Future<void> _new() async {
-    await createMotion(context, p);
-    if (mounted) setState(() {});
+    final n = await createMotion(context, p);
+    if (!mounted) return;
+    setState(() {});
+    // o passo seguinte de quem acabou de criar
+    if (n != null) await _place(n);
   }
 
   Future<void> _edit(String n) async {
@@ -107,13 +116,36 @@ class _MotionsPageState extends State<MotionsPage> {
     var s = widget.screen;
     if (s == null || p.isCustomView(s)) {
       final v = p.screens.length == 1 ? p.screens.first.name : await pickChoice(context, 'Pôr em qual tela?', {for (final s in p.screens) s.name: s.name}, '');
-      if (v == null) return;
+      if (v == null || !mounted) return;
       s = p.screen(v);
     }
     if (s == null) return;
-    s.components.insert(0, MotionFolder.component(p, s, n));
+    final pieces = [for (final c in s.all) if (!c.isIncluded && c.type != CompType.space && c.type != CompType.divider) c];
+    final how = await pickChoice(
+      context,
+      'Pôr "$n" na tela',
+      {
+        'topo': 'No topo da tela',
+        'fundo': 'Atrás de tudo que está na tela',
+        if (pieces.isNotEmpty) 'peca': 'Como fundo de uma peça',
+      },
+      '',
+      icon: Icons.add_to_home_screen,
+    );
+    if (how == null || !mounted) return;
+    switch (how) {
+      case 'topo':
+        s.components.insert(0, MotionFolder.component(p, s, n));
+      case 'fundo':
+        MotionFolder.behind(p, s, n);
+      case 'peca':
+        final id = await pickChoice(context, 'Em qual peça?', {for (final c in pieces) c.id: '${c.id} (${c.type.label})'}, '');
+        final c = id == null ? null : s.find(id);
+        if (c == null) return;
+        MotionFolder.setBackground(p, c, n);
+    }
     await _changed();
-    if (mounted) _say('No topo da tela ${s.name}. Arraste no editor para mudar de lugar.');
+    if (mounted) _say('Pronto, está na tela ${s.name}. Volte ao editor para ver.');
   }
 
   Future<bool> _access() async {
@@ -171,7 +203,7 @@ class _MotionsPageState extends State<MotionsPage> {
           final t = v.trim();
           if (t == n) return null;
           if (!Motion.validName.hasMatch(t)) return 'Use letras minúsculas, números e _';
-          if (p.motions.containsKey(t) || p.images.containsKey(t) || p.resFiles.containsKey('drawable/$t.xml')) return 'Esse nome já existe';
+          if (MotionJava.taken(p.motions.keys.where((k) => k != n), t) || p.images.containsKey(t) || p.resFiles.containsKey('drawable/$t.xml')) return 'Esse nome já existe';
           for (final c in _users(n).toList()) {
             c.bgImage = t;
           }
@@ -214,7 +246,7 @@ class _MotionsPageState extends State<MotionsPage> {
           ? const Center(
               child: Padding(
                 padding: EdgeInsets.all(28),
-                child: Text('Nenhuma animação ainda.\nToque em "Nova" e escolha um modelo.', textAlign: TextAlign.center),
+                child: Text('Nenhuma animação ainda.\n\n1. Toque em Nova e escolha um modelo\n2. Troque o texto, a cor e o movimento\n3. Salve e escolha onde pôr na tela', textAlign: TextAlign.center),
               ),
             )
           : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: [
@@ -242,7 +274,7 @@ class _MotionsPageState extends State<MotionsPage> {
                               ),
                             ]),
                           ),
-                          IconButton(tooltip: 'Pôr na tela', onPressed: () => _place(e.key), icon: const Icon(Icons.add_to_home_screen)),
+                          TextButton(onPressed: () => _place(e.key), child: const Text('Pôr na tela')),
                           IconButton(tooltip: 'Guardar na pasta (.swb)', onPressed: () => _export(e.key), icon: const Icon(Icons.drive_file_move_outlined)),
                           PopupMenuButton<String>(
                             onSelected: (v) => _menu(e.key, v),

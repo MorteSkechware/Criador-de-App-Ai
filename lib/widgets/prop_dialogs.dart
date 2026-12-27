@@ -48,7 +48,7 @@ class PropDialog extends StatelessWidget {
             OverflowBar(
               alignment: MainAxisAlignment.spaceBetween,
               overflowAlignment: OverflowBarAlignment.end,
-              children: [leading ?? const SizedBox.shrink(), Row(mainAxisSize: MainAxisSize.min, children: actions)],
+              children: [leading ?? const SizedBox.shrink(), OverflowBar(overflowAlignment: OverflowBarAlignment.end, children: actions)],
             ),
           ]),
         ),
@@ -428,12 +428,15 @@ Future<SidesPick?> pickSides(BuildContext context, String title, List<int> curre
 
 /// Cartão de propriedade igual ao property_grid_item do Sketchware Pro (80×80, ícone 24, título 11 sp).
 class PropCard extends StatelessWidget {
-  const PropCard(this.icon, this.label, this.value, this.onTap, {super.key, this.accent = false, this.tapKey});
+  const PropCard(this.icon, this.label, this.value, this.onTap, {super.key, this.accent = false, this.tapKey, this.colors});
   final IconData icon;
   final String label, value;
   final VoidCallback onTap;
   final bool accent;
   final Key? tapKey;
+
+  /// Cores mostradas no lugar do ícone (duas ou mais = degradê).
+  final List<Color>? colors;
 
   @override
   Widget build(BuildContext context) {
@@ -454,7 +457,18 @@ class PropCard extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 24, color: fg),
+                if (colors == null)
+                  Icon(icon, size: 24, color: fg)
+                else
+                  Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: cs.outline),
+                      gradient: LinearGradient(colors: colors!.length == 1 ? [colors!.first, colors!.first] : colors!),
+                    ),
+                  ),
                 const SizedBox(height: 6),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),

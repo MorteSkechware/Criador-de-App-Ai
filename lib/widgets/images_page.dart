@@ -37,7 +37,7 @@ Future<String?> addProjectImage(BuildContext context, AppProject p) async {
     }
     return null;
   }
-  final name = imageNameFrom(f.name, p.images.keys);
+  final name = imageNameFrom(f.name, {...p.images.keys, ...p.motions.keys});
   p.images[name] = base64Encode(bytes);
   await Storage.instance.changed(p);
   return name;

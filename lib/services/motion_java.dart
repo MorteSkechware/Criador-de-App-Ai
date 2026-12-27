@@ -18,10 +18,14 @@ class MotionJava {
   static String className(String name) =>
       'Anim${name.split('_').where((x) => x.isNotEmpty).map((x) => x[0].toUpperCase() + x.substring(1)).join()}';
 
+  /// Dois nomes que dariam a mesma classe (letreiro_2 e letreiro2). Sem diferença de maiúsculas: o cartão do celular não tem.
+  static bool taken(Iterable<String> names, String name) => names.any((n) => n.replaceAll('_', '') == name.replaceAll('_', ''));
+
   static bool uses(AppProject p, AppComponent c) => c.bgImage.isNotEmpty && p.motions.containsKey(c.bgImage) && !p.images.containsKey(c.bgImage);
 
   /// Põe a animação como fundo da peça.
-  static String apply(String id, String name) => '$id.setBackground(new ${className(name)}($id.getContext()));';
+  /// Sem o setBackgroundTintList, o tema Material pinta o fundo do botão inteiro com a cor do app.
+  static String apply(String id, String name) => '$id.setBackground(new ${className(name)}($id.getContext())); $id.setBackgroundTintList(null);';
 
   /// Nome.java → código (sem "package"; quem grava usa o pacote do app).
   static Map<String, String> files(AppProject p) {
@@ -89,7 +93,7 @@ class MotionJava {
       s.onOpen.removeWhere((a) {
         if (a.block?.op != 'addSourceDirectly') return false;
         final code = '${a.block!.params.firstOrNull ?? ''}'.trim();
-        final m = RegExp(r'^([A-Za-z_]\w*)\.setBackground\(new (Anim\w+)\(\1\.getContext\(\)\)\);$').firstMatch(code);
+        final m = RegExp(r'^([A-Za-z_]\w*)\.setBackground\(new (Anim\w+)\(\1\.getContext\(\)\)\);(?: \1\.setBackgroundTintList\(null\);)?$').firstMatch(code);
         final name = byClass[m?.group(2)];
         final c = m == null ? null : s.find(m.group(1)!);
         if (name == null || c == null) return false;
