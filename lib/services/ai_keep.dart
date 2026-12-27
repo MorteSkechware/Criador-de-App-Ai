@@ -7,12 +7,15 @@ import '../models/blocks.dart';
 /// esquecer partes: o que falta na resposta volta, a não ser que o pedido mande tirar ("removed" da resposta).
 /// Trabalha no JSON, antes de virar projeto: ali ainda dá para saber se um campo veio ou foi esquecido.
 class AiKeep {
-  AiKeep(this.screen, Iterable<String> removed, this.notes) : _removed = {for (final r in removed) r.trim().toLowerCase()};
+  AiKeep(this.screen, Iterable<String> removed, this.notes, {this.broken = const {}}) : _removed = {for (final r in removed) r.trim().toLowerCase()};
   final String screen;
   final Set<String> _removed;
 
   /// O que a IA tinha tirado e voltou, em português.
   final List<String> notes;
+
+  /// Blocos (op) que não existem e que a própria IA inventou neste pedido: se ela tira, é conserto, não esquecimento.
+  final Set<String> broken;
 
   bool _gone(String what) =>
       _removed.contains('$screen.$what'.toLowerCase()) || _removed.contains('$screen.*'.toLowerCase());
@@ -276,7 +279,7 @@ class AiKeep {
       notes.add('$screen: blocos de "$where"');
       return old;
     }
-    final gone = _missing(old, now);
+    final gone = _missing(old, now).where((a) => !broken.contains('${(a['block'] as Map?)?['op']}')).toList();
     if (gone.isEmpty) return now;
     if (!restore && _sigs(now).difference(_sigs(old)).isNotEmpty) return now;
     final out = [...now];

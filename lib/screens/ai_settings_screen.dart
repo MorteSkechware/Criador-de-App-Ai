@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../services/ai_assistant.dart';
 import '../services/ai_service.dart';
+import '../services/ai_usage.dart';
+import '../services/storage.dart';
 
 class AiSettingsScreen extends StatefulWidget {
   const AiSettingsScreen({super.key});
@@ -264,6 +267,37 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             await ai.saveSettings(autoFill: v);
             setState(() {});
           },
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<int>(
+          key: const ValueKey('ai:fixLimit'),
+          isExpanded: true,
+          initialValue: AiAssistant.fixLimit,
+          decoration: const InputDecoration(
+            labelText: 'Consertar até passar',
+            helperText: 'Se sobrar problema, a IA volta sozinha para consertar. Cada volta gasta mais um pedido.',
+            helperMaxLines: 2,
+          ),
+          items: [
+            const DropdownMenuItem(value: 0, child: Text('Não voltar')),
+            for (var n = 1; n <= 5; n++) DropdownMenuItem(value: n, child: Text('Até $n ${n == 1 ? 'vez' : 'vezes'}')),
+          ],
+          onChanged: (v) => Storage.instance.setSetting('aiFixLimit', v == 3 ? null : v),
+        ),
+        ListTile(
+          key: const ValueKey('ai:usage'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.data_usage),
+          title: const Text('Gasto da IA neste aparelho'),
+          subtitle: Text(AiUsageMeter.instance.total.calls == 0 ? 'Nada ainda.' : AiUsageMeter.instance.total.label),
+          trailing: AiUsageMeter.instance.total.calls == 0
+              ? null
+              : TextButton(
+                  onPressed: () async {
+                    await AiUsageMeter.instance.reset();
+                    if (mounted) setState(() {});
+                  },
+                  child: const Text('Zerar')),
         ),
         const SizedBox(height: 12),
         Text(

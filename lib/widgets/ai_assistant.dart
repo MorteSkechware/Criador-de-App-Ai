@@ -9,6 +9,7 @@ import '../services/ai_assistant.dart';
 import '../services/ai_keep.dart';
 import '../services/api_apps.dart';
 import '../services/ai_service.dart';
+import '../services/ai_usage.dart';
 import '../services/apk_builder.dart';
 import '../services/codegen.dart';
 import '../services/local_materials.dart';
@@ -83,8 +84,24 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   /// Materiais sugeridos que o criador marcou para usar.
   final _chosen = <MaterialSuggestion>{};
 
-  /// Conversa: cada pedido já aplicado e o que a IA fez (vai junto nos próximos pedidos).
-  final _history = <(String, String)>[];
+  /// Conversa: cada pedido já aplicado e o que a IA fez (fica guardada e vai junto nos próximos pedidos).
+  List<AiTurn> _history = const [];
+  late final Future<void> _historyReady;
+
+  /// Planejar antes de mudar. Desligado ao corrigir erro de build, onde o pedido já é certo.
+  late bool _planFirst = widget.buildLog == null && Storage.instance.settings['aiPlanFirst'] != false;
+  AiPlan? _plan;
+  final _planFix = TextEditingController();
+
+  /// Pedido em andamento (para Cancelar) e o tempo de espera.
+  AiRun? _run;
+  Stream<int>? _clock;
+
+  /// Tokens gastos no último pedido (plano, mudança e consertos somados).
+  AiUsage? _spent;
+
+  /// A proposta na tela veio de "Consertar sem IA".
+  bool _alone = false;
   bool _appliedAny = false;
 
   static const _ideas = [
@@ -97,11 +114,17 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   @override
   void initState() {
     super.initState();
+    _historyReady = _loadHistory();
     if (widget.autoAsk && _req.text.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _ask();
       });
     }
+  }
+
+  Future<void> _loadHistory() async {
+    final t = await AiAssistant.turns(widget.project);
+    if (mounted) setState(() => _history = t);
   }
 
   bool _listening = false;
@@ -120,46 +143,88 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
 
   @override
   void dispose() {
+    _run?.cancel(); // saiu da tela: não gasta mais
     _req.dispose();
+    _planFix.dispose();
     super.dispose();
   }
 
-  Future<void> _ask() async {
+  /// Pede o plano ou, com [plan] aprovado (ou o planejamento desligado), a mudança.
+  Future<void> _ask({AiPlan? plan, bool replan = false}) async {
     if (_req.text.trim().isEmpty) {
       setState(() => _error = 'Escreva o que a IA deve fazer.');
       return;
     }
     FocusScope.of(context).unfocus();
+    final planning = replan || (_planFirst && plan == null);
+    final previous = replan ? _plan : null;
+    final run = AiRun();
+    final before = AiUsageMeter.instance.session;
     setState(() {
       _busy = true;
+      _run = run;
+      _clock = Stream.periodic(const Duration(seconds: 1), (n) => n + 1);
       _error = null;
       _r = null;
+      _alone = false;
+      if (plan == null && !replan) {
+        _plan = null;
+        _spent = null;
+      }
       _chosen.clear();
     });
+    final sofar = _spent ?? const AiUsage();
     try {
-      List<LocalMaterial>? mats;
-      if (_materials) mats = await _scan();
-      if (mounted) setState(() => _status = null);
-      final talk = _history.isEmpty
-          ? ''
-          : 'Conversa até aqui (já aplicado no projeto; mantenha tudo isso funcionando):\n'
-                '${_history.map((h) => '- pedido: ${h.$1}\n  feito: ${h.$2}').join('\n')}\n\nPedido novo: ';
-      final r = await AiAssistant.ask(
-        widget.project,
-        '$talk${_req.text}',
-        _perm,
-        buildLog: _history.isEmpty ? widget.buildLog : null,
-        materials: mats,
-        only: widget.only,
-        onStatus: (t) {
-          if (mounted) setState(() => _status = t);
-        },
-      );
-      if (mounted) setState(() => _r = r);
+      await _historyReady;
+      final request = AiAssistant.withTurns(_history, _req.text);
+      // o erro do build só vale até a primeira mudança aplicada
+      final log = _appliedAny ? null : widget.buildLog;
+      if (planning) {
+        if (mounted) setState(() => _status = 'A IA está montando o plano…');
+        final x = await AiAssistant.makePlan(widget.project, request, _perm,
+            buildLog: log, only: widget.only, previous: previous, feedback: _planFix.text, run: run);
+        if (mounted) {
+          setState(() {
+            _plan = x;
+            _planFix.clear();
+          });
+        }
+      } else {
+        List<LocalMaterial>? mats;
+        if (_materials) mats = await _scan();
+        if (mounted) setState(() => _status = null);
+        final r = await AiAssistant.ask(
+          widget.project,
+          request,
+          _perm,
+          buildLog: log,
+          materials: mats,
+          only: widget.only,
+          plan: plan,
+          run: run,
+          onStatus: (t) {
+            if (mounted) setState(() => _status = t);
+          },
+        );
+        if (mounted) {
+          setState(() {
+            _r = r;
+            _plan = null;
+          });
+        }
+      }
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _run = null;
+      if (mounted) {
+        final spent = sofar + (AiUsageMeter.instance.session - before);
+        setState(() {
+          _busy = false;
+          _status = null;
+          _spent = spent.calls == 0 ? null : spent;
+        });
+      }
     }
   }
 
@@ -184,10 +249,13 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     return _r = q;
   }
 
+  /// O pedido como fica na conversa.
+  String get _requestDone => _alone ? 'Consertar sem IA' : _req.text;
+
   Future<void> _apply(AiAssistantResult how) async {
     await _withChosen();
     await _learn(_r!);
-    AiAssistant.apply(widget.project, _r!);
+    await AiAssistant.apply(widget.project, _r!, request: _requestDone);
     await Storage.instance.changed(widget.project);
     if (mounted) Navigator.pop(context, how);
   }
@@ -196,13 +264,15 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   Future<void> _applyAndContinue() async {
     final r = await _withChosen();
     await _learn(r);
-    AiAssistant.apply(widget.project, r);
+    await AiAssistant.apply(widget.project, r, request: _requestDone);
     await Storage.instance.changed(widget.project);
+    await _loadHistory();
     if (!mounted) return;
     setState(() {
-      _history.add((_req.text.trim(), r.summary.isEmpty ? r.diff.take(4).join('; ') : r.summary));
       _appliedAny = true;
       _r = null;
+      _plan = null;
+      _spent = null;
       _req.clear();
     });
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Aplicado. Peça a próxima mudança.')));
@@ -259,16 +329,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
           padding: const EdgeInsets.all(16),
           children: [
             _diagnosis(cs),
-            for (final h in _history)
-              Card(
-                elevation: 0,
-                color: cs.surfaceContainerHigh,
-                child: ListTile(
-                  leading: const Icon(Icons.check_circle_outline),
-                  title: Text(h.$1, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(h.$2, maxLines: 3, overflow: TextOverflow.ellipsis),
-                ),
-              ),
+            if (_history.isNotEmpty) _conversation(cs),
             const SizedBox(height: 8),
             if (!ready) ...[
               Card(
@@ -358,6 +419,19 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
               onChanged: (v) => setState(() => _perm.removeScreens = v),
             ),
             SwitchListTile(
+              key: const ValueKey('aiPlanFirst'),
+              dense: true,
+              title: const Text('Planejar antes de mudar'),
+              subtitle: const Text('A IA mostra os passos, você tira ou corrige o que quiser, e só então ela muda. Gasta um pedido a mais.'),
+              value: _planFirst,
+              onChanged: _busy
+                  ? null
+                  : (v) => setState(() {
+                        _planFirst = v;
+                        if (widget.buildLog == null) Storage.instance.setSetting('aiPlanFirst', v ? null : false);
+                      }),
+            ),
+            SwitchListTile(
               key: const ValueKey('aiMaterials'),
               dense: true,
               title: const Text('Sugestões de arquivos da IA'),
@@ -373,12 +447,14 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
             ),
             const SizedBox(height: 8),
             FilledButton.icon(
-              onPressed: _busy || !ready ? null : _ask,
+              key: const ValueKey('aiAsk'),
+              onPressed: _busy || !ready ? null : () => _ask(),
               icon: _busy
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.auto_awesome),
-              label: Text(_busy ? 'A IA está trabalhando…' : 'Pedir à IA'),
+              label: Text(_busy ? 'A IA está trabalhando…' : (_planFirst ? 'Pedir o plano à IA' : 'Pedir à IA')),
             ),
+            if (_busy && _plan == null) _waiting(),
             const SizedBox(height: 6),
             OutlinedButton.icon(
               key: const ValueKey('autoFix'),
@@ -387,6 +463,9 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                   : () => setState(() {
                         _error = null;
                         _chosen.clear();
+                        _plan = null;
+                        _spent = null;
+                        _alone = true;
                         _r = AiAssistant.autoFixOnly(widget.project, _perm);
                       }),
               icon: const Icon(Icons.build_circle_outlined),
@@ -397,18 +476,145 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
               'Nada muda no projeto até você revisar e tocar em Aplicar. Chaves e dados de conta não são enviados.',
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
             ),
-            if (_status != null)
+            if (_status != null && !_busy)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(_status!, style: const TextStyle(fontSize: 12)),
               ),
             if (_error != null) ...[const SizedBox(height: 12), Text(_error!, style: TextStyle(color: cs.error))],
+            if (_spent != null && !_busy)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('Gasto: ${_spent!.label}', key: const ValueKey('aiSpent'), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+              ),
+            if (_plan != null) ..._planReview(_plan!, cs),
             if (r != null) ..._review(r, cs),
           ],
         ),
       ),
     );
   }
+
+  /// Tempo de espera e o botão de cancelar, perto do botão que a pessoa tocou.
+  Widget _waiting() => Row(
+        children: [
+          Expanded(
+            child: StreamBuilder<int>(
+              stream: _clock,
+              builder: (_, n) => Text('${_status ?? 'A IA está trabalhando…'} (${n.data ?? 0} s)', style: const TextStyle(fontSize: 12)),
+            ),
+          ),
+          TextButton(key: const ValueKey('aiCancel'), onPressed: () => _run?.cancel(), child: const Text('Cancelar')),
+        ],
+      );
+
+  /// Conversa guardada do projeto: os últimos pedidos à vista, o resto recolhido.
+  Widget _conversation(ColorScheme cs) {
+    Widget turn(AiTurn h) => ListTile(
+          dense: true,
+          leading: const Icon(Icons.check_circle_outline),
+          title: Text(h.request, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: Text(h.done, maxLines: 3, overflow: TextOverflow.ellipsis),
+        );
+    final cut = _history.length > 2 ? _history.length - 2 : 0;
+    return Card(
+      key: const ValueKey('aiConversation'),
+      elevation: 0,
+      color: cs.surfaceContainerHigh,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            dense: true,
+            title: const Text('Conversa deste app', style: TextStyle(fontWeight: FontWeight.w600)),
+            trailing: TextButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      await AiAssistant.clearTurns(widget.project);
+                      if (mounted) setState(() => _history = const []);
+                    },
+              child: const Text('Limpar'),
+            ),
+          ),
+          if (cut > 0)
+            ExpansionTile(
+              title: Text('Pedidos anteriores ($cut)', style: const TextStyle(fontSize: 13)),
+              children: [for (final h in _history.take(cut)) turn(h)],
+            ),
+          for (final h in _history.skip(cut)) turn(h),
+        ],
+      ),
+    );
+  }
+
+  /// O plano, para o criador aprovar, tirar passos ou pedir outro.
+  List<Widget> _planReview(AiPlan x, ColorScheme cs) => [
+        const Divider(height: 32),
+        Text('Plano da IA (nada mudou ainda)', style: Theme.of(context).textTheme.titleMedium),
+        if (x.summary.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(x.summary)),
+        const Text('Desmarque o que você não quer.', style: TextStyle(fontSize: 12)),
+        for (final (i, s) in x.steps.indexed)
+          CheckboxListTile(
+            key: ValueKey('planStep:$i'),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: s.on,
+            onChanged: _busy ? null : (v) => setState(() => s.on = v == true),
+            title: Text('${i + 1}. ${s.title}'),
+            subtitle: s.where.isEmpty && s.detail.isEmpty
+                ? null
+                : Text([if (s.where.isNotEmpty) s.where, if (s.detail.isNotEmpty) s.detail].join('\n'), style: const TextStyle(fontSize: 12)),
+          ),
+        if (x.questions.isNotEmpty)
+          Card(
+            elevation: 0,
+            color: cs.tertiaryContainer,
+            child: ListTile(
+              leading: Icon(Icons.help_outline, color: cs.onTertiaryContainer),
+              title: Text('A IA quer saber', style: TextStyle(color: cs.onTertiaryContainer)),
+              subtitle: Text(x.questions.map((q) => '• $q').join('\n'), style: TextStyle(color: cs.onTertiaryContainer)),
+            ),
+          ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('planFix'),
+          controller: _planFix,
+          minLines: 1,
+          maxLines: 4,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            labelText: x.questions.isEmpty ? 'O que mudar no plano? (opcional)' : 'Responda ou diga o que mudar (opcional)',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.end,
+          children: [
+            TextButton(onPressed: _busy ? null : () => setState(() => _plan = null), child: const Text('Descartar')),
+            if (_planFix.text.trim().isNotEmpty)
+              FilledButton.icon(
+                key: const ValueKey('planAgain'),
+                onPressed: _busy ? null : () => _ask(replan: true),
+                icon: const Icon(Icons.edit_note),
+                label: const Text('Refazer o plano'),
+              )
+            else
+              FilledButton.icon(
+                key: const ValueKey('planGo'),
+                onPressed: _busy || !x.steps.any((s) => s.on) ? null : () => _ask(plan: x),
+                icon: const Icon(Icons.check),
+                label: const Text('Aprovar e fazer'),
+              ),
+          ],
+        ),
+        if (_busy) _waiting(),
+        const SizedBox(height: 24),
+      ];
 
   List<Widget> _review(AiProposal r, ColorScheme cs) {
     Widget section(String title, List<String> items, {Color? color, IconData icon = Icons.check}) => Card(
@@ -468,7 +674,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       if (r.problems.isNotEmpty)
         section('Ainda tem problema', r.problems, color: cs.error, icon: Icons.error_outline)
       else
-        section('Verificação', ['O projeto passou na verificação.'], icon: Icons.verified_outlined),
+        section('Verificação', ['O projeto passou na verificação${r.fixes == 0 ? '' : ' depois de ${r.fixes} ${r.fixes == 1 ? 'conserto' : 'consertos'} da IA'}.'], icon: Icons.verified_outlined),
       if (r.changes.isNotEmpty)
         ExpansionTile(
           title: const Text('O que a IA disse que fez', style: TextStyle(fontSize: 14)),

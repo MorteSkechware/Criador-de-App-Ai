@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/app_project.dart';
 import '../services/ai_service.dart';
+import '../services/ai_usage.dart';
 import '../services/api_apps.dart';
 import '../services/sample_images.dart';
 import '../services/codegen.dart';
@@ -34,8 +35,14 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
 
   /// Esperando a resposta da IA: mostra o tempo e o botão de cancelar.
   bool _asking = false;
+
+  /// Conserto em andamento depois da primeira resposta.
+  AiRun? _fixing;
   Stream<int>? _clock;
   String? _error;
+
+  /// Tokens gastos para criar este app.
+  AiUsage? _spent;
   AppProject? _draft;
   String _summary = '';
   List<String> _notes = const [];
@@ -86,6 +93,7 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
       _suggested = const [];
       _chosen.clear();
     });
+    final before = AiUsageMeter.instance.session;
     try {
       var offered = const <LocalMaterial>[];
       if (_materials) {
@@ -119,9 +127,15 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
       // a IA deixou código pela metade ("..."): um segundo pedido, só para terminar
       final holes = check.where(JavaDraft.isMissing).toList();
       if (holes.isNotEmpty) {
-        if (mounted) setState(() => _status = 'A IA está terminando ${holes.length} código(s) que ficaram pela metade…');
+        if (mounted) {
+          setState(() {
+            _status = 'A IA está terminando ${holes.length} código(s) que ficaram pela metade…';
+            _asking = true;
+          });
+        }
+        final run = _fixing = AiRun();
         try {
-          final r = await AiAssistant.ask(draft, 'Termine o código que ficou incompleto, sem mudar o resto:\n${holes.map((x) => '- $x').join('\n')}', AiPermissions());
+          final r = await AiAssistant.ask(draft, 'Termine o código que ficou incompleto, sem mudar o resto:\n${holes.map((x) => '- $x').join('\n')}', AiPermissions(), run: run);
           final again = AiProjectCheck.run(r.project);
           if (again.length < check.length) {
             draft = r.project;
@@ -130,6 +144,9 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
           }
         } on AiException {
           // sem cota ou cancelado: o app fica como está, com o aviso
+        } finally {
+          _fixing = null;
+          if (mounted) setState(() => _asking = false);
         }
       }
       setState(() {
@@ -150,7 +167,13 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
     } catch (e) {
       setState(() => _error = '$e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        final spent = AiUsageMeter.instance.session - before;
+        setState(() {
+          _busy = false;
+          _spent = spent.calls == 0 ? null : spent;
+        });
+      }
     }
   }
 
@@ -283,8 +306,9 @@ class _AiCreateScreenState extends State<AiCreateScreen> {
                 ),
               ),
             ),
-            TextButton(onPressed: AiService.instance.cancel, child: const Text('Cancelar')),
+            TextButton(onPressed: () => _fixing == null ? AiService.instance.cancel() : _fixing!.cancel(), child: const Text('Cancelar')),
           ]),
+        if (_spent != null && !_busy) Text('Gasto: ${_spent!.label}', style: Theme.of(context).textTheme.bodySmall),
         if (_error != null) ...[
           const SizedBox(height: 12),
           Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),

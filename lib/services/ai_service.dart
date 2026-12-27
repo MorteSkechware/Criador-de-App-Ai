@@ -14,6 +14,7 @@ import '../models/blocks.dart';
 import 'ai_app_builder.dart';
 import 'ai_blueprint.dart';
 import 'ai_examples.dart';
+import 'ai_usage.dart';
 import 'api_apps.dart';
 import 'app_ideas.dart';
 import 'sample_images.dart';
@@ -32,7 +33,8 @@ enum AiTask {
   missingBlocks('Criar os blocos que faltam no app'),
   translate('Traduzir os textos de um app'),
   apkPatch('Planejar mudanças num APK (Oficina de APK)'),
-  appIdea('Criar uma ideia de app (nicho, público, telas)');
+  appIdea('Criar uma ideia de app (nicho, público, telas)'),
+  plan('Planejar a mudança no projeto, sem mudar nada ainda');
 
   const AiTask(this.label);
   final String label;
@@ -43,6 +45,11 @@ class AiException implements Exception {
   final String message;
   @override
   String toString() => message;
+}
+
+/// O criador tocou em Cancelar.
+class AiCancelled extends AiException {
+  AiCancelled() : super('Pedido cancelado.');
 }
 
 /// Empresas de IA aceitas. Claude usa a API própria; as outras usam o formato
@@ -132,6 +139,7 @@ class AiService extends ChangeNotifier {
     effort = sp.getString('ai_effort') ?? effort;
     autoFill = sp.getBool('ai_auto_fill') ?? true;
     webSearch = sp.getBool('ai_web_search') ?? false;
+    await AiUsageMeter.instance.load();
     await _loadKey();
   }
 
@@ -301,16 +309,19 @@ class AiService extends ChangeNotifier {
   /// Pedido em andamento que o criador pode cancelar.
   Completer<Map<String, dynamic>>? _cancel;
 
+  /// Marca do pedido na zona dele: depois de cancelado, ele não manda mais nada (nem repete por limite).
+  static final _stopKey = Object();
+
   /// Para de esperar a resposta (o servidor pode travar sem dar erro).
   void cancel() {
     final c = _cancel;
-    if (c != null && !c.isCompleted) c.completeError(AiException('Pedido cancelado.'));
+    if (c != null && !c.isCompleted) c.completeError(AiCancelled());
   }
 
   Future<Map<String, dynamic>> run(AiTask task, String request, {String? context}) async {
     final stop = _cancel = Completer<Map<String, dynamic>>();
     try {
-      return await Future.any([stop.future, _run(task, request, context: context)]);
+      return await Future.any([stop.future, runZoned(() => _run(task, request, context: context), zoneValues: {_stopKey: stop})]);
     } finally {
       if (_cancel == stop) _cancel = null;
     }
@@ -363,7 +374,9 @@ class AiService extends ChangeNotifier {
       throw AiException('Envio bloqueado: o pedido parecia conter uma senha, token ou chave. Remova-a do texto.');
     }
     try {
+      final stop = Zone.current[_stopKey] as Completer?;
       for (var tentativa = 0;; tentativa++) {
+        if (stop?.isCompleted ?? false) throw AiCancelled();
         final headers = google ? {'content-type': 'application/json', 'x-goog-api-key': key} : _headers(key);
         final res = await _http.post(Uri.parse(url), headers: headers, body: body).timeout(const Duration(minutes: 8));
         // limite por minuto: espera o tempo pedido pela empresa e tenta de novo (até 2 vezes)
@@ -376,6 +389,7 @@ class AiService extends ChangeNotifier {
             continue;
           }
         }
+        if (res.statusCode == 200) _count(res);
         return res;
       }
     } on SocketException {
@@ -389,6 +403,17 @@ class AiService extends ChangeNotifier {
     } on FormatException {
       throw AiException('Endereço da API inválido.');
     }
+  }
+
+  /// Soma os tokens da resposta. Resposta cortada ou cancelada também conta: a empresa cobra igual.
+  void _count(http.Response res) {
+    Object? body;
+    try {
+      body = jsonDecode(utf8.decode(res.bodyBytes));
+    } on FormatException {
+      // quem chamou avisa que a resposta veio quebrada
+    }
+    unawaited(AiUsageMeter.instance.add(AiUsage.fromResponse(body)));
   }
 
   Future<Map<String, dynamic>> _runClaude(AiTask task, String key, String system, String user) async {
@@ -841,6 +866,13 @@ ${ActionType.values.where((t) => t != ActionType.block).map((t) => '  "${t.name}
             '(o id do componente ou o valor escolhido). Se não souber fazer algum, deixe-o fora da lista. '
             'blocks: os blocos criados, cada um com explanation curta; summary: o que foi criado.',
         AiTask.appIdea => AppIdeas.aiRules,
+        AiTask.plan => 'O contexto tem o projeto de um app Android que JÁ FUNCIONA. NÃO mude nada agora e não escreva código nem JSON do projeto: '
+            'só explique o que você faria para atender o pedido. O criador lê, tira passos e aprova antes. '
+            'summary: em uma ou duas frases, o resultado para quem usa o app. '
+            'steps: de 1 a 10 passos na ordem, cada um independente e pequeno; title = o que muda, curto e em palavras simples; '
+            'where = telas (e ids) em que mexe, ou "novo: nome" para tela, bloco ou arquivo novo; detail = como vai funcionar, uma frase. '
+            'Só passos que o pedido precisa: não proponha melhorias que ninguém pediu. Respeite as permissões dadas. '
+            'questions: no máximo 3 dúvidas que mudariam o plano; [] se não houver.',
         AiTask.apkPatch => 'O contexto tem os arquivos de um APK já pronto (lista, manifesto só para ler e talvez um arquivo aberto). '
             'Monte um plano curto em passos para fazer o pedido mexendo SÓ em arquivos de texto (assets, json, html, js, css, txt, '
             'properties). Não dá para mudar: classes*.dex, XML compilado (manifesto e res/), resources.arsc, .so e META-INF '
@@ -1264,6 +1296,11 @@ $_newBlockRules''';
             })),
             'paletteId': {'type': 'string', 'enum': [for (final p in appPalettes) p.id]},
             'darkTheme': _b,
+          }),
+        AiTask.plan => _obj({
+            'summary': _s,
+            'steps': _arr(_obj({'title': _s, 'where': _s, 'detail': _s})),
+            'questions': _arr(_s),
           }),
         AiTask.apkPatch => _obj({
             'summary': _s,

@@ -13,7 +13,9 @@ import 'ai_wiring.dart';
 import 'api_apps.dart';
 import 'codegen.dart';
 import 'local_materials.dart';
+import 'prompt_sanitizer.dart';
 import 'sample_images.dart';
+import 'storage.dart';
 
 /// O que a IA pode mudar (o criador escolhe antes de pedir).
 class AiPermissions {
@@ -23,13 +25,20 @@ class AiPermissions {
   bool screens = true; // criar telas novas
   bool removeScreens = false; // remover telas (desligado: uma tela que a IA esquecer no JSON não some)
 
-  String describe() => [
+  /// Só o que pode e o que não pode (o plano não devolve projeto).
+  String describePlan() => _allowed.join('\n');
+
+  List<String> get _allowed => [
         'Permissões dadas pelo criador:',
         '- Mudar componentes, layouts, tamanhos e cores: ${layout ? 'SIM' : 'NÃO'}',
         '- Mudar ações, blocos e código Java: ${logic ? 'SIM' : 'NÃO'}',
         '- Criar blocos novos (Meus blocos): ${newBlocks ? 'SIM' : 'NÃO'}',
         '- Criar telas novas: ${screens ? 'SIM' : 'NÃO'}',
         '- Remover telas: ${removeScreens ? 'SIM' : 'NÃO'}',
+      ];
+
+  String describe() => [
+        ..._allowed,
         'Devolva SÓ o que mudou: em "parts", cada tela ou Custom View que você mudou ou criou, inteira '
             '(name + json da tela); em "projectJson", só os campos gerais do projeto que mudaram (customBlocks, javaFiles, '
             'resFiles, permissions, useAndroidx…), ou "" se nenhum. O que você não devolver o Criador mantém como estava.',
@@ -37,6 +46,73 @@ class AiPermissions {
             'More Blocks que o pedido não cita voltam iguais, com os mesmos ids. Se o pedido mandar tirar algo, escreva em "removed" '
             '("tela.id", "tela.id.evento", "tela.onOpen", "tela.variavel"); o que sumir sem estar lá o Criador põe de volta.',
       ].join('\n');
+}
+
+/// Um pedido em andamento: [cancel] para o que está na rede e o que viria depois (partes, consertos).
+class AiRun {
+  bool cancelled = false;
+
+  void cancel() {
+    cancelled = true;
+    AiService.instance.cancel();
+  }
+
+  void check() {
+    if (cancelled) throw AiCancelled();
+  }
+}
+
+/// Um passo do plano; o criador desmarca o que não quer.
+class AiPlanStep {
+  AiPlanStep({required this.title, this.where = '', this.detail = ''});
+  final String title;
+  final String where;
+  final String detail;
+  bool on = true;
+
+  String get line => [title, if (where.isNotEmpty) '($where)', if (detail.isNotEmpty) ': $detail'].join(' ').replaceAll(' : ', ': ');
+}
+
+/// O que a IA pretende fazer, antes de mudar qualquer coisa.
+class AiPlan {
+  AiPlan({required this.summary, required this.steps, this.questions = const []});
+  final String summary;
+  final List<AiPlanStep> steps;
+  final List<String> questions;
+
+  factory AiPlan.fromJson(Map<String, dynamic> j) {
+    String t(Object? v) => '${v ?? ''}'.trim();
+    final steps = [
+      for (final x in (j['steps'] is List ? j['steps'] as List : const []))
+        if (x is Map && t(x['title']).isNotEmpty)
+          AiPlanStep(title: t(x['title']), where: t(x['where']), detail: t(x['detail']))
+        else if (x is String && t(x).isNotEmpty)
+          AiPlanStep(title: t(x)),
+    ];
+    if (steps.isEmpty) throw AiException('A IA não montou o plano. Tente de novo ou desligue "Planejar antes".');
+    return AiPlan(
+      summary: t(j['summary']),
+      steps: steps,
+      questions: [for (final q in (j['questions'] is List ? j['questions'] as List : const [])) if (t(q).isNotEmpty) t(q)],
+    );
+  }
+
+  /// O plano aprovado, como vai no pedido de mudança.
+  String get forPrompt => [
+        'PLANO APROVADO PELO CRIADOR. Faça todos estes passos, e só eles:',
+        for (final (i, s) in steps.where((s) => s.on).indexed) '${i + 1}. ${s.line}',
+        if (steps.any((s) => !s.on)) ...[
+          'O criador recusou estes passos. NÃO faça:',
+          for (final s in steps.where((s) => !s.on)) '- ${s.line}',
+        ],
+      ].join('\n');
+}
+
+/// Um pedido já aplicado e o que a IA fez.
+class AiTurn {
+  const AiTurn(this.request, this.done);
+  final String request;
+  final String done;
 }
 
 /// Proposta da IA, ainda não aplicada.
@@ -62,6 +138,9 @@ class AiProposal {
 
   /// Materiais que a IA sugeriu (o criador marca os que quer antes de aplicar).
   List<MaterialSuggestion> suggested = const [];
+
+  /// Quantas vezes a IA voltou para consertar o que tinha sobrado.
+  int fixes = 0;
 }
 
 class AiAssistant {
@@ -109,6 +188,7 @@ class AiAssistant {
   /// [materials] = arquivos do aparelho já achados (Download, Documentos, Sketchware): os que combinam
   /// com o que falta vão para a IA, que pode trazê-los para o projeto (o criador revisa antes).
   /// [only] = nome da única tela que pode mudar ("Melhorar esta tela com IA"); telas novas e Custom Views podem.
+  /// [plan] = plano que o criador aprovou; [fixLimit] = quantas vezes a IA pode voltar para consertar o que sobrar.
   static Future<AiProposal> ask(
     AppProject p,
     String request,
@@ -117,7 +197,11 @@ class AiAssistant {
     List<LocalMaterial>? materials,
     void Function(String?)? onStatus,
     String only = '',
+    AiPlan? plan,
+    AiRun? run,
+    int? fixLimit,
   }) async {
+    final limit = fixLimit ?? AiAssistant.fixLimit;
     final offered = materials == null
         ? const <LocalMaterial>[]
         : LocalMaterials.relevant(materials, {...LocalMaterials.wanted(request, buildLog, CodeGen.problems(p)), ...LocalMaterials.wantedForCreate(request)}, projects: 4);
@@ -129,10 +213,12 @@ class AiAssistant {
     final autoNotes = [for (final x in auto) 'Sem IA: $x'];
     final asked = AiKeep.askedToRemove(request, fixed);
     final onlyThis = only.isEmpty ? '' : '\n\nMude só a tela "$only". As outras telas que já existem ficam como estão: não as devolva.';
+    final approved = plan == null ? '' : '\n\n${plan.forPrompt}';
     Future<Map<String, dynamic>> call(AppProject cur, String focus) async {
+      run?.check();
       final r = await AiService.instance.run(
         AiTask.assistant,
-        '${request.trim()}\n\n${perm.describe()}$onlyThis$focus',
+        '${request.trim()}$approved\n\n${perm.describe()}$onlyThis$focus',
         context: context(cur, buildLog: buildLog, materials: mats),
       );
       return {
@@ -146,21 +232,24 @@ class AiAssistant {
     Map<String, dynamic> r;
     AiProposal prop;
     try {
-      final groups = only.isEmpty ? plan(fixed) : [<String>[]];
+      final groups = only.isEmpty ? split(fixed) : [<String>[]];
       if (groups.length == 1) {
         try {
           r = await call(fixed, '');
           prop = parse(r, p, perm, base: base, before: autoNotes);
-          prop = await _again(r, prop, p, perm, call, onStatus, autoNotes);
         } on AiException catch (e) {
           // resposta grande demais ou quebrada: tenta de novo em partes, uma tela de cada vez
-          final each = plan(fixed, limit: 1);
+          final each = split(fixed, limit: 1);
           if (only.isNotEmpty || each.length < 2 || !badShape(e)) rethrow;
           (r, prop) = await _inParts(p, perm, each, call, onStatus, base: base, before: autoNotes);
         }
       } else {
         (r, prop) = await _inParts(p, perm, groups, call, onStatus, base: base, before: autoNotes);
       }
+      (r, prop) = await _untilOk(r, prop, p, perm, call, onStatus, autoNotes, limit);
+    } on AiCancelled {
+      onStatus?.call(null);
+      rethrow;
     } on AiException catch (e) {
       onStatus?.call(null);
       if (auto.isEmpty) rethrow;
@@ -178,9 +267,38 @@ class AiAssistant {
       ..suggested = LocalMaterials.suggestions(offered, r['materials']);
   }
 
-  /// Sobrou problema que o Criador não resolve sozinho: a IA vê a lista e termina o que deixou pela metade.
-  /// Uma vez só (gasta um pedido), e fica a melhor das duas respostas.
-  static Future<AiProposal> _again(
+  /// Quantas vezes a IA pode voltar para consertar o que sobrou (cada volta é mais um pedido).
+  static int get fixLimit => ((Storage.instance.settings['aiFixLimit'] as num?)?.toInt() ?? 3).clamp(0, 5);
+
+  /// Só monta o plano; o projeto não muda. [previous] e [feedback] = plano recusado e o que o criador quer diferente.
+  static Future<AiPlan> makePlan(
+    AppProject p,
+    String request,
+    AiPermissions perm, {
+    String? buildLog,
+    String only = '',
+    AiPlan? previous,
+    String feedback = '',
+    AiRun? run,
+  }) async {
+    run?.check();
+    final r = await AiService.instance.run(
+      AiTask.plan,
+      [
+        request.trim(),
+        perm.describePlan(),
+        if (only.isNotEmpty) 'Só a tela "$only" pode mudar (telas novas podem ser criadas).',
+        if (previous != null) '${previous.forPrompt.replaceFirst(RegExp(r'^[^\n]*'), 'Plano anterior, que o criador quer mudar:')}\n'
+            'O que mudar no plano: ${feedback.trim()}\nDevolva o plano inteiro de novo, já corrigido.',
+      ].join('\n\n'),
+      context: context(p, buildLog: buildLog),
+    );
+    return AiPlan.fromJson(r);
+  }
+
+  /// Sobrou problema que o Criador não resolve sozinho: a IA vê a lista, termina o que deixou pela metade e o Criador
+  /// confere de novo. Para quando passa, quando uma volta não melhora nada ou no [limit]; fica sempre a melhor resposta.
+  static Future<(Map<String, dynamic>, AiProposal)> _untilOk(
     Map<String, dynamic> first,
     AiProposal prop,
     AppProject p,
@@ -188,39 +306,51 @@ class AiAssistant {
     Future<Map<String, dynamic>> Function(AppProject, String) call,
     void Function(String?)? onStatus,
     List<String> before,
+    int limit,
   ) async {
     int left(AiProposal x) => x.problems.length + x.lost.length;
-    if (!perm.logic || left(prop) == 0) return prop;
-    onStatus?.call('A IA está terminando ${left(prop)} ponto(s) que ficaram incompletos…');
-    try {
-      final r = await call(
-          prop.project,
-          '\n\nO pedido acima JÁ FOI FEITO no projeto do contexto. Agora só termine o que ficou incompleto, sem mudar o resto:\n'
-          '${prop.problems.take(20).map((x) => '- $x').join('\n')}'
-          '${prop.lost.isEmpty ? '' : '\nEstes blocos funcionavam antes e sumiram do evento. Ponha de volta no lugar certo, junto com os novos. '
-              'Só deixe de fora o que os blocos novos já fazem, e então escreva o evento em "removed":\n'
-              '${prop.lost.take(10).map((x) => '- ${x.$1}: ${x.$2}').join('\n')}'}');
-      final next = parse(
-        {
+    if (!perm.logic) return (first, prop);
+    var all = first;
+    for (var n = 1; n <= limit && left(prop) > 0; n++) {
+      onStatus?.call('Conserto $n de até $limit: a IA está terminando ${left(prop)} ponto(s) que ficaram incompletos…');
+      try {
+        final r = await call(
+            prop.project,
+            '\n\nO pedido acima JÁ FOI FEITO no projeto do contexto. Agora só termine o que ficou incompleto, sem mudar o resto:\n'
+            '${prop.problems.take(20).map((x) => '- $x').join('\n')}'
+            '${prop.lost.isEmpty ? '' : '\nEstes blocos funcionavam antes e sumiram do evento. Ponha de volta no lugar certo, junto com os novos. '
+                'Só deixe de fora o que os blocos novos já fazem, e então escreva o evento em "removed":\n'
+                '${prop.lost.take(10).map((x) => '- ${x.$1}: ${x.$2}').join('\n')}'}');
+        final joined = {
           ...r,
           'apis': const [], // já ligadas na primeira resposta
-          'summary': '${first['summary'] ?? ''}',
-          'diagnosis': first['diagnosis'],
-          'removed': [...(first['removed'] as List? ?? const []), ...(r['removed'] as List? ?? const [])],
-          'changes': [...(first['changes'] as List? ?? const []), ...(r['changes'] as List? ?? const [])],
-          'images': [...(first['images'] as List? ?? const []), ...(r['images'] as List? ?? const [])],
-        },
-        p,
-        perm,
-        base: prop.project.toJson(),
-        before: before,
-      );
-      // a segunda resposta parte da primeira: o que já tinha voltado continua valendo
-      next.kept = {...prop.kept, ...next.kept}.toList();
-      return next.problems.length <= prop.problems.length && left(next) < left(prop) ? next : prop;
-    } on AiException {
-      return prop; // sem cota, cancelado ou resposta quebrada: vale a primeira
+          'summary': '${all['summary'] ?? ''}',
+          'diagnosis': all['diagnosis'],
+          for (final k in ['removed', 'changes', 'images', 'materials'])
+            k: [...(all[k] as List? ?? const []), ...(r[k] as List? ?? const [])],
+        };
+        final next = parse(joined, p, perm, base: prop.project.toJson(), before: before, broken: _invented(p, prop.project));
+        if (next.problems.length > prop.problems.length || left(next) >= left(prop)) break; // não melhorou: insistir só gasta
+        // cada resposta parte da anterior: o que já tinha voltado continua valendo
+        next
+          ..kept = {...prop.kept, ...next.kept}.toList()
+          ..fixes = n;
+        all = joined;
+        prop = next;
+      } on AiException {
+        break; // sem cota, cancelado ou resposta quebrada: vale a melhor até aqui
+      }
     }
+    return (all, prop);
+  }
+
+  /// Blocos que não existem em [q] e que o projeto de antes, [p], não tinha: a IA inventou.
+  static Set<String> _invented(AppProject p, AppProject q) {
+    Set<String> ops(AppProject x) => {for (final m in RegExp(r'"op":"([^"]+)"').allMatches(jsonEncode([...x.screens, ...x.customViews]))) m[1]!};
+    useProjectBlocks(q.customBlocks);
+    final out = ops(q).difference(ops(p)).where((op) => findBlockDef(op) == null).toSet();
+    useProjectBlocks(p.customBlocks);
+    return out;
   }
 
   /// Traz para a proposta os materiais que o criador confirmou e refaz a verificação.
@@ -244,6 +374,7 @@ class AiAssistant {
     )
       ..kept = prop.kept
       ..lost = prop.lost
+      ..fixes = prop.fixes
       ..offered = prop.offered
       ..suggested = prop.suggested
       ..brought = brought;
@@ -256,9 +387,10 @@ class AiAssistant {
   }
 
   /// Lê a resposta. Lança [AiException] se o JSON do projeto não servir.
-  static AiProposal parse(Map<String, dynamic> r, AppProject p, AiPermissions perm, {Map<String, dynamic>? base, List<String> before = const []}) {
+  static AiProposal parse(Map<String, dynamic> r, AppProject p, AiPermissions perm,
+      {Map<String, dynamic>? base, List<String> before = const [], Set<String> broken = const {}}) {
     final skipped = <String>[], kept = <String>[];
-    final j = mergeAnswer(r, base ?? p.toJson(), skipped, kept: kept);
+    final j = mergeAnswer(r, base ?? p.toJson(), skipped, kept: kept, broken: broken);
     return _finish(j, r, p, perm, skipped, before: before)..kept = kept;
   }
 
@@ -281,7 +413,7 @@ class AiAssistant {
 
   /// Partes do pedido: `[[]]` = tudo numa resposta só; senão grupos de telas/Custom Views (por nome),
   /// cada grupo com até [limit] letras de JSON (uma tela maior que isso vai sozinha).
-  static List<List<String>> plan(AppProject p, {int limit = splitAt}) {
+  static List<List<String>> split(AppProject p, {int limit = splitAt}) {
     final all = [...p.screens, ...p.customViews];
     final sizes = {for (final s in all) s.name: jsonEncode(s.toJson()).length};
     if (limit == splitAt && sizes.values.fold<int>(0, (a, b) => a + b) <= limit) return [[]];
@@ -375,14 +507,14 @@ class AiAssistant {
   /// "projectJson" traz só os campos gerais que mudaram (o formato antigo, com o projeto inteiro, também serve).
   /// O que a resposta esqueceu de uma tela volta ([AiKeep]) e vai para [kept]; "removed" diz o que é para tirar mesmo.
   /// Uma parte quebrada fica como estava e vai para [skipped]; sem nada aproveitável lança [AiException].
-  static Map<String, dynamic> mergeAnswer(Map<String, dynamic> r, Map<String, dynamic> base, List<String> skipped, {List<String>? kept}) {
+  static Map<String, dynamic> mergeAnswer(Map<String, dynamic> r, Map<String, dynamic> base, List<String> skipped, {List<String>? kept, Set<String> broken = const {}}) {
     final j = Map<String, dynamic>.from(jsonDecode(jsonEncode(base)) as Map);
     final parts = r['parts'] is List ? r['parts'] as List : const [];
     final removed = [for (final x in (r['removed'] as List? ?? const [])) '$x'.trim()];
     final back = kept ?? <String>[];
     Map<String, dynamic> withOld(String key, Map<String, dynamic> now) {
       final old = (base[key] as List? ?? const []).whereType<Map>().where((x) => x['name'] == now['name']).firstOrNull;
-      return old == null ? now : AiKeep('${now['name']}', removed, back).merge(_copy(old), now);
+      return old == null ? now : AiKeep('${now['name']}', removed, back, broken: broken).merge(_copy(old), now);
     }
 
     var used = false;
@@ -794,18 +926,62 @@ class AiAssistant {
   static String _ev(AppComponent c) =>
       jsonEncode({for (final e in c.events.entries) e.key.name: e.value.map((a) => a.toJson()).toList()});
 
-  /// Aplica a proposta no projeto (guarda cópia para desfazer).
-  static void apply(AppProject p, AiProposal r) {
-    undo[p.id] = p.toJson();
+  /// Aplica a proposta no projeto. A cópia de antes fica guardada no aparelho, para desfazer mesmo depois de
+  /// fechar o app; com [request], o pedido entra na conversa do projeto.
+  static Future<void> apply(AppProject p, AiProposal r, {String request = ''}) async {
+    final old = undo[p.id] = p.toJson();
     _copyInto(p, r.project);
+    await Storage.instance.writeAi(p.id, AiSaved.desfazer, old);
+    final done = r.summary.isEmpty ? r.diff.take(4).join('; ') : r.summary;
+    // um registro por mudança, mesmo sem pedido escrito: "Desfazer" tira o último
+    await _saveTurns(p, [...await turns(p), AiTurn(request.trim().isEmpty ? 'Mudança sem pedido escrito' : request.trim(), done)]);
   }
 
-  static bool canUndo(AppProject p) => undo.containsKey(p.id);
+  static bool canUndo(AppProject p) => undo.containsKey(p.id) || Storage.instance.hasAi(p.id, AiSaved.desfazer);
 
-  static void revert(AppProject p) {
-    final j = undo.remove(p.id);
-    if (j != null) _copyInto(p, AppProject.fromJson(j));
+  /// Volta o projeto para antes da última mudança da IA. false = a cópia não existe mais ou está quebrada.
+  static Future<bool> revert(AppProject p) async {
+    final Object? j = undo.remove(p.id) ?? await Storage.instance.readAi(p.id, AiSaved.desfazer);
+    AppProject? old;
+    try {
+      if (j is Map) old = AppProject.fromJson(Map<String, dynamic>.from(j));
+    } catch (_) {
+      // cópia quebrada: o projeto fica como está
+    }
+    if (old != null) _copyInto(p, old);
+    await Storage.instance.writeAi(p.id, AiSaved.desfazer, null);
+    if (old == null) return false;
+    // a mudança desfeita não pode ir para a IA como "já aplicada"
+    final t = await turns(p);
+    if (t.isNotEmpty) await _saveTurns(p, t.sublist(0, t.length - 1));
+    return true;
   }
+
+  /// Quantos pedidos a conversa guarda, e quantos (os mais novos) vão junto com um pedido novo.
+  static const maxTurns = 30, sentTurns = 8;
+
+  /// Conversa guardada do projeto, do mais antigo para o mais novo.
+  static Future<List<AiTurn>> turns(AppProject p) async {
+    final l = await Storage.instance.readAi(p.id, AiSaved.conversa);
+    return [
+      for (final m in (l is List ? l : const []))
+        if (m is Map) AiTurn('${m['pedido'] ?? ''}', '${m['feito'] ?? ''}'),
+    ];
+  }
+
+  static Future<void> clearTurns(AppProject p) => Storage.instance.writeAi(p.id, AiSaved.conversa, null);
+
+  static Future<void> _saveTurns(AppProject p, List<AiTurn> t) => Storage.instance.writeAi(p.id, AiSaved.conversa, [
+        for (final x in t.skip(t.length > maxTurns ? t.length - maxTurns : 0))
+          {'pedido': PromptSanitizer.redactText(x.request), 'feito': PromptSanitizer.redactText(x.done)},
+      ]);
+
+  /// O pedido com a conversa antes dele ("Pedido novo:" separa o que é de agora).
+  static String withTurns(List<AiTurn> t, String request) => t.isEmpty
+      ? request
+      : 'Conversa até aqui (já aplicado no projeto; mantenha tudo isso funcionando):\n'
+          '${t.skip(t.length > sentTurns ? t.length - sentTurns : 0).map((h) => '- pedido: ${h.request}\n  feito: ${h.done}').join('\n')}'
+          '\n\nPedido novo: $request';
 
   static void _copyInto(AppProject p, AppProject q) {
     p

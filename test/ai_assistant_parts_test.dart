@@ -102,7 +102,7 @@ void main() {
 
   test('projeto grande vai em partes: uma tela por pedido, cada uma vendo as mudanças das anteriores', () async {
     final p = _grande();
-    expect(AiAssistant.plan(p), hasLength(3));
+    expect(AiAssistant.split(p), hasLength(3));
     final (server, prompts) = await _server((prompt) {
       final m = RegExp(r'devolva em "parts" SÓ: (\w+)').firstMatch(prompt)!;
       final name = m.group(1)!;
