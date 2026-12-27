@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart' show ByteData, FontLoader;
 import 'package:material_ui/material_ui.dart';
@@ -12,13 +13,16 @@ import '../models/motion.dart';
 /// Desenha um instante de uma animação do Estúdio. As contas são as mesmas do AnimacaoDrawable
 /// (services/motion_java.dart): mudou aqui, muda lá.
 class MotionPainter extends CustomPainter {
-  MotionPainter(this.motion, this.time, {this.project, this.selected, this.revision = 0}) : super(repaint: time);
+  MotionPainter(this.motion, this.time, {this.project, this.selected, this.revision = 0, this.guideX = false, this.guideY = false}) : super(repaint: time);
   final Motion motion;
   final ValueNotifier<int> time;
   final AppProject? project;
 
   /// Camada com a moldura de seleção.
   final MotionLayer? selected;
+
+  /// Linhas do meio, mostradas quando a camada arrastada encaixa nele.
+  final bool guideX, guideY;
 
   /// Muda a cada edição (o objeto [motion] é o mesmo).
   final int revision;
@@ -46,6 +50,11 @@ class MotionPainter extends CustomPainter {
       if (a > 0.003) _layer(canvas, l, r, a.clamp(0, 1).toDouble());
       canvas.restore();
     }
+    final guide = Paint()
+      ..color = const Color(0xFFE91E63)
+      ..strokeWidth = 1;
+    if (guideX) canvas.drawLine(Offset(0, -size.height / 2), Offset(0, size.height / 2), guide);
+    if (guideY) canvas.drawLine(Offset(-size.width / 2, 0), Offset(size.width / 2, 0), guide);
     final s = selected;
     if (s != null && s.kind != MotionKind.background) {
       canvas.save();
@@ -54,8 +63,8 @@ class MotionPainter extends CustomPainter {
         boundsOf(s, project).inflate(4),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5 / math.max(0.05, scale * s.scale)
-          ..color = const Color(0xFF99D5D0),
+          ..strokeWidth = 2 / math.max(0.05, scale * s.scale)
+          ..color = const Color(0xFF26A69A),
       );
       canvas.restore();
     }
@@ -210,8 +219,9 @@ class MotionPainter extends CustomPainter {
   }
 
   /// Camada em [p] (ponto do palco, em dp a partir do centro); a da frente ganha.
-  static MotionLayer? hit(Motion m, Offset p, int time, AppProject? project) {
-    for (final l in m.layers.reversed) {
+  /// [first]: esta ganha, mesmo coberta (a que já está selecionada).
+  static MotionLayer? hit(Motion m, Offset p, int time, AppProject? project, {MotionLayer? first}) {
+    for (final l in [?first, ...m.layers.reversed]) {
       if (!l.visible || l.locked || l.kind == MotionKind.background) continue;
       final k = l.at(time);
       final s = math.max(0.01, l.scale * k.s), r = -(l.rotation + k.r) * math.pi / 180;
@@ -224,7 +234,7 @@ class MotionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(MotionPainter old) =>
-      old.motion != motion || old.time != time || old.selected != selected || old.revision != revision;
+      old.motion != motion || old.time != time || old.selected != selected || old.guideX != guideX || old.guideY != guideY || old.revision != revision;
 }
 
 /// Fontes e imagens do projeto carregadas para a prévia.
@@ -284,7 +294,7 @@ class _MotionViewState extends State<MotionView> with SingleTickerProviderStateM
   void _load() {
     final p = widget.project;
     // só o que esta animação usa; se nada mudou, não carrega de novo
-    final key = [for (final l in widget.motion.layers) '${l.font}|${l.image}'].join(',');
+    final key = [for (final l in widget.motion.layers) '${l.font}|${l.image}|${p?.images[l.image]?.hashCode}'].join(',');
     if (p == null || key == _loaded) return;
     _loaded = key;
     MotionAssets.load(p, [widget.motion]).then((_) {
@@ -341,6 +351,7 @@ class CurveEditor extends StatefulWidget {
 
 class _CurveEditorState extends State<CurveEditor> {
   int _drag = 0;
+  bool _moved = false;
 
   /// O gráfico vai de -0,5 a 1,75 na vertical, para caber a curva que passa do ponto.
   static Offset toPx(double x, double y, Size s) => Offset(14 + x * (s.width - 28), s.height * (1.75 - y) / 2.25);
@@ -359,17 +370,25 @@ class _CurveEditorState extends State<CurveEditor> {
         widget.onChanged!(_drag == 1 ? MotionCurve(x, y, c.x2, c.y2) : MotionCurve(c.x1, c.y1, x, y));
       }
 
-      return GestureDetector(
-        // o arrasto da curva ganha da rolagem do painel
-        onPanDown: widget.onChanged == null
-            ? null
-            : (d) {
-                final a = (toPx(c.x1, c.y1, size) - d.localPosition).distance, b = (toPx(c.x2, c.y2, size) - d.localPosition).distance;
-                _drag = a <= b ? 1 : 2;
-              },
-        onPanStart: widget.onChanged == null ? null : (_) => widget.onStart?.call(),
-        onPanUpdate: widget.onChanged == null ? null : (d) => move(d.localPosition),
-        child: CustomPaint(size: size, painter: _CurvePainter(c, cs, widget.onChanged != null && !c.bounce)),
+      final paint = CustomPaint(size: size, painter: _CurvePainter(c, cs, widget.onChanged != null && !c.bounce));
+      if (widget.onChanged == null) return paint;
+      // segue o dedo desde o toque, e a lista em volta não rola junto
+      return RawGestureDetector(
+        gestures: {EagerGestureRecognizer: GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(EagerGestureRecognizer.new, (_) {})},
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (d) {
+            final a = (toPx(c.x1, c.y1, size) - d.localPosition).distance, b = (toPx(c.x2, c.y2, size) - d.localPosition).distance;
+            _drag = a <= b ? 1 : 2;
+            _moved = false;
+          },
+          onPointerMove: (d) {
+            if (!_moved) widget.onStart?.call();
+            _moved = true;
+            move(d.localPosition);
+          },
+          child: paint,
+        ),
       );
     });
   }

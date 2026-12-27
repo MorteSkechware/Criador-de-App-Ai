@@ -33,6 +33,7 @@ import '../widgets/more_block_page.dart';
 import '../widgets/my_blocks.dart';
 import '../widgets/phone_preview.dart';
 import '../services/block_java.dart';
+import '../services/motion_folder.dart';
 import '../widgets/entry_effect_dialog.dart';
 import 'motion_studio_page.dart';
 import 'motions_page.dart';
@@ -1175,7 +1176,7 @@ class _ScreenEditorState extends State<ScreenEditor> with SingleTickerProviderSt
                 child: const Text('Adicionar'),
               ),
             );
-            if (v != null) c.bgImage = v;
+            if (v != null) MotionFolder.setBackground(p, c, v);
           },
         ),
       if (!p.isCustomView(s) && t != CompType.space) ...[

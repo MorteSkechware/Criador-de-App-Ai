@@ -2513,6 +2513,7 @@ class _JavaScreen {
         android.graphics.drawable.Drawable d = v.getBackground();
         if (d instanceof GradientDrawable) ((GradientDrawable) d.mutate()).setColor(cor);
         else v.setBackground(_fundo(0, 0, 0, cor));
+        v.setBackgroundTintList(null);
     }
 
     private void _cantosDoFundo(View v, int cantos) {
@@ -2522,6 +2523,7 @@ class _JavaScreen {
         } else {
             int cor = d instanceof android.graphics.drawable.ColorDrawable ? ((android.graphics.drawable.ColorDrawable) d).getColor() : 0xFFFFFFFF;
             v.setBackground(_fundo(cantos, 0, 0, cor));
+            v.setBackgroundTintList(null);
         }
     }
 
@@ -3073,6 +3075,8 @@ class _JavaScreen {
           if (c.text.trim().isNotEmpty) b.writeln('        ${c.id}.loadUrl(_url(${CodeGen.javaStr(c.text.trim())}));');
         default:
       }
+      // no tema Material o botão pinta a imagem de fundo com a cor do app
+      if (c.type.isButton && c.bgImage.isNotEmpty && p.images.containsKey(c.bgImage)) b.writeln('        ${c.id}.setBackgroundTintList(null);');
       // animação do Estúdio como fundo (depois do fundo que o cartão e o botão põem)
       if (MotionJava.uses(p, c)) b.writeln('        ${MotionJava.apply(c.id, c.bgImage)}');
       if (c.type == CompType.tabLayout) {

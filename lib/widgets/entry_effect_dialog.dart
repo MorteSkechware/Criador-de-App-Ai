@@ -45,6 +45,8 @@ class _EntryDialog extends StatefulWidget {
 
 class _EntryDialogState extends State<_EntryDialog> with SingleTickerProviderStateMixin {
   late final _anim = AnimationController(vsync: this);
+  /// Efeito guardado no bloco (pode ser um escrito à mão, que não está na lista).
+  String _own = '';
   String _effect = '';
   double _ms = 600, _delay = 0;
   MotionCurve _curve = MotionCurve.easeOut;
@@ -56,7 +58,8 @@ class _EntryDialogState extends State<_EntryDialog> with SingleTickerProviderSta
     final v = EntryAnimation.of(widget.s, widget.c.id)?.block?.params;
     if (v != null) {
       double num(int i, double def) => double.tryParse('${v.elementAtOrNull(i)}') ?? def;
-      _effect = EntryEffect.nameOf('${v.elementAtOrNull(1)}') ?? '';
+      _own = '${v.elementAtOrNull(1) ?? ''}';
+      _effect = EntryEffect.nameOf(_own) ?? _own;
       _ms = num(2, 600);
       _delay = num(3, 0);
       _curve = MotionCurve.parse('${v.elementAtOrNull(4)}') ?? MotionCurve.easeOut;
@@ -153,17 +156,17 @@ class _EntryDialogState extends State<_EntryDialog> with SingleTickerProviderSta
           ),
           const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 2, children: [
-            for (final n in ['', ...EntryEffect.presets.keys])
+            for (final n in ['', if (_own.isNotEmpty && EntryEffect.nameOf(_own) == null) _own, ...EntryEffect.presets.keys])
               ChoiceChip(
                 key: ValueKey('efeito_$n'),
-                label: Text(n.isEmpty ? 'Nenhuma' : n, style: const TextStyle(fontSize: 12)),
+                label: Text(n.isEmpty ? 'Nenhuma' : EntryEffect.presets.containsKey(n) ? n : 'Própria', style: const TextStyle(fontSize: 12)),
                 visualDensity: VisualDensity.compact,
                 showCheckmark: false,
                 selected: _effect == n,
                 onSelected: (_) => _pick(n),
               ),
           ]),
-          if (e != null) ...[
+          if (_effect.isNotEmpty) ...[
             slider('Duração', _ms, 3000, (v) => _ms = v < 50 ? 50 : v),
             slider('Atraso', _delay, 3000, (v) => _delay = v),
             SwitchListTile(

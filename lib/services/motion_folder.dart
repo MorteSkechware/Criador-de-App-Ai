@@ -4,6 +4,7 @@ import 'package:path/path.dart' as pth;
 
 import '../models/app_project.dart';
 import '../models/motion.dart';
+import 'codegen.dart';
 import 'sketchware_export.dart';
 import 'sketchware_import.dart';
 
@@ -27,6 +28,27 @@ class MotionFolder {
       i++;
     }
     return AppComponent(id: 'animacao$i', type: CompType.linearV, width: 'match', height: p.motions[name]!.height, padding: 0, bgImage: name);
+  }
+
+  /// Usa a animação como fundo de uma peça que já existe. Um layout vazio de altura automática teria zero de altura
+  /// (a animação não aparecia), então ganha o tamanho dela.
+  static void setBackground(AppProject p, AppComponent c, String name) {
+    c.bgImage = name;
+    final m = p.motions[name];
+    if (m == null || p.images.containsKey(name) || !c.type.isContainer || c.children.isNotEmpty) return;
+    if (c.height == 0 && c.weight <= 0) c.height = m.height;
+    if (c.width == 'wrap') c.width = 'match';
+  }
+
+  /// Põe a animação atrás de tudo que está na tela.
+  static AppComponent behind(AppProject p, AppScreen s, String name) {
+    if (s.components.length == 1 && CodeGen.fullPage(s.components.first)) return s.components.first..bgImage = name;
+    final page = component(p, s, name)..height = -1;
+    page.children.addAll(s.components);
+    s.components
+      ..clear()
+      ..add(page);
+    return page;
   }
 
   static Future<File> save(AppProject p, String name, {String dir = path}) async {

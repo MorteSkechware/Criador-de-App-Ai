@@ -432,7 +432,7 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'searchviewSetQuery', '%m.searchview texto da busca %s', ' ', '{0}.setQuery({1}, false);'),
   BlockDef('Views', 'searchviewGetQuery', '%m.searchview texto da busca', 's', '{0}.getQuery().toString()'),
   BlockDef('Views', 'setTypeface', '%m.textview fonte %m.font estilo %m.typeface', ' ', '{0}.setTypeface(_fonte({1}), {2});'),
-  BlockDef('Views', 'setBgResource', '%m.view fundo com imagem %m.resource', ' ', '{0}.setBackgroundResource(R.drawable.{1});'),
+  BlockDef('Views', 'setBgResource', '%m.view fundo com imagem %m.resource', ' ', '{0}.setBackgroundResource(R.drawable.{1}); {0}.setBackgroundTintList(null);'),
   BlockDef('Views', 'setImageFilePath', '%m.imageview mostrar foto do arquivo %s', ' ', '{0}.setImageBitmap(_fotoDoArquivo({1}));'),
   BlockDef('Views', 'setThumbResource', '%m.switch imagem da bolinha %m.resource', ' ', '{0}.setThumbResource(R.drawable.{1});'),
   BlockDef('Views', 'setTrackResource', '%m.switch imagem do trilho %m.resource', ' ', '{0}.setTrackResource(R.drawable.{1});'),
@@ -460,12 +460,13 @@ const blockDefs = <BlockDef>[
   BlockDef('Views', 'fabIcon', 'FAB imagem %m.resource', ' ', 'if (_fab != null) _fab.setImageResource(R.drawable.{0});'),
   BlockDef('Views', 'fabVisibility', 'FAB %m.fabVisible', ' ', 'if (_fab != null) _fab.setVisibility(View.{0});'),
   // aparência (Sketchware Pro): os números são em pixels, como lá
-  BlockDef('Views', 'setCornerRadiusView', '%m.view cantos arredondados %d cor %m.color', ' ', '{0}.setBackground(_fundo((int)({1}), 0, 0, {2}));'),
+  // setBackgroundTintList(null): no tema Material o botão pinta qualquer fundo com a cor do app, e o degradê sumia
+  BlockDef('Views', 'setCornerRadiusView', '%m.view cantos arredondados %d cor %m.color', ' ', '{0}.setBackground(_fundo((int)({1}), 0, 0, {2})); {0}.setBackgroundTintList(null);'),
   BlockDef('Views', 'setRadiusAndStrokeView', '%m.view cantos %d borda %d cor da borda %m.color fundo %m.color', ' ',
-      '{0}.setBackground(_fundo((int)({1}), (int)({2}), {3}, {4}));'),
-  BlockDef('Views', 'setStrokeView', '%m.view borda %d cor da borda %m.color fundo %m.color', ' ', '{0}.setBackground(_fundo(0, (int)({1}), {2}, {3}));'),
+      '{0}.setBackground(_fundo((int)({1}), (int)({2}), {3}, {4})); {0}.setBackgroundTintList(null);'),
+  BlockDef('Views', 'setStrokeView', '%m.view borda %d cor da borda %m.color fundo %m.color', ' ', '{0}.setBackground(_fundo(0, (int)({1}), {2}, {3})); {0}.setBackgroundTintList(null);'),
   BlockDef('Views', 'setGradientBackground', '%m.view degradê de %m.color até %m.color', ' ',
-      '{0}.setBackground(new GradientDrawable(GradientDrawable.Orientation.BR_TL, new int[] {{1}, {2}}));'),
+      '{0}.setBackground(new GradientDrawable(GradientDrawable.Orientation.BR_TL, new int[] {{1}, {2}})); {0}.setBackgroundTintList(null);'),
   // animações do Criador: o código é inteiro (sem ajudantes), para ir igual para o Sketchware Pro
   BlockDef('Views', 'animarEfeito', '%m.view animar efeito %m.efeitoAnim duração %d ms atraso %d ms curva %m.curvaAnim repetir sempre %b', ' ', _animarJava),
   BlockDef('Views', 'pararEfeito', '%m.view parar animação', ' ', _pararJava),
